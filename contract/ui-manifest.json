@@ -11,7 +11,7 @@
     { "path": "js/components.js", "sha256": "af4d4f252f255507a36212b8e740facb1770d01701f9dbeab91dc47accc6c171" },
     { "path": "js/constants.js", "sha256": "8c9cb264fea6104649f1921af6c79ba5d10302678e0c62e25c0ee6e863e1f37a" },
     { "path": "js/format.js", "sha256": "98319895c25a9ca0b4016a4c87a3241b341aee1b7cf28a0866ad7389d1fece71" },
-    { "path": "js/info.js", "sha256": "3e6c7e2ca9cf6bc5230dbb288a6a892c6be8f54d8a4a29390c4660a7de2fb8eb" },
+    { "path": "js/info.js", "sha256": "f07957bbd061fb8a5a8ee2d30ae9bf20d6c456d933b457da209b96bd01000724" },
     { "path": "js/store.js", "sha256": "e9acd93d9038e3123583c5d87cd946c1cb5abba67d3cd71d1f00e4d6ada165cf" },
     { "path": "js/styles.js", "sha256": "7f623a4506b4336538ffce25d56eeab347afb912ceacadf76b8cdc05028f943f" },
     { "path": "js/transport.js", "sha256": "7be0b7f7ea8317446ce769fc30c95d8bd281adfdcd67d8dc2350a8b6c96b52ae" },
@@ -19,7 +19,7 @@
     { "path": "js/views/future.js", "sha256": "904f5a87f7cc43c94f309ffb1a73e143a1452ecdcf928c96d0fb41e2e80b2e12" },
     { "path": "js/views/money.js", "sha256": "14cc719752feb70283bfc22739b593a466809566e96e2e593ef5a3a3c413d9c4" },
     { "path": "js/views/overview.js", "sha256": "af6e4d807c6f8efe6c29b3eb5786786663a3354901faaa6f4853ffc6a59277c2" },
-    { "path": "js/views/portfolio.js", "sha256": "b3a548ef98f2b8b4b64f2a44ecb5b9328615f63efb6f7f8550cf0a96cb5ff2ec" },
+    { "path": "js/views/portfolio.js", "sha256": "d088267eb6f19158ce2f39adf99a2dff1a739b4698534594a3db0a436ea28e51" },
     { "path": "js/views/settings.js", "sha256": "e5ee6bd62855cc0b036f1bad189d038a3bbeae953aac0191abad146455ea4db6" }
   ]
 }
