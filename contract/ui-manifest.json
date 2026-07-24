@@ -20,6 +20,6 @@
     { "path": "js/views/money.js", "sha256": "14cc719752feb70283bfc22739b593a466809566e96e2e593ef5a3a3c413d9c4" },
     { "path": "js/views/overview.js", "sha256": "03a73f441acc6198e0958699c7db1f82c88c1a1f5e3b20414077c90a814a6759" },
     { "path": "js/views/portfolio.js", "sha256": "9e2f8bbade587e416a5c734cee72dee98bba4ae7e0c4e0ed178409c4c9910cf9" },
-    { "path": "js/views/settings.js", "sha256": "e5ee6bd62855cc0b036f1bad189d038a3bbeae953aac0191abad146455ea4db6" }
+    { "path": "js/views/settings.js", "sha256": "b2b13381b0aac7d520161764e48d49c0ac9ed27cd57a8b63cedfc5daa7ef8d10" }
   ]
 }
