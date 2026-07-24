@@ -17,9 +17,9 @@
     { "path": "js/transport.js", "sha256": "7be0b7f7ea8317446ce769fc30c95d8bd281adfdcd67d8dc2350a8b6c96b52ae" },
     { "path": "js/views/forecast.js", "sha256": "bf9ee0b65b61d9bc6f8d26c3e697743e55f45384e2ee38899fe170ab2cee249a" },
     { "path": "js/views/future.js", "sha256": "82ae3d09a636d5b4e602edbe664400231acfa3b559d097e1509bfdb625da54c4" },
-    { "path": "js/views/money.js", "sha256": "e555987abf8402c3a012028b9990ad53181bd921b0b09ed562fabd9d38c48edb" },
+    { "path": "js/views/money.js", "sha256": "c220371911096edb1efe97fb5510fc7b20dc7c63f6d5e5dfa893e99745f941de" },
     { "path": "js/views/overview.js", "sha256": "01279cc480b10dd30ae8493a93b93694bcda49c7e345504498ed7f5afc6e120c" },
-    { "path": "js/views/portfolio.js", "sha256": "9e2f8bbade587e416a5c734cee72dee98bba4ae7e0c4e0ed178409c4c9910cf9" },
+    { "path": "js/views/portfolio.js", "sha256": "365c312c1292c07211aaedd78e79e2c79f1df9bcd9cd1b1d1f5234047fe69ee4" },
     { "path": "js/views/settings.js", "sha256": "b2b13381b0aac7d520161764e48d49c0ac9ed27cd57a8b63cedfc5daa7ef8d10" }
   ]
 }
