@@ -19,7 +19,7 @@
     { "path": "js/views/future.js", "sha256": "904f5a87f7cc43c94f309ffb1a73e143a1452ecdcf928c96d0fb41e2e80b2e12" },
     { "path": "js/views/money.js", "sha256": "14cc719752feb70283bfc22739b593a466809566e96e2e593ef5a3a3c413d9c4" },
     { "path": "js/views/overview.js", "sha256": "6442616d84fd7400faa61a2e17db291c09ea4dd86d979fb8db6919a47fd1d257" },
-    { "path": "js/views/portfolio.js", "sha256": "9ae8f0afbda6bb78127dc583552e5c8d0e750bd2f355101d0df6022bdb1c2080" },
+    { "path": "js/views/portfolio.js", "sha256": "40123204b98feff8228326f9fa9d0f58f5b6bb1b63c6cc376248077b58f5684f" },
     { "path": "js/views/settings.js", "sha256": "e5ee6bd62855cc0b036f1bad189d038a3bbeae953aac0191abad146455ea4db6" }
   ]
 }
