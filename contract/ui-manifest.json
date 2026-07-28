@@ -2,14 +2,14 @@
   "_comment": "Згенеровано scripts/gen-ui-manifest.sh — руками не правити.",
   "root": "internal/api/web",
   "files": [
-    { "path": "css/base.css", "sha256": "a5629b662fe829b2df83616c3f5910e64840bee48a4d84419761f7e03ced0080" },
+    { "path": "css/base.css", "sha256": "6e79ac007b641e6cb9509429da4ab002955808c48a9b34593930a540cd67813d" },
     { "path": "css/theme-ha.css", "sha256": "2c5eba51a966bec5af43513b6e413433bee4bcc68a897f07053fb7881e2f69a9" },
     { "path": "css/theme-web.css", "sha256": "016b1655ef52283aeff963aa710f766db36dd22e87945b53eaf65393572eba2b" },
     { "path": "css/tokens.css", "sha256": "7f40aebc154d1e549f8d12afd17269dbe0a15dfa1367e1205eacfb05120d7a8c" },
     { "path": "js/app.js", "sha256": "0f8fa1b03887ffe3148ac4993795fe3661f263fb2a09f741a214592d56286a01" },
     { "path": "js/charts.js", "sha256": "19e77f27de47c86b51ab102dfa12136bcba3ae878d145911a8e6c400fc62343d" },
     { "path": "js/components.js", "sha256": "2116cd17793ed795998bde2bf274b57fc63f5a7c8f2666a70a7ccf52454389e9" },
-    { "path": "js/constants.js", "sha256": "13ce52a80e79b9820b813808683408263cbe7b87494399cd4f9d4d13fec5648f" },
+    { "path": "js/constants.js", "sha256": "28ffc0dc9ae3ff6f387a22646d0167e93c57f550cbb38435a515fb6a1f092fa4" },
     { "path": "js/disclosure.js", "sha256": "28a4313a71fd15a0b12b45695928f4edd16a314afb69ff731ff22a7b4c98dfef" },
     { "path": "js/format.js", "sha256": "7d827f26a6cf3c19174975b10401fd9778640511d2c113ce494b2c35a2c9dc8b" },
     { "path": "js/forms.js", "sha256": "971f334403306920b57241636faec6e25121a127f838282333cac9c0d7d28efd" },
@@ -24,9 +24,9 @@
     { "path": "js/views/future.js", "sha256": "37ed0513114392d2cea379ee6424ee9a7ad0620bc7d00e7c1f53ac4d83006326" },
     { "path": "js/views/history.js", "sha256": "7827427e4bbcca35c729f304f5c226b9c7c041d85fba41b44ca35a534c45d508" },
     { "path": "js/views/money.js", "sha256": "6f3c5f0363d3fa0a4131d9e2111e88f59668371b969f5d01bc0a5bb34e847346" },
-    { "path": "js/views/overview.js", "sha256": "dc8b71d2cebf42870b082a271d8ac1f3133e9133196a1962b744ccd20aa49457" },
+    { "path": "js/views/overview.js", "sha256": "165a248a9d9a79bfeb4aa988821143abb614fffa4e13cec04c2d58229fd23407" },
     { "path": "js/views/portfolio.js", "sha256": "7481c6819d911d9c41155a327fe96c4fe39b721ef1de38f010e52f5f69cca0d7" },
-    { "path": "js/views/positions.js", "sha256": "06e27bfa9a23b3b1d98237a04baec8c188e7f4e4110be710db51cd82474cc513" },
+    { "path": "js/views/positions.js", "sha256": "441692c4023cceb45a013191f18d324b92123f29d8ca798c90568dbd78e0c9bc" },
     { "path": "js/views/risk.js", "sha256": "e2d94f1b0e8cb446be46a5bc5be7843819940fc0d195bc5b31c3258730e639b8" },
     { "path": "js/views/settings.js", "sha256": "ed58327c027e1b3d675e85fcae98dbe3cb84e0e4fa33d4ec02089e5812511758" }
   ]
