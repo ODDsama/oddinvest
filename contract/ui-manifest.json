@@ -14,7 +14,7 @@
     { "path": "js/format.js", "sha256": "ea49ffab40835659291b979bc1efe4faf356fca59bc891e915af082a67cd391d" },
     { "path": "js/forms.js", "sha256": "971f334403306920b57241636faec6e25121a127f838282333cac9c0d7d28efd" },
     { "path": "js/fund-ops.js", "sha256": "7efc8885a39a054655824315840bba89c6a60ed6ce0c1c597902fe100858c79b" },
-    { "path": "js/info.js", "sha256": "e8c51cf67e287d6a242e48ac9120752dc59cd0195cf55ebcec9932a6b1a6f902" },
+    { "path": "js/info.js", "sha256": "5e3bba6febacd9a6a6ee96a1d4078da6b485c9a0ca747ca6df5153805148a605" },
     { "path": "js/store.js", "sha256": "58f81bbb8262d47856790206066f557b871169e25eea268c2bc34598ba03e120" },
     { "path": "js/styles.js", "sha256": "7f623a4506b4336538ffce25d56eeab347afb912ceacadf76b8cdc05028f943f" },
     { "path": "js/transport.js", "sha256": "7be0b7f7ea8317446ce769fc30c95d8bd281adfdcd67d8dc2350a8b6c96b52ae" },
@@ -28,6 +28,7 @@
     { "path": "js/views/portfolio.js", "sha256": "f2e0dfbc6ed135e9527f2ccdce3b61af81a6299baa2066cdc90e2932207b22c9" },
     { "path": "js/views/positions.js", "sha256": "fc6fb0123798da13e6b5aefedfe2547d0429c96bf2cc369d8c02c66fea26038e" },
     { "path": "js/views/risk.js", "sha256": "accf70bb6ee93b4d96b4b8fbf84c8bb73f2eaed6b6f90a5c0ba299610d14d294" },
-    { "path": "js/views/settings.js", "sha256": "56ea56744e0d913d320b4efdb13ad3169761180b80d758f819a9528166f90497" }
+    { "path": "js/views/settings.js", "sha256": "b7ace6d48942c2b26ee8255083c46d35a7c650fcc454d22f3b9ac2958975159b" },
+    { "path": "js/views/strategy.js", "sha256": "8fa85c469090aa4cdf46581c47ec90d0f71b8fe552e9e6014c7cffde10544135" }
   ]
 }
