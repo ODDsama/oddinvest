@@ -6,20 +6,21 @@
     { "path": "css/theme-ha.css", "sha256": "2c5eba51a966bec5af43513b6e413433bee4bcc68a897f07053fb7881e2f69a9" },
     { "path": "css/theme-web.css", "sha256": "016b1655ef52283aeff963aa710f766db36dd22e87945b53eaf65393572eba2b" },
     { "path": "css/tokens.css", "sha256": "7f40aebc154d1e549f8d12afd17269dbe0a15dfa1367e1205eacfb05120d7a8c" },
-    { "path": "js/app.js", "sha256": "7e71f06035f0bb7d191a50cb1ed9143d9250b509120da938729acf0c4d2d90d1" },
+    { "path": "js/app.js", "sha256": "e199865ad2cfd287460f0f900cfcfd2c4a30bd2c27418e06f5cb68b2aa8e367c" },
     { "path": "js/charts.js", "sha256": "e06ab10e0b38291f5d82e6d7540e2ef4ecc79b4203ba9b1ca25c6f480802aaf2" },
     { "path": "js/components.js", "sha256": "2116cd17793ed795998bde2bf274b57fc63f5a7c8f2666a70a7ccf52454389e9" },
     { "path": "js/constants.js", "sha256": "8c9cb264fea6104649f1921af6c79ba5d10302678e0c62e25c0ee6e863e1f37a" },
     { "path": "js/format.js", "sha256": "8cb02420701e60bcbe8ffd1d0286615d042ef138b7e366c41b083de5a55da084" },
+    { "path": "js/forms.js", "sha256": "971f334403306920b57241636faec6e25121a127f838282333cac9c0d7d28efd" },
     { "path": "js/info.js", "sha256": "94b124791cb26a2f97045b99ba60540bec2ee3916d3c7af3256850ecf2e071df" },
     { "path": "js/store.js", "sha256": "e9acd93d9038e3123583c5d87cd946c1cb5abba67d3cd71d1f00e4d6ada165cf" },
     { "path": "js/styles.js", "sha256": "7f623a4506b4336538ffce25d56eeab347afb912ceacadf76b8cdc05028f943f" },
     { "path": "js/transport.js", "sha256": "7be0b7f7ea8317446ce769fc30c95d8bd281adfdcd67d8dc2350a8b6c96b52ae" },
     { "path": "js/views/forecast.js", "sha256": "bf9ee0b65b61d9bc6f8d26c3e697743e55f45384e2ee38899fe170ab2cee249a" },
     { "path": "js/views/future.js", "sha256": "82ae3d09a636d5b4e602edbe664400231acfa3b559d097e1509bfdb625da54c4" },
-    { "path": "js/views/money.js", "sha256": "c220371911096edb1efe97fb5510fc7b20dc7c63f6d5e5dfa893e99745f941de" },
+    { "path": "js/views/money.js", "sha256": "28ad85a494a98b1b59718c8e9d6b4d25b4ef290c8128ec4ba30a20f0b1428ea4" },
     { "path": "js/views/overview.js", "sha256": "01279cc480b10dd30ae8493a93b93694bcda49c7e345504498ed7f5afc6e120c" },
-    { "path": "js/views/portfolio.js", "sha256": "b343659c359e0ad0ed1494bd0be49be0a171af3a68f81d60fd22c5bf6ddba24b" },
-    { "path": "js/views/settings.js", "sha256": "d54cf1f10d705f0e352b6a9eae19507d3986dd58353f6f81e2ea790174f92cc7" }
+    { "path": "js/views/portfolio.js", "sha256": "b7c378ebb798039cdbebf5660efe4306ac0cd54e9a12ba60d76f06b5f9704bea" },
+    { "path": "js/views/settings.js", "sha256": "66746c8a24ef9df489a1aff55fe158d7c256c553849ba18b44f31263c1c58493" }
   ]
 }
