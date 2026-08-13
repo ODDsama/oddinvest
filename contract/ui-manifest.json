@@ -26,7 +26,7 @@
     { "path": "js/views/money.js", "sha256": "acefd450af4ee547b085bc2cdad20773817a0122571ca5250b3a14af9addf147" },
     { "path": "js/views/overview.js", "sha256": "b391400a965317730d6645addf738fa544b6f5b6260de5f79bee60b648c80bea" },
     { "path": "js/views/portfolio.js", "sha256": "f2e0dfbc6ed135e9527f2ccdce3b61af81a6299baa2066cdc90e2932207b22c9" },
-    { "path": "js/views/positions.js", "sha256": "56e7bf64c773189e1f5e483f38d901032ce2aabca61155802118c60c49b16aa4" },
+    { "path": "js/views/positions.js", "sha256": "433ff00bafb10e9758b66a9f9b495a949d6fbaa16e05e86eda667bf884a12c49" },
     { "path": "js/views/risk.js", "sha256": "7d082728d24c9015eb4902b4fca314aaadfbca9acc9dc85a6d026477b8296b76" },
     { "path": "js/views/settings.js", "sha256": "287ae1c590d112a5c2c06706edf8822320481f6ecb1d8366f909245f37922040" },
     { "path": "js/views/strategy.js", "sha256": "8fa85c469090aa4cdf46581c47ec90d0f71b8fe552e9e6014c7cffde10544135" }
