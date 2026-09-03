@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // TestCashLedgerCurrencyTotalsMatchBrokers — інваріант, заради якого
@@ -20,12 +23,12 @@ import (
 // це й показала мутаційна перевірка.
 func TestCashLedgerCurrencyTotalsMatchBrokers(t *testing.T) {
 	c := newCashLedger()
-	c.add("nord", money.UAH, 500_000)
-	c.add("nord", money.USD, 30_000)
-	c.add("inzhur", money.UAH, 120_000)
-	c.add("nord", money.UAH, -75_000) // те саме місце ще раз: має додатись
-	c.add("", money.UAH, 9_900)       // гроші без брокера — теж гроші
-	c.add("ПРУТ", money.UAH, -200_000)
+	c.add("nord", money.UAH, "2026-01-01", 500_000)
+	c.add("nord", money.USD, "2026-01-02", 30_000)
+	c.add("inzhur", money.UAH, "2026-01-03", 120_000)
+	c.add("nord", money.UAH, "2026-01-04", -75_000) // те саме місце ще раз: має додатись
+	c.add("", money.UAH, "2026-01-05", 9_900)       // гроші без брокера — теж гроші
+	c.add("ПРУТ", money.UAH, "2026-01-06", -200_000)
 
 	want := map[string]int64{
 		money.UAH: 500_000 + 120_000 - 75_000 + 9_900 - 200_000,
@@ -62,8 +65,8 @@ func TestCashLedgerCurrencyTotalsMatchBrokers(t *testing.T) {
 // папір.
 func TestCashLedgerBrokerNamesUnnamedStaysApart(t *testing.T) {
 	c := newCashLedger()
-	c.add("nord", money.UAH, 100_000)
-	c.add("", money.UAH, 5_000)
+	c.add("nord", money.UAH, "2026-01-01", 100_000)
+	c.add("", money.UAH, "2026-01-01", 5_000)
 
 	b := c.byBroker()
 	if b["nord"][money.UAH] != 1000 {
@@ -74,5 +77,30 @@ func TestCashLedgerBrokerNamesUnnamedStaysApart(t *testing.T) {
 	}
 	if _, ok := b[""]; ok {
 		t.Error("порожня назва брокера дійшла до UI як порожня")
+	}
+}
+
+// TestCashLedgerLotsAreFIFOPerPair — журнал подій пари дає уцілілі
+// надходження за правилом FIFO, і пари між собою не змішуються: купівля в
+// nord не з'їдає поповнення в inzhur, хай яке воно старе.
+func TestCashLedgerLotsAreFIFOPerPair(t *testing.T) {
+	c := newCashLedger()
+	c.add("inzhur", money.UAH, "2026-01-01", 100_000)
+	c.add("nord", money.UAH, "2026-02-01", 300_000)
+	c.add("nord", money.UAH, "2026-03-01", 200_000)
+	c.add("nord", money.UAH, "2026-03-15", -350_000) // зʼїдає лютневе цілком і 50 000 березневого
+
+	nord := c.lots(store.BrokerCur{Broker: "nord", Currency: money.UAH})
+	if len(nord) != 1 || nord[0] != (domain.CashEvent{Date: "2026-03-01", Amount: 150_000}) {
+		t.Fatalf("nord: лишки %v, чекали [{2026-03-01 150000}]", nord)
+	}
+	inz := c.lots(store.BrokerCur{Broker: "inzhur", Currency: money.UAH})
+	if len(inz) != 1 || inz[0].Amount != 100_000 {
+		t.Fatalf("inzhur: купівля в nord не мала чіпати цих грошей: %v", inz)
+	}
+	// Сума уцілілих ніколи не менша за баланс — інакше вік простою було б
+	// нізвідки взяти.
+	if got := c.byBC[store.BrokerCur{Broker: "nord", Currency: money.UAH}]; got != 150_000 {
+		t.Fatalf("баланс nord %d, чекали 150000", got)
 	}
 }
