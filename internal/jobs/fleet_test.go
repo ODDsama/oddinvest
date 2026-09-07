@@ -44,8 +44,8 @@ func TestFleetRefreshesOnceAndPersistsEach(t *testing.T) {
 	nc := nbu.New(srv.URL)
 	mainBackup := filepath.Join(dir, "oddinvest-backup.json")
 	peerBackup := filepath.Join(dir, "portfolios", "peer", "oddinvest-backup.json")
-	main := New(st, nc, nil, build, log, mainBackup)
-	peer := New(st.For(wid), nc, nil, build, log, peerBackup)
+	main := New(st, nc, nil, nil, build, log, mainBackup)
+	peer := New(st.For(wid), nc, nil, nil, build, log, peerBackup)
 	main.pause, peer.pause = 0, 0
 
 	f := NewFleet(main)
