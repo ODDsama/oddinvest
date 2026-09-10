@@ -974,6 +974,7 @@
     "fx_max_lag_days": 20
   },
   "portfolio_yield_pct": 1.03,
+  "portfolio_yield_real_pct": 0.68,
   "portfolio_yield": {
     "EUR": 0.54,
     "UAH": 6.82,

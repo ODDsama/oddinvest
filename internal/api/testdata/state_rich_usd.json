@@ -1,0 +1,2012 @@
+{
+  "schema": 3,
+  "generated_at": "2026-07-15T10:00:00Z",
+  "currency": "USD",
+  "invested_uah": 5448.59,
+  "nominal_uah_eq": 5447.68,
+  "capital_uah": 25092.74,
+  "capital_delta_30": {
+    "from_date": "2026-06-10",
+    "from_uah": 4407.59,
+    "delta_uah": 20685.15,
+    "delta_pct": 473.67,
+    "contributed_uah": 661.22
+  },
+  "idle": {
+    "investable_uah": 14076.96,
+    "since": "2025-12-27",
+    "days": 200,
+    "age_days": 153.4,
+    "by_pair": [
+      {
+        "broker": "inzhur",
+        "currency": "UAH",
+        "investable": 1926.42,
+        "investable_uah": 1926.42,
+        "since": "2026-04-06",
+        "days": 100,
+        "age_days": 100
+      },
+      {
+        "broker": "nord",
+        "currency": "UAH",
+        "investable": 11150.55,
+        "investable_uah": 11150.55,
+        "since": "2025-12-27",
+        "days": 200,
+        "age_days": 168.31
+      },
+      {
+        "broker": "nord",
+        "currency": "USD",
+        "investable": 1000,
+        "investable_uah": 1000,
+        "since": "2026-04-16",
+        "days": 90,
+        "age_days": 90
+      }
+    ]
+  },
+  "idle_cost": {
+    "cost_month_uah": 112.57,
+    "cost_so_far_uah": 583.23,
+    "rate_pct": 9.6,
+    "rate_label": "Строковий фонд",
+    "by_pair": [
+      {
+        "broker": "inzhur",
+        "currency": "UAH",
+        "cost_month_uah": 16.42,
+        "cost_so_far_uah": 53.99,
+        "rate_pct": 10.23,
+        "rate_label": "Строковий фонд"
+      },
+      {
+        "broker": "nord",
+        "currency": "UAH",
+        "cost_month_uah": 95.06,
+        "cost_so_far_uah": 526,
+        "rate_pct": 10.23,
+        "rate_label": "Строковий фонд"
+      },
+      {
+        "broker": "nord",
+        "currency": "USD",
+        "cost_month_uah": 1.09,
+        "cost_so_far_uah": 3.23,
+        "rate_pct": 1.31,
+        "rate_label": "Новий вклад"
+      }
+    ]
+  },
+  "usd_share_pct": 12.75269323480768,
+  "eur_share_pct": 8.670700740292688,
+  "uninvested_uah": 22.51,
+  "account_uah": 9465.28,
+  "reinvest_min_uah": 22.66,
+  "accounts": {
+    "EUR": 0,
+    "UAH": 8453.28,
+    "USD": 22.94
+  },
+  "reinvest_min": {
+    "EUR": 100,
+    "UAH": 22.66,
+    "USD": 100
+  },
+  "brokers": {
+    "inzhur": {
+      "EUR": 0,
+      "UAH": 1937.62
+    },
+    "nord": {
+      "UAH": 11158.1,
+      "USD": 1012
+    },
+    "ПРУТ": {
+      "UAH": -4642.44
+    }
+  },
+  "invested_by_broker": {
+    "inzhur": 2516.18,
+    "nord": 3249.7
+  },
+  "funds_uah": 233.44,
+  "funds": [
+    {
+      "fund": "Inzhur REIT",
+      "currency": "UAH",
+      "qty": 500,
+      "cost_basis": 113.32,
+      "last_price": 10,
+      "last_price_date": "2026-02-25",
+      "price_stale": true,
+      "market_value": 113.32,
+      "dividends_net": 2.34,
+      "dividends_tax": 0.38,
+      "yield_net_pct": 24.77,
+      "total_pct": 5.5,
+      "expected_pct": 9.5,
+      "expected_currency": "USD",
+      "real_pct": -1.4,
+      "yield_basis": "дивіденди + зміна ціни",
+      "next_payout": "2026-08-10"
+    },
+    {
+      "fund": "Short Fund",
+      "currency": "UAH",
+      "qty": 0,
+      "cost_basis": 0,
+      "last_price": 20,
+      "last_price_date": "2026-05-06",
+      "market_value": 0,
+      "dividends_net": 0,
+      "dividends_tax": 0,
+      "realized": 4.53,
+      "short": 10
+    },
+    {
+      "fund": "Строковий фонд",
+      "currency": "UAH",
+      "qty": 5,
+      "cost_basis": 113.32,
+      "last_price": 1060,
+      "last_price_date": "2026-07-15",
+      "price_marked": true,
+      "price_return_pct": 22.32,
+      "price_change_pct": 24.71,
+      "price_change_days": 400,
+      "market_value": 120.12,
+      "dividends_net": 0,
+      "dividends_tax": 0,
+      "expected_pct": 20.51,
+      "expected_currency": "UAH",
+      "expected_simple_pct": 25,
+      "expected_simple_years": 3,
+      "real_pct": 12.63,
+      "yield_basis": "обіцяно фондом",
+      "kind": "accum",
+      "close_date": "2029-01-15",
+      "buy_until": "2026-11-15",
+      "income_tax_pct": 14
+    }
+  ],
+  "funds_cost_uah": 226.64,
+  "deposits_uah": 2719.65,
+  "reserve_uah": 1491.83,
+  "reserve": {
+    "uah": 1491.83,
+    "by_currency": {
+      "UAH": 1291.83,
+      "USD": 200
+    },
+    "share_pct": 5.945271891724262,
+    "months": 2.6329871999999996,
+    "target_months": 6,
+    "target_uah": 2835.55,
+    "gap_uah": 1343.72,
+    "monthly_expenses_uah": 566.59,
+    "debt_capped": true,
+    "full_target_uah": 3402.14,
+    "debt_cover_uah": 736.85,
+    "owed_uah": 383.89,
+    "owed_interest_uah": 2.58,
+    "base_target_uah": 2832.96,
+    "loans": [
+      {
+        "id": 1,
+        "op_id": 4,
+        "date": "2026-06-25",
+        "taken_uah": 271.96,
+        "rate_pct": 12,
+        "days": 20,
+        "owed_uah": 182.71,
+        "interest_uah": 1.4,
+        "due_date": "2026-07-10",
+        "overdue": true,
+        "note": "ремонт"
+      },
+      {
+        "id": 2,
+        "op_id": 6,
+        "date": "2026-06-27",
+        "taken_uah": 200,
+        "taken_native": 200,
+        "currency": "USD",
+        "rate_pct": 12,
+        "days": 18,
+        "owed_uah": 201.18,
+        "interest_uah": 1.18
+      }
+    ],
+    "fill_share_pct": 20,
+    "fill_from_uah": 189.92,
+    "fill_month_uah": 37.98,
+    "fill_now_uah": 15.32,
+    "fill_moved_uah": 22.66,
+    "moved_month_uah": 22.66,
+    "places": {
+      "ПРУТ": 793.23,
+      "готівка": 498.6,
+      "сейф": 200
+    },
+    "last_move": "2026-07-11",
+    "liquid_uah": 698.6,
+    "liquid_target_uah": 566.59,
+    "ladder": [
+      {
+        "months": 1,
+        "available_uah": 698.6,
+        "reachable_uah": 1151.88,
+        "spent_uah": 566.59
+      },
+      {
+        "months": 2,
+        "available_uah": 1151.88,
+        "reachable_uah": 1151.88,
+        "spent_uah": 1133.19
+      },
+      {
+        "months": 3,
+        "available_uah": 1151.88,
+        "reachable_uah": 1151.88,
+        "spent_uah": 1699.78
+      },
+      {
+        "months": 4,
+        "available_uah": 1491.83,
+        "reachable_uah": 1491.83,
+        "spent_uah": 2266.37
+      },
+      {
+        "months": 5,
+        "available_uah": 1491.83,
+        "reachable_uah": 1491.83,
+        "spent_uah": 2832.96
+      },
+      {
+        "months": 6,
+        "available_uah": 1491.83,
+        "reachable_uah": 1491.83,
+        "spent_uah": 3399.56
+      }
+    ],
+    "ladder_covers_months": 2,
+    "ladder_reach_months": 2,
+    "ladder_gap_month": 3,
+    "ladder_gap_uah": 547.9,
+    "ladder_rungs": 2,
+    "ladder_rungs_target": 5,
+    "next_rung_months": 6,
+    "ladder_earns_uah": 101.49
+  },
+  "goals_uah": 5688.59,
+  "goals": [
+    {
+      "id": 1,
+      "name": "Авто",
+      "currency": "USD",
+      "target_native": 20000,
+      "collected_native": 4555.41,
+      "gap_native": 15444.59,
+      "target_uah": 20000,
+      "collected_uah": 4555.41,
+      "gap_uah": 15444.59,
+      "done_pct": 22.78,
+      "by_currency": {
+        "UAH": 4555.41
+      },
+      "places": {
+        "готівка": 4555.41
+      },
+      "last_move": "2026-07-12",
+      "fx_mixed": true,
+      "due_date": "2027-05-11",
+      "months_left": 9.86,
+      "required_native": 1567.11,
+      "required_uah": 1567.11,
+      "actual_native": 921.74,
+      "actual_uah": 921.74,
+      "moved_uah": 22.66,
+      "fill_month_uah": 37.98,
+      "fill_now_uah": 15.32,
+      "fill_from_uah": 189.92,
+      "short_month_uah": 1529.13,
+      "eta_date": "2027-12-15",
+      "behind": true
+    },
+    {
+      "id": 2,
+      "name": "Ремонт",
+      "currency": "UAH",
+      "target_native": 3399.56,
+      "collected_native": 0,
+      "target_uah": 3399.56,
+      "collected_uah": 0,
+      "done_pct": 0,
+      "last_move": "2026-06-05",
+      "done_date": "2026-06-05"
+    },
+    {
+      "id": 3,
+      "name": "Школа",
+      "currency": "UAH",
+      "target_native": 13598.23,
+      "collected_native": 1133.19,
+      "gap_native": 12465.04,
+      "target_uah": 13598.23,
+      "collected_uah": 1133.19,
+      "gap_uah": 12465.04,
+      "done_pct": 8.33,
+      "by_currency": {
+        "UAH": 1133.19
+      },
+      "places": {
+        "ПРУТ": 1133.19
+      },
+      "due_date": "2036-07-12",
+      "months_left": 119.91,
+      "required_native": 103.96,
+      "required_uah": 103.96,
+      "rate_pct": 13.09,
+      "fill_from_uah": 189.92,
+      "short_month_uah": 283,
+      "behind": true
+    }
+  ],
+  "net_worth_uah": 24178.64,
+  "debt": {
+    "total_uah": 642.14,
+    "top_rate_pct": 59.92,
+    "top_name": "Моя кредитка",
+    "due_this_month_uah": 3.4,
+    "fill_month_uah": 251.57,
+    "fill_now_uah": 204.66,
+    "paid_extra_uah": 46.91,
+    "exit": {
+      "cards": [
+        "Моя кредитка"
+      ],
+      "exit_by": "2027-05-11",
+      "months": 11,
+      "spend_cap_uah": 449.05,
+      "need_per_month_uah": 40.05,
+      "feasible": true,
+      "eta_date": "2026-07-31",
+      "gross_uah": 922,
+      "invest_uah": 370.04,
+      "installments_uah": 56.68,
+      "planned_uah": 6.18,
+      "spend_used_uah": 39.42,
+      "spend_basis": "виміряно",
+      "spend_declared_uah": 566.59,
+      "spend_measured_uah": 39.42,
+      "burn_from": "2026-06-05",
+      "burn_to": "2026-07-10",
+      "with_invest_spend_cap_uah": 819.08,
+      "with_invest_eta_date": "2026-07-18",
+      "headroom_uah": 4505.89,
+      "max_debt_uah": 4891.17,
+      "with_invest_headroom_uah": 8576.29,
+      "limit_left_uah": 4147.46,
+      "start_debt_uah": 440.56,
+      "debt_now_uah": 385.28,
+      "start_month": "2026-07",
+      "mark_date": "2026-07-10",
+      "paid_before_mark_uah": 67.99,
+      "spend_before_mark_uah": 12.72,
+      "schedule": [
+        {
+          "month": "2026-07",
+          "gross_uah": 1076.53,
+          "invest_uah": 444.21,
+          "installments_uah": 89.08,
+          "planned_uah": 67.99,
+          "spend_uah": 39.42,
+          "left_uah": 4.73
+        },
+        {
+          "month": "2026-08",
+          "gross_uah": 906.55,
+          "invest_uah": 362.62,
+          "installments_uah": 89.08,
+          "spend_uah": 39.42,
+          "left_uah": 0
+        }
+      ]
+    },
+    "cards_watched": 1,
+    "cards": [
+      {
+        "name": "Моя кредитка",
+        "known": true,
+        "mark_date": "2026-07-10",
+        "mark_age_days": 5,
+        "due_date": "2026-07-30",
+        "days_to_due": 15,
+        "bring_by_due_uah": 349.02,
+        "min_due_uah": 10.47,
+        "free_uah": -438.1,
+        "debt_uah": 385.28,
+        "used_pct": 8.5,
+        "exit_by": "2027-05-11"
+      }
+    ]
+  },
+  "npf_uah": 46.27,
+  "npf_cost_uah": 45.33,
+  "npf": [
+    {
+      "name": "Дивокрай",
+      "currency": "UAH",
+      "units": 588.005492,
+      "nav": 3.472156,
+      "nav_date": "2026-06-30",
+      "cost_uah": 45.33,
+      "value_uah": 46.27,
+      "gain_uah": 0.94,
+      "nav_return_pct": 17.58,
+      "expected_pct": 13.19,
+      "real_pct": 9.24,
+      "yield_basis": "зростання ЧВОПА",
+      "access_date": "2051-03-06",
+      "contrib_day": 5,
+      "contrib_due": true,
+      "credit_est_uah": 8.16,
+      "administrator": "ЦПО"
+    }
+  ],
+  "npf_contrib_due": true,
+  "rates": {
+    "EUR": 48,
+    "USD": 44.1234
+  },
+  "ladder_uah": [
+    {
+      "year": 2026,
+      "uah": 793.23
+    },
+    {
+      "year": 2027,
+      "uah": 3852.83
+    },
+    {
+      "year": 2028,
+      "uah": 5447.68
+    }
+  ],
+  "income_12m": [
+    {
+      "month": "2026-07",
+      "amount": 28.79
+    },
+    {
+      "month": "2026-08",
+      "amount": 30.65
+    },
+    {
+      "month": "2026-09",
+      "amount": 497.42
+    },
+    {
+      "month": "2026-10",
+      "amount": 383.59
+    },
+    {
+      "month": "2026-11",
+      "amount": 30.65
+    },
+    {
+      "month": "2026-12",
+      "amount": 52.19
+    },
+    {
+      "month": "2027-01",
+      "amount": 94.4
+    },
+    {
+      "month": "2027-02",
+      "amount": 30.65
+    },
+    {
+      "month": "2027-03",
+      "amount": 27.77
+    },
+    {
+      "month": "2027-04",
+      "amount": 2750.29
+    },
+    {
+      "month": "2027-05",
+      "amount": 33.53
+    },
+    {
+      "month": "2027-06",
+      "amount": 1282.42
+    }
+  ],
+  "coupons_12m": [
+    {
+      "month": "2026-07",
+      "amount": 28.79
+    },
+    {
+      "month": "2026-08",
+      "amount": 30.65
+    },
+    {
+      "month": "2026-09",
+      "amount": 44.14
+    },
+    {
+      "month": "2026-10",
+      "amount": 43.63
+    },
+    {
+      "month": "2026-11",
+      "amount": 30.65
+    },
+    {
+      "month": "2026-12",
+      "amount": 52.19
+    },
+    {
+      "month": "2027-01",
+      "amount": 94.4
+    },
+    {
+      "month": "2027-02",
+      "amount": 30.65
+    },
+    {
+      "month": "2027-03",
+      "amount": 27.77
+    },
+    {
+      "month": "2027-04",
+      "amount": 30.65
+    },
+    {
+      "month": "2027-05",
+      "amount": 33.53
+    },
+    {
+      "month": "2027-06",
+      "amount": 149.23
+    }
+  ],
+  "income_monthly_now": 49.69,
+  "month_invested_uah": 113.83,
+  "month_deposited_uah": 1518.47,
+  "month_withdrawn_uah": 339.96,
+  "month_outside_uah": 45.33,
+  "month_contributed_uah": 1473.14,
+  "month_target_uah": 1862.58,
+  "month_progress_pct": 81,
+  "month_incoming_uah": 28.79,
+  "month_plan": {
+    "month": "2026-07",
+    "income_uah": 376.22,
+    "expense_uah": 203.97,
+    "planned_uah": 50.31,
+    "gross_uah": 1076.53,
+    "on_card_uah": 632.32,
+    "extra_uah": 67.99,
+    "plan_uah": 189.92,
+    "plan_reserve_uah": 189.92,
+    "plan_goals_uah": 189.92,
+    "debt_due_uah": 3.4,
+    "received_uah": 376.22,
+    "left_uah": 0,
+    "covered_pct": 799.52,
+    "sources": 1,
+    "marked": 1
+  },
+  "next_payment": {
+    "date": "2026-07-16",
+    "isin": "deposit:1",
+    "type": "coupon",
+    "amount": 28.79,
+    "currency": "UAH",
+    "label": "вклад"
+  },
+  "ladder": [
+    {
+      "year": 2026,
+      "uah": 793.23,
+      "usd": 0,
+      "eur": 0
+    },
+    {
+      "year": 2027,
+      "uah": 3852.83,
+      "usd": 0,
+      "eur": 0
+    },
+    {
+      "year": 2028,
+      "uah": 271.96,
+      "usd": 3000,
+      "eur": 2000
+    }
+  ],
+  "top_payments": [
+    {
+      "date": "2026-07-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 28.79,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-08-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-08-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-09-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-09-13",
+      "isin": "deposit:2",
+      "type": "coupon",
+      "amount": 13.5,
+      "currency": "UAH",
+      "label": "вклад"
+    }
+  ],
+  "calendar": [
+    {
+      "date": "2026-07-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 28.79,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-08-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-08-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-09-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-09-13",
+      "isin": "deposit:2",
+      "type": "coupon",
+      "amount": 13.5,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-09-13",
+      "isin": "deposit:2",
+      "type": "redemption",
+      "amount": 453.27,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-09-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-10-12",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-10-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 28.79,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-10-28",
+      "isin": "deposit:3",
+      "type": "redemption",
+      "amount": 339.96,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-10-28",
+      "isin": "deposit:3",
+      "type": "coupon",
+      "amount": 13.95,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-11-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-11-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2026-12-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-12-12",
+      "isin": "UA4000227748",
+      "type": "coupon",
+      "amount": 22.51,
+      "currency": "UAH"
+    },
+    {
+      "date": "2026-12-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 28.79,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-01-11",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-01-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-01-31",
+      "isin": "UA4000230114",
+      "type": "coupon",
+      "amount": 63.75,
+      "currency": "USD"
+    },
+    {
+      "date": "2027-02-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-02-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-03-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-03-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 26.87,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-04-12",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-04-16",
+      "isin": "deposit:1",
+      "type": "redemption",
+      "amount": 2719.65,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-04-16",
+      "isin": "deposit:1",
+      "type": "coupon",
+      "amount": 29.75,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-05-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-05-11",
+      "isin": "UA4000239065",
+      "type": "coupon",
+      "amount": 30,
+      "currency": "EUR"
+    },
+    {
+      "date": "2027-06-10",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2027-06-25",
+      "isin": "deposit:5",
+      "type": "coupon",
+      "amount": 148.33,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-06-25",
+      "isin": "deposit:5",
+      "type": "redemption",
+      "amount": 1133.19,
+      "currency": "UAH",
+      "label": "вклад"
+    },
+    {
+      "date": "2027-07-12",
+      "isin": "fund:Inzhur REIT",
+      "type": "coupon",
+      "amount": 0.9,
+      "currency": "UAH"
+    },
+    {
+      "date": "2028-03-06",
+      "isin": "UA4000227748",
+      "type": "redemption",
+      "amount": 271.96,
+      "currency": "UAH"
+    },
+    {
+      "date": "2028-09-22",
+      "isin": "UA4000230114",
+      "type": "redemption",
+      "amount": 3000,
+      "currency": "USD"
+    },
+    {
+      "date": "2028-12-31",
+      "isin": "UA4000239065",
+      "type": "redemption",
+      "amount": 2000,
+      "currency": "EUR"
+    }
+  ],
+  "xirr": {
+    "EUR": 0,
+    "UAH": 9.04,
+    "USD": 0.8
+  },
+  "realized": {
+    "EUR": {
+      "gain": 0,
+      "gain_pct": 0,
+      "money_days": 110,
+      "min_days": 30
+    },
+    "UAH": {
+      "gain": 81.3,
+      "gain_pct": 1.52,
+      "money_days": 65.1,
+      "min_days": 30
+    },
+    "USD": {
+      "gain": 12,
+      "gain_pct": 0.3,
+      "money_days": 140,
+      "min_days": 30
+    }
+  },
+  "total_return": {
+    "xirr_pct": 6.89,
+    "gain_uah": 205.34,
+    "gain_pct": 1.8,
+    "money_days": 99.2,
+    "min_days": 30,
+    "fx_max_lag_days": 20
+  },
+  "portfolio_yield_pct": 0.68,
+  "portfolio_yield": {
+    "EUR": 0.54,
+    "UAH": -0.17,
+    "USD": 0.85
+  },
+  "funds_yield_pct": 5.82,
+  "blended_yield_pct": 2.66,
+  "funds_yield_basis": "різні основи",
+  "funds_yield_split": {
+    "measured_real_pct": -1.4,
+    "measured_uah": 113.32,
+    "promised_real_pct": 12.63,
+    "promised_uah": 120.12
+  },
+  "blended_yield_basis": "різні основи",
+  "blended_yield_base_uah": 8447.03,
+  "blended_yield_split": {
+    "measured_real_pct": 1.68,
+    "measured_uah": 159.59,
+    "promised_real_pct": 2.67,
+    "promised_uah": 8287.44
+  },
+  "kind_yield_pct": {
+    "bonds": 0.68,
+    "deposits": 6.23,
+    "funds": 5.82,
+    "npf": 9.24
+  },
+  "projection": [
+    {
+      "years": 1,
+      "contributed": 39463.07,
+      "with_reinvest": 41603.58,
+      "with_reinvest_actual": 40186.12,
+      "income_monthly": 176.56,
+      "income_monthly_actual": 170.51
+    },
+    {
+      "years": 3,
+      "contributed": 78427.23,
+      "with_reinvest": 85536.22,
+      "with_reinvest_actual": 81493.91,
+      "income_monthly": 440.59,
+      "income_monthly_actual": 420.09
+    },
+    {
+      "years": 5,
+      "contributed": 112460.03,
+      "with_reinvest": 126394.79,
+      "with_reinvest_actual": 119884.46,
+      "income_monthly": 762.83,
+      "income_monthly_actual": 723.88
+    },
+    {
+      "years": 10,
+      "contributed": 179871.24,
+      "with_reinvest": 222166.44,
+      "with_reinvest_actual": 209955.14,
+      "income_monthly": 1377.95,
+      "income_monthly_actual": 1302.79
+    }
+  ],
+  "projection_rate_pct": 4.69,
+  "plan_provides_uah": 158.65,
+  "forecast": {
+    "date": "2029-10-15",
+    "months": 39,
+    "goal_amount": 90654.85,
+    "contrib_plan": 1862.58,
+    "rate0_usd": 44.12,
+    "glide_years": 5,
+    "rows": [
+      {
+        "key": "optimistic",
+        "label": "Оптимістично",
+        "amount": 102278.45,
+        "amount_nominal": 112591.38,
+        "required_monthly": 1574.25,
+        "required_total_monthly": 1666.04,
+        "rate_pct": 6.82,
+        "rate_terminal_pct": 14,
+        "contrib_monthly": 1862.58,
+        "devaluation_pct": 3,
+        "goal_pct": 112.8,
+        "goal_months": 34,
+        "goal_date": "2029-05-15",
+        "by_currency": [
+          {
+            "currency": "UAH",
+            "rate_pct": 6.82,
+            "rate_terminal_pct": 14,
+            "contrib_monthly": 1210.68,
+            "amount": 76557.09
+          },
+          {
+            "currency": "USD",
+            "rate_pct": 0.85,
+            "rate_terminal_pct": 3.85,
+            "contrib_monthly": 20545.85,
+            "amount": 23008.83
+          },
+          {
+            "currency": "EUR",
+            "rate_pct": 0.54,
+            "rate_terminal_pct": 3.54,
+            "contrib_monthly": 8218.34,
+            "amount": 8941.09
+          }
+        ]
+      },
+      {
+        "key": "realistic",
+        "label": "Реалістично",
+        "amount": 90654.85,
+        "amount_nominal": 112950.54,
+        "required_monthly": 1862.58,
+        "required_total_monthly": 1954.37,
+        "rate_pct": 6.82,
+        "rate_terminal_pct": 11,
+        "contrib_monthly": 1862.58,
+        "devaluation_pct": 7,
+        "goal_pct": 100,
+        "goal_months": 39,
+        "goal_date": "2029-10-15",
+        "by_currency": [
+          {
+            "currency": "UAH",
+            "rate_pct": 6.82,
+            "rate_terminal_pct": 11,
+            "contrib_monthly": 1210.68,
+            "amount": 74913.51
+          },
+          {
+            "currency": "USD",
+            "rate_pct": 0.85,
+            "rate_terminal_pct": 0.85,
+            "contrib_monthly": 20545.85,
+            "amount": 21429.07
+          },
+          {
+            "currency": "EUR",
+            "rate_pct": 0.54,
+            "rate_terminal_pct": 0.54,
+            "contrib_monthly": 8218.34,
+            "amount": 8366.3
+          }
+        ]
+      },
+      {
+        "key": "pessimistic",
+        "label": "Песимістично",
+        "amount": 81214.43,
+        "amount_nominal": 114007.35,
+        "required_monthly": 2158.93,
+        "required_total_monthly": 2250.72,
+        "rate_pct": 6.82,
+        "rate_terminal_pct": 8,
+        "contrib_monthly": 1862.58,
+        "devaluation_pct": 11,
+        "goal_pct": 89.6,
+        "goal_months": 47,
+        "goal_date": "2030-06-15",
+        "by_currency": [
+          {
+            "currency": "UAH",
+            "rate_pct": 6.82,
+            "rate_terminal_pct": 8,
+            "contrib_monthly": 1210.68,
+            "amount": 73289.84
+          },
+          {
+            "currency": "USD",
+            "rate_pct": 0.85,
+            "contrib_monthly": 20545.85,
+            "amount": 20326.27
+          },
+          {
+            "currency": "EUR",
+            "rate_pct": 0.54,
+            "contrib_monthly": 8218.34,
+            "amount": 7979.78
+          }
+        ]
+      },
+      {
+        "key": "actual",
+        "label": "За фактом",
+        "amount": 86298.61,
+        "amount_nominal": 107522.93,
+        "rate_pct": 6.82,
+        "rate_terminal_pct": 11,
+        "contrib_monthly": 1740.36,
+        "devaluation_pct": 7,
+        "goal_pct": 95.2,
+        "goal_months": 42,
+        "goal_date": "2030-01-15",
+        "by_currency": [
+          {
+            "currency": "UAH",
+            "rate_pct": 6.82,
+            "rate_terminal_pct": 11,
+            "contrib_monthly": 1131.24,
+            "amount": 71369.73
+          },
+          {
+            "currency": "USD",
+            "rate_pct": 0.85,
+            "rate_terminal_pct": 0.85,
+            "contrib_monthly": 19197.7,
+            "amount": 20347.57
+          },
+          {
+            "currency": "EUR",
+            "rate_pct": 0.54,
+            "rate_terminal_pct": 0.54,
+            "contrib_monthly": 7679.08,
+            "amount": 7970.52
+          }
+        ]
+      }
+    ],
+    "curve": {
+      "step_months": 3,
+      "goal_uah": 90654.85,
+      "points": [
+        {
+          "month": 0,
+          "plan": 17912.01,
+          "optimistic": 17912.01,
+          "pessimistic": 17912.01,
+          "actual": 17912.01
+        },
+        {
+          "month": 3,
+          "plan": 23764.93,
+          "optimistic": 23929.13,
+          "pessimistic": 23608.41,
+          "actual": 23402.45
+        },
+        {
+          "month": 6,
+          "plan": 29612.21,
+          "optimistic": 30041.96,
+          "pessimistic": 29207.27,
+          "actual": 28892.77
+        },
+        {
+          "month": 9,
+          "plan": 35331.22,
+          "optimistic": 36130.92,
+          "pessimistic": 34586.76,
+          "actual": 34260.18
+        },
+        {
+          "month": 12,
+          "plan": 41603.58,
+          "optimistic": 42908.79,
+          "pessimistic": 40403.28,
+          "actual": 40186.12
+        },
+        {
+          "month": 15,
+          "plan": 47150.73,
+          "optimistic": 49057.77,
+          "pessimistic": 45418.91,
+          "actual": 45391.66
+        },
+        {
+          "month": 18,
+          "plan": 52632.11,
+          "optimistic": 55258.74,
+          "pessimistic": 50277.37,
+          "actual": 50535.66
+        },
+        {
+          "month": 21,
+          "plan": 58295.8,
+          "optimistic": 61780.95,
+          "pessimistic": 55211.36,
+          "actual": 55866.2
+        },
+        {
+          "month": 24,
+          "plan": 63660.56,
+          "optimistic": 68117.58,
+          "pessimistic": 59767.65,
+          "actual": 60902.05
+        },
+        {
+          "month": 27,
+          "plan": 68976.28,
+          "optimistic": 74540.81,
+          "pessimistic": 64182.12,
+          "actual": 65892.22
+        },
+        {
+          "month": 30,
+          "plan": 75198.19,
+          "optimistic": 82112.97,
+          "pessimistic": 69325.2,
+          "actual": 71791.76
+        },
+        {
+          "month": 33,
+          "plan": 80385.51,
+          "optimistic": 88715.82,
+          "pessimistic": 73416.02,
+          "actual": 76659.71
+        },
+        {
+          "month": 36,
+          "plan": 85536.22,
+          "optimistic": 95433.93,
+          "pessimistic": 77377.76,
+          "actual": 81493.91
+        },
+        {
+          "month": 39,
+          "plan": 90654.85,
+          "optimistic": 102278.45,
+          "pessimistic": 81214.43,
+          "actual": 86298.61
+        }
+      ]
+    }
+  },
+  "sensitivity": {
+    "base_contrib_uah": 1740.36,
+    "base_from": "actual",
+    "base_goal_months": 42,
+    "base_goal_date": "2030-01-15",
+    "base_amount_uah": 86298.61,
+    "base_goal_pct": 95.2,
+    "goal_uah": 90654.85,
+    "deadline_months": 39,
+    "rows": [
+      {
+        "lever": "contrib",
+        "factor": 0.5,
+        "value": 38395.4,
+        "goal_months": 81,
+        "goal_date": "2033-04-15",
+        "amount_uah": 55278.18,
+        "goal_pct": 61
+      },
+      {
+        "lever": "contrib",
+        "factor": 1.5,
+        "value": 115186.2,
+        "goal_months": 29,
+        "goal_date": "2028-12-15",
+        "amount_uah": 117317.92,
+        "goal_pct": 129.4
+      },
+      {
+        "lever": "contrib",
+        "factor": 2,
+        "value": 153581.6,
+        "goal_months": 22,
+        "goal_date": "2028-05-15",
+        "amount_uah": 148338.24,
+        "goal_pct": 163.6
+      },
+      {
+        "lever": "step_contrib",
+        "delta_uah": 226.64,
+        "value": 86790.8,
+        "goal_months": 37,
+        "goal_date": "2029-08-15",
+        "amount_uah": 94377.24,
+        "goal_pct": 104.1
+      },
+      {
+        "lever": "step_rate",
+        "delta_pp": 1,
+        "value": 1,
+        "goal_months": 42,
+        "goal_date": "2030-01-15",
+        "amount_uah": 86920.64,
+        "goal_pct": 95.9
+      },
+      {
+        "lever": "rate",
+        "delta_pp": 3,
+        "value": 3,
+        "goal_months": 41,
+        "goal_date": "2029-12-15",
+        "amount_uah": 88171.88,
+        "goal_pct": 97.3
+      },
+      {
+        "lever": "rate",
+        "delta_pp": -3,
+        "value": -3,
+        "goal_months": 43,
+        "goal_date": "2030-02-15",
+        "amount_uah": 84897.54,
+        "goal_pct": 93.6
+      },
+      {
+        "lever": "deval",
+        "delta_pp": -4,
+        "value": 3,
+        "goal_months": 37,
+        "goal_date": "2029-08-15",
+        "amount_uah": 95289.82,
+        "goal_pct": 105.1
+      },
+      {
+        "lever": "deval",
+        "delta_pp": 4,
+        "value": 11,
+        "goal_months": 49,
+        "goal_date": "2030-08-15",
+        "amount_uah": 78576.96,
+        "goal_pct": 86.7
+      },
+      {
+        "lever": "deadline",
+        "delta_months": 12,
+        "value": 51,
+        "goal_months": 42,
+        "goal_date": "2030-01-15",
+        "amount_uah": 105518.17,
+        "goal_pct": 116.4
+      },
+      {
+        "lever": "deadline",
+        "delta_months": -12,
+        "value": 27,
+        "goal_months": 42,
+        "goal_date": "2030-01-15",
+        "amount_uah": 65892.22,
+        "goal_pct": 72.7
+      },
+      {
+        "lever": "goal",
+        "factor": 0.75,
+        "value": 3000000,
+        "goal_months": 29,
+        "goal_date": "2028-12-15",
+        "amount_uah": 86298.61,
+        "goal_pct": 126.9
+      },
+      {
+        "lever": "goal",
+        "factor": 0.5,
+        "value": 2000000,
+        "goal_months": 15,
+        "goal_date": "2027-10-15",
+        "amount_uah": 86298.61,
+        "goal_pct": 190.4
+      }
+    ]
+  },
+  "independence": {
+    "target_uah": 679.91,
+    "income_now_uah": 49.69,
+    "target_from": "setting",
+    "plan_months": 55,
+    "plan_date": "2031-02-15",
+    "actual_months": 57,
+    "actual_date": "2031-04-15",
+    "capital_uah": 117908.67
+  },
+  "drawdown": {
+    "withdraw_uah": 453.27,
+    "withdraw_from": "setting",
+    "months": 46,
+    "until": "2030-05-15",
+    "covered_pct": 11
+  },
+  "rebalance": [
+    {
+      "dimension": "currency",
+      "key": "USD",
+      "currency": "USD",
+      "target_pct": 25,
+      "current_pct": 12.75,
+      "deficit_uah": 3073.18,
+      "deficit_native": 3073.18,
+      "cash_native": 1012,
+      "bond_cost_native": 1000,
+      "bond_cost_uah": 1000,
+      "can_buy": 1,
+      "convert_uah": 0,
+      "min_portfolio_uah": 4000,
+      "feasible": true,
+      "unit_kind": "bond",
+      "target_uah": 6273.18,
+      "current_uah": 3200,
+      "fill_pct": 51.01,
+      "transit_uah": 273.18,
+      "transit_native": 273.18
+    },
+    {
+      "dimension": "currency",
+      "key": "EUR",
+      "currency": "EUR",
+      "target_pct": 10,
+      "current_pct": 8.67,
+      "deficit_uah": 333.56,
+      "deficit_native": 306.62,
+      "cash_native": 0,
+      "bond_cost_native": 1000,
+      "bond_cost_uah": 1087.86,
+      "can_buy": 0,
+      "convert_uah": 1087.86,
+      "min_portfolio_uah": 10878.58,
+      "feasible": true,
+      "unit_kind": "bond",
+      "target_uah": 2509.27,
+      "current_uah": 2175.72,
+      "fill_pct": 86.71,
+      "transit_uah": 333.56,
+      "transit_native": 306.62
+    },
+    {
+      "dimension": "kind",
+      "key": "bonds",
+      "currency": "UAH",
+      "target_pct": 45,
+      "current_pct": 30.41,
+      "deficit_uah": 2612.86,
+      "deficit_native": 0,
+      "cash_native": 0,
+      "bond_cost_native": 0,
+      "bond_cost_uah": 22.66,
+      "can_buy": 0,
+      "convert_uah": 0,
+      "min_portfolio_uah": 50.36,
+      "feasible": true,
+      "unit_kind": "bonds",
+      "target_uah": 8060.54,
+      "current_uah": 5447.68,
+      "fill_pct": 67.58,
+      "month_share_uah": 51.28,
+      "month_balance_uah": 38.96,
+      "transit_pct": 3.39,
+      "transit_uah": 606.74
+    },
+    {
+      "dimension": "kind",
+      "key": "funds",
+      "currency": "UAH",
+      "target_pct": 20,
+      "current_pct": 1.3,
+      "deficit_uah": 3349.03,
+      "deficit_native": 0,
+      "cash_native": 0,
+      "bond_cost_native": 0,
+      "bond_cost_uah": 0.23,
+      "can_buy": 0,
+      "convert_uah": 0,
+      "min_portfolio_uah": 1.13,
+      "feasible": true,
+      "unit_kind": "funds",
+      "target_uah": 3582.46,
+      "current_uah": 233.44,
+      "fill_pct": 6.52,
+      "month_share_uah": 22.79,
+      "month_balance_uah": 49.31
+    },
+    {
+      "dimension": "kind",
+      "key": "deposits",
+      "currency": "UAH",
+      "target_pct": 15,
+      "current_pct": 15.18,
+      "deficit_uah": 0,
+      "deficit_native": 0,
+      "cash_native": 0,
+      "bond_cost_native": 0,
+      "bond_cost_uah": 100,
+      "can_buy": 0,
+      "convert_uah": 0,
+      "min_portfolio_uah": 666.67,
+      "feasible": true,
+      "unit_kind": "deposits",
+      "target_uah": 2686.85,
+      "current_uah": 2719.65,
+      "fill_pct": 101.22,
+      "month_share_uah": 17.09,
+      "transit_uah": 606.74
+    },
+    {
+      "dimension": "kind",
+      "key": "npf",
+      "currency": "UAH",
+      "target_pct": 10,
+      "current_pct": 0.26,
+      "deficit_uah": 1744.96,
+      "deficit_native": 0,
+      "cash_native": 0,
+      "bond_cost_native": 0,
+      "bond_cost_uah": 0,
+      "can_buy": 0,
+      "convert_uah": 0,
+      "min_portfolio_uah": 0,
+      "feasible": true,
+      "unit_kind": "npf",
+      "target_uah": 1791.23,
+      "current_uah": 46.27,
+      "fill_pct": 2.58,
+      "month_share_uah": 11.4,
+      "month_balance_uah": 25.68
+    },
+    {
+      "dimension": "kind",
+      "key": "cash",
+      "currency": "UAH",
+      "target_pct": 0,
+      "current_pct": 52.84,
+      "deficit_uah": 0,
+      "deficit_native": 0,
+      "cash_native": 0,
+      "bond_cost_native": 0,
+      "bond_cost_uah": 0,
+      "can_buy": 0,
+      "convert_uah": 0,
+      "min_portfolio_uah": 0,
+      "feasible": true,
+      "unit_kind": "cash",
+      "current_uah": 9465.28
+    }
+  ],
+  "concentration": [
+    {
+      "dimension": "broker",
+      "key": "nord",
+      "amount_uah": 15328.75,
+      "share_pct": 61.09,
+      "limit_pct": 50,
+      "over_uah": 2782.38
+    },
+    {
+      "dimension": "broker",
+      "key": "inzhur",
+      "amount_uah": 4460.09,
+      "share_pct": 17.77,
+      "limit_pct": 50
+    },
+    {
+      "dimension": "broker",
+      "key": "ЦПО",
+      "amount_uah": 46.27,
+      "share_pct": 0.18,
+      "limit_pct": 50
+    },
+    {
+      "dimension": "broker",
+      "key": "ПРУТ",
+      "amount_uah": 3.62,
+      "share_pct": 0.01,
+      "limit_pct": 50
+    },
+    {
+      "dimension": "isin",
+      "key": "UA4000230114",
+      "amount_uah": 3000,
+      "share_pct": 11.96,
+      "limit_pct": 20,
+      "label": "валютні"
+    },
+    {
+      "dimension": "isin",
+      "key": "UA4000239065",
+      "amount_uah": 2175.72,
+      "share_pct": 8.67,
+      "limit_pct": 20,
+      "label": "єврові"
+    },
+    {
+      "dimension": "isin",
+      "key": "UA4000227748",
+      "amount_uah": 271.96,
+      "share_pct": 1.08,
+      "limit_pct": 20,
+      "label": "гривневі військові"
+    },
+    {
+      "dimension": "isin",
+      "key": "fund:Строковий фонд",
+      "amount_uah": 120.12,
+      "share_pct": 0.48,
+      "limit_pct": 20,
+      "label": "Строковий фонд"
+    },
+    {
+      "dimension": "isin",
+      "key": "fund:Inzhur REIT",
+      "amount_uah": 113.32,
+      "share_pct": 0.45,
+      "limit_pct": 20,
+      "label": "Inzhur REIT"
+    },
+    {
+      "dimension": "isin",
+      "key": "npf:Дивокрай",
+      "amount_uah": 46.27,
+      "share_pct": 0.18,
+      "limit_pct": 20,
+      "label": "Дивокрай"
+    },
+    {
+      "dimension": "year",
+      "key": "2028",
+      "amount_uah": 5447.68,
+      "share_pct": 53.97,
+      "limit_pct": 40,
+      "over_uah": 1410.18
+    },
+    {
+      "dimension": "year",
+      "key": "2027",
+      "amount_uah": 3852.83,
+      "share_pct": 38.17,
+      "limit_pct": 40
+    },
+    {
+      "dimension": "year",
+      "key": "2026",
+      "amount_uah": 793.23,
+      "share_pct": 7.86,
+      "limit_pct": 40
+    }
+  ],
+  "tasks": [
+    {
+      "id": "card-overspend-Моя кредитка",
+      "sev": "now",
+      "rank": 2,
+      "kind": "debt",
+      "title": "«Моя кредитка»: бракує 19 330,33 ₴ до безпечного нуля",
+      "why": "На картці −17 000,00 ₴, але 15 400,00 ₴ із цього вже обіцяно виписці і ще 3 930,33 ₴ спишуть частинами розстрочок до 2026-07-30. Витратиш ці гроші — безкоштовний оборот стане боргом під ставку.",
+      "action": "pay-card",
+      "amount_uah": 438.1
+    },
+    {
+      "id": "reserve-fill",
+      "sev": "now",
+      "rank": 10,
+      "kind": "reserve",
+      "title": "Спершу поповнити резерв — 676,00 ₴",
+      "why": "Стеля, яку ти сам поставив: до цілі ще 59 289,33 ₴, решта грошей лишається на папери. Голова добрана, тож це вже сходинка драбини: потрібно ≈6 місяців. Якщо банк такого строку не дає, бери довший — тоді ближчий місяць лишиться на готівці, а драбина зсунеться.",
+      "action": "fill-reserve",
+      "amount_uah": 15.32
+    },
+    {
+      "id": "reserve-loan-1",
+      "sev": "now",
+      "rank": 10,
+      "kind": "reserve",
+      "title": "Повернути в подушку — 8 061,94 ₴",
+      "why": "Ти взяв 12 000,00 ₴ 2026-06-25 і обіцяв повернути до 2026-07-10. Відсоток набіг на 61,94 ₴ і росте далі — рівно на нього піднята ціль подушки, і опуститься вона тільки після повернення.",
+      "when": "2026-07-10",
+      "action": "fill-reserve",
+      "amount_uah": 182.71
+    },
+    {
+      "id": "goal-fill-1",
+      "sev": "now",
+      "rank": 12,
+      "kind": "goal",
+      "title": "Відкласти на «Авто» — 676,00 ₴",
+      "why": "До 2027-05-11 лишилось 681 468,00 ₴, тобто ≈69 146,29 ₴ на місяць. Береться це зі стелі, яку ти сам поставив: решта грошей лишається на папери. Сама ця сума МЕНША за потрібний темп на 67 470,29 ₴: стільки застосунок відрізати не може за твоєю ж стелею. Підніми частку або зсунь дату.",
+      "action": "fill-goal",
+      "amount_uah": 15.32
+    },
+    {
+      "id": "buy-best",
+      "sev": "now",
+      "rank": 20,
+      "kind": "fund",
+      "title": "Можеш купити Строковий фонд",
+      "why": "1 060,00 ₴ · nord ×464 · inzhur ×80. 621 123,40 ₴ лежать з 27 грудня.",
+      "when": "10,2% реальних",
+      "action": "how-to-fund"
+    },
+    {
+      "id": "npf-due:Дивокрай",
+      "sev": "now",
+      "rank": 30,
+      "kind": "npf",
+      "title": "Внеску в Дивокрай за цей місяць ще немає",
+      "why": "Звичайний день внеску — 5 числа.",
+      "action": "record-npf"
+    },
+    {
+      "id": "pay-confirm",
+      "sev": "now",
+      "rank": 40,
+      "title": "4 виплати без відмітки",
+      "why": "Дата минула, але надходження не підтверджене — доки його немає, помічник не бачить цих грошей.",
+      "when": "16 червня",
+      "action": "confirm-payment"
+    },
+    {
+      "id": "planned-overdue",
+      "sev": "now",
+      "rank": 51,
+      "title": "Сплати або перенеси: Страховка — 420,00 ₴",
+      "why": "Дата минула, а гроші не пішли. Застосунок і далі рахує ці витрати на ПОТОЧНИЙ місяць — вони ж нікуди не поділись, — тож поки дата не зсунута й не поставлена позначка «сплачено», план і стеля витрат занижені саме на цю суму.",
+      "when": "5 червня",
+      "action": "pay-planned",
+      "amount_uah": 9.52
+    },
+    {
+      "id": "card-due-Моя кредитка",
+      "sev": "soon",
+      "rank": 1,
+      "kind": "debt",
+      "title": "Внести на «Моя кредитка» — 15 400,00 ₴ до 2026-07-30",
+      "why": "До 2026-07-30 принести 15 400,00 ₴ — і відсотків не буде взагалі. Мінімум 462,00 ₴: менше — штраф і підвищена ставка на весь борг. Ще 3 930,33 ₴ спишеться частинами розстрочок до тієї ж дати, але вони йдуть у наступну виписку — до цієї їх вносити не треба. 5 000,00 ₴ із цього — готівка або переказ: на них пільговий не діє, відсоток уже йде.",
+      "when": "2026-07-30",
+      "action": "pay-card",
+      "amount_uah": 349.02
+    },
+    {
+      "id": "conc",
+      "sev": "watch",
+      "rank": 10,
+      "title": "2 ліміти перевищено",
+      "why": "Найбільше — nord. Це спостереження, а не заборона: поради воно не ховає.",
+      "action": "review-limits"
+    },
+    {
+      "id": "fund-price-stale:Inzhur REIT",
+      "sev": "watch",
+      "rank": 25,
+      "kind": "fund",
+      "title": "Inzhur REIT: ціну не позначали 140 днів",
+      "why": "Вартість позиції й її дохідність рахуються за цією ціною. Доки її не оновити, зростання фонду лишається невидимим.",
+      "when": "25 лютого"
+    }
+  ],
+  "rate_risk": {
+    "duration_years": 2.24,
+    "modified_dur": 2.22,
+    "pv_uah": 5453.74,
+    "by_currency": {
+      "EUR": 2.43,
+      "UAH": 1.44,
+      "USD": 2.14
+    },
+    "scenarios": [
+      {
+        "delta_pp": -2,
+        "change_pct": 4.44,
+        "change_uah": 242.21
+      },
+      {
+        "delta_pp": -1,
+        "change_pct": 2.22,
+        "change_uah": 121.11
+      },
+      {
+        "delta_pp": 1,
+        "change_pct": -2.22,
+        "change_uah": -121.11
+      },
+      {
+        "delta_pp": 2,
+        "change_pct": -4.44,
+        "change_uah": -242.21
+      }
+    ],
+    "reinvest_years": 1.5,
+    "returning_uah": 10680.16,
+    "reinvest_soon_uah": 5232.48
+  },
+  "liquidity": {
+    "available_now_uah": 15852.48,
+    "now_uah": 9465.28,
+    "in_30_uah": 15882.16,
+    "in_90_uah": 16410.23,
+    "reserve_uah": 698.6,
+    "goals_uah": 5688.59,
+    "locked_uah": 1519.41,
+    "breakable_uah": 2719.65,
+    "unlock_date": "2026-10-28",
+    "locked_npf_uah": 46.27,
+    "locked_reserve_uah": 339.96
+  },
+  "market_yield": [
+    {
+      "currency": "EUR",
+      "bucket": "2.5y",
+      "pct": 3.2,
+      "date": "2026-06-05",
+      "isin": "UA4000239065",
+      "vs_portfolio_pp": 2.66
+    },
+    {
+      "currency": "UAH",
+      "bucket": "1.5y",
+      "pct": 15.65,
+      "date": "2026-07-12",
+      "isin": "UA4000227748",
+      "vs_portfolio_pp": 8.83
+    },
+    {
+      "currency": "UAH",
+      "bucket": "2y",
+      "pct": 16.1,
+      "date": "2026-07-05",
+      "isin": "UA4000239107",
+      "vs_portfolio_pp": 9.28
+    },
+    {
+      "currency": "UAH",
+      "bucket": "3y",
+      "pct": 17.8,
+      "date": "2025-06-10",
+      "isin": "UA4000000001",
+      "vs_portfolio_pp": 10.98
+    }
+  ],
+  "fx_window": [
+    {
+      "currency": "USD",
+      "years": 1,
+      "points": 14,
+      "percentile": 96.43,
+      "now_rate": 44.1234,
+      "median_rate": 42.9496,
+      "min_rate": 42.1111,
+      "max_rate": 44.1234,
+      "vs_median_native": -83.99
+    },
+    {
+      "currency": "USD",
+      "years": 3,
+      "points": 40,
+      "percentile": 98.75,
+      "now_rate": 44.1234,
+      "median_rate": 41.1049,
+      "min_rate": 38,
+      "max_rate": 44.1234,
+      "vs_median_native": -225.68
+    },
+    {
+      "currency": "USD",
+      "years": 10,
+      "points": 124,
+      "percentile": 99.6,
+      "now_rate": 44.1234,
+      "median_rate": 34.2294,
+      "min_rate": 24,
+      "max_rate": 44.1234,
+      "vs_median_native": -888.3
+    },
+    {
+      "currency": "EUR",
+      "years": 1,
+      "points": 14,
+      "percentile": 96.43,
+      "now_rate": 48,
+      "median_rate": 46.4445,
+      "min_rate": 45.3334,
+      "max_rate": 48,
+      "vs_median_native": -10.27
+    },
+    {
+      "currency": "EUR",
+      "years": 3,
+      "points": 39,
+      "percentile": 98.72,
+      "now_rate": 48,
+      "median_rate": 44,
+      "min_rate": 40,
+      "max_rate": 48,
+      "vs_median_native": -27.87
+    },
+    {
+      "currency": "EUR",
+      "years": 10,
+      "points": 39,
+      "percentile": 98.72,
+      "now_rate": 48,
+      "median_rate": 44,
+      "min_rate": 40,
+      "max_rate": 48,
+      "vs_median_native": -27.87
+    }
+  ],
+  "accrued_uah": 4.74,
+  "nbu_refreshed_at": "2026-07-15T06:00:00Z",
+  "actual_monthly_uah": 1740.36,
+  "actual_months": 6,
+  "savings_rate_pct": 161.66,
+  "settings": {
+    "monthly_target_uah": 82183.41,
+    "usd_target_share_pct": 25,
+    "eur_target_share_pct": 10,
+    "goal_amount_uah": 4000000,
+    "goal_date": "2029-10-27",
+    "uah_devaluation_pct": 7,
+    "terminal_rate_pct": 11,
+    "rate_glide_years": 5,
+    "goal_pessimistic_uah": 200000,
+    "goal_realistic_uah": 500000,
+    "goal_optimistic_uah": 1000000,
+    "channels": "inzhur, nord, ПРУТ",
+    "reinvest_rank": "plan",
+    "deposit_min_usd": 100,
+    "deposit_min_eur": 100,
+    "deposit_min_uah": 5000,
+    "deposit_rate_usd_pct": 1.7,
+    "deposit_rate_eur_pct": 0.7,
+    "deposit_rate_uah_pct": 16,
+    "monthly_expenses": 25000,
+    "monthly_expenses_currency": "UAH",
+    "report_currency": "USD",
+    "monthly_expenses_uah": 25000,
+    "reserve_target_months": 6,
+    "reserve_fill_share_pct": 20,
+    "reserve_fill_from": "plan",
+    "reserve_liquid_months": 1,
+    "reserve_max_term_months": 6,
+    "reserve_loan_rate_pct": 12,
+    "goals_fill_share_pct": 20,
+    "goals_fill_from": "any",
+    "debt_fill_share_pct": 40,
+    "reserve_debt_months": 5,
+    "goals_while_debt": "keep",
+    "public_url": "https://oddinvest.example.com",
+    "income_target_uah": 30000,
+    "withdraw_monthly_uah": 20000,
+    "rate_spread_pp": 3,
+    "deval_spread_pp": 4,
+    "target_bonds_pct": 45,
+    "target_funds_pct": 20,
+    "target_deposits_pct": 15,
+    "target_npf_pct": 10,
+    "npf_credit_pdfo_year_uah": 40000,
+    "npf_credit_cap_month_uah": 4660,
+    "limit_isin_pct": 20,
+    "limit_broker_pct": 50,
+    "limit_year_pct": 40
+  }
+}
