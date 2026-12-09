@@ -661,8 +661,8 @@ func NetOfTax(ratePct, taxPct, years float64) float64 {
 // NPFNetRatePct — ставка НПФ після податку на виплату: TaxPct береться з
 // УСІЄЇ суми, накопиченої за years, а не з доходу, як у NetOfTax
 // (Accum.TaxOnPayout). Тож на короткому строку вона може бути й нижчою
-// за нуль — податок бере й тіло внесків; повертає йому державна знижка на
-// внески, яка рахується окремо (CreditEstUAH).
+// за нуль — податок бере й тіло внесків. Податкової знижки на внески, яка
+// це повертала б, застосунок не рахує (міграція 0073).
 func NPFNetRatePct(ratePct, taxPct, years float64) float64 {
 	if taxPct <= 0 {
 		return ratePct

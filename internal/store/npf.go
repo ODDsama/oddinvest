@@ -48,7 +48,7 @@ import (
 func npfAccountCols() string {
 	return `a.id, f.name, f.administrator, f.currency, f.nav_e6, f.nav_date,
 		f.expected_yield_bp, f.yield_simple_years, a.access_date,
-		a.income_tax_bp, a.credit_rate_bp, a.contrib_day, a.payout_years, a.payout_freq, a.note`
+		a.income_tax_bp, a.contrib_day, a.payout_years, a.payout_freq, a.note`
 }
 
 func scanNPFAccount(rows *sql.Rows) (domain.NPFAccount, error) {
@@ -56,7 +56,7 @@ func scanNPFAccount(rows *sql.Rows) (domain.NPFAccount, error) {
 	var navDate, access string
 	if err := rows.Scan(&a.ID, &a.Name, &a.Administrator, &a.Currency,
 		&a.Nav, &navDate, &a.ExpectedYieldBP, &a.YieldSimpleYears, &access,
-		&a.IncomeTaxBP, &a.CreditRateBP, &a.ContribDay,
+		&a.IncomeTaxBP, &a.ContribDay,
 		&a.PayoutYears, &a.PayoutFreq, &a.Note); err != nil {
 		return a, err
 	}
@@ -104,9 +104,6 @@ func checkNPFAccount(a domain.NPFAccount) (domain.NPFAccount, error) {
 	}
 	if a.IncomeTaxBP < 0 || a.IncomeTaxBP >= 10000 {
 		return a, fmt.Errorf("податок на виплату має бути від 0 до 100%%")
-	}
-	if a.CreditRateBP < 0 || a.CreditRateBP >= 10000 {
-		return a, fmt.Errorf("ставка податкової знижки має бути від 0 до 100%%")
 	}
 	if a.ContribDay < 0 || a.ContribDay > 31 {
 		return a, fmt.Errorf("день внеску має бути від 1 до 31")
@@ -228,10 +225,10 @@ func (s *Store) AddNPFAccount(ctx context.Context, a domain.NPFAccount) (int64, 
 		return 0, fmt.Errorf("рахунок у фонді %q уже є: %w", a.Name, ErrConflict)
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO npf_accounts
-		(portfolio_id, fund_id, access_date, income_tax_bp, credit_rate_bp,
+		(portfolio_id, fund_id, access_date, income_tax_bp,
 		 contrib_day, payout_years, payout_freq, note)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
-		s.pid, fundID, string(a.AccessDate), a.IncomeTaxBP, a.CreditRateBP,
+		VALUES (?,?,?,?,?,?,?,?)`,
+		s.pid, fundID, string(a.AccessDate), a.IncomeTaxBP,
 		a.ContribDay, a.PayoutYears, a.PayoutFreq, a.Note)
 	if err != nil {
 		return 0, err
@@ -282,10 +279,10 @@ func (s *Store) UpdateNPFAccount(ctx context.Context, a domain.NPFAccount) error
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE npf_accounts SET
-		access_date=?, income_tax_bp=?, credit_rate_bp=?, contrib_day=?,
+		access_date=?, income_tax_bp=?, contrib_day=?,
 		payout_years=?, payout_freq=?, note=?
 		WHERE id=? AND portfolio_id=?`,
-		string(a.AccessDate), a.IncomeTaxBP, a.CreditRateBP, a.ContribDay,
+		string(a.AccessDate), a.IncomeTaxBP, a.ContribDay,
 		a.PayoutYears, a.PayoutFreq, a.Note, a.ID, s.pid); err != nil {
 		return err
 	}

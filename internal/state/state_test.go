@@ -38,10 +38,8 @@ func sampleDoc(t *testing.T) (*Doc, DeriveInput) {
 		// картку цілком: без них він віддає саму лише суму, і поля
 		// months/target_uah/gap_uah у фікстурі не зʼявились би.
 		exp, months := 30_000.0, 3.0
-		// Ціль НПФ і обидва числа знижки — щоб фікстура показувала їх
-		// заповненими: ПДФО за рік і є перемикачем знижки, тож без нього
-		// npf_credit_* у фікстурі не зʼявились би взагалі.
-		npfTgt, pdfo, capMonth := 10.0, 40_000.0, 4_660.0
+		// Ціль НПФ — щоб фікстура показувала її заповненою.
+		npfTgt := 10.0
 		// Голова подушки й стеля строку — щоб драбина доступу зʼявилась у
 		// фікстурі заповненою. Без них deriveReserveLadder віддає профіль
 		// без вимоги до голови, і половина полів лишилась би нулями.
@@ -59,8 +57,6 @@ func sampleDoc(t *testing.T) (*Doc, DeriveInput) {
 			ReserveLiquidMonths:  &liquidM,
 			ReserveMaxTermMonths: &maxTerm,
 			TargetNPFPct:         &npfTgt,
-			NPFCreditPDFOYearUAH: &pdfo,
-			NPFCreditCapMonthUAH: &capMonth,
 			// Публічна адреса: інтеграція читає її з документа, тож у
 			// фікстурі вона мусить бути заповнена (шапка функції).
 			PublicURL: "https://oddinvest.example.com",
@@ -140,7 +136,7 @@ func sampleDoc(t *testing.T) (*Doc, DeriveInput) {
 			NavReturnPct: 12.40, ExpectedPct: 15, RealPct: 4.85,
 			YieldBasis: "зростання ЧВОПА",
 			AccessDate: "2051-04-01", ContribDay: 5, ContribDue: true,
-			CreditEstUAH: Major(7_200, money.UAH), Administrator: "ЦПО",
+			Administrator: "ЦПО",
 		}},
 		IncomeMonthlyNow:    Major(1_240.50, money.UAH),
 		AccruedUAH:          Major(812.33, money.UAH),
