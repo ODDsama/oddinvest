@@ -774,53 +774,94 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 		// б узяти всі ці гроші.
 		rest = avail
 	}
+	// ЛІМІТ НА ОДИН ПАПІР ДІЄ Й ТУТ, двома проходами по кожному бюджету.
+	//
+	// Доти бюджет виду діставався першому паперу рейтингу цілком —
+	// floor(бюджет / крок) штук, — а ліміт концентрації лише ОПУСКАВ папір,
+	// який уже над ним. Тобто одна розкладка могла сама перенести папір
+	// через ліміт, який людина собі поставила, і сказати про це лише
+	// наступного разу, пониженням.
+	//
+	// Прохід перший: кожен папір бере не більше, ніж йому лишилось до
+	// ліміту (isinRoom); решта бюджету йде наступному в рейтингу. Прохід
+	// другий — лише якщо гроші ще є, а місця під лімітом уже ні в кого:
+	// тоді бюджет таки кладеться за рейтингом, і рядок каже про це вголос.
+	// Ліміт понижує, а не забороняє (довід — у lessSuggestion): лишити
+	// гроші нерозкладеними через обмеження, яке могло змінитись, було б
+	// порадою навпаки. Обраний папір (PickISIN) іде тим самим шляхом.
+	//
+	// Другий прохід розкладки (allocTopUp) стелі НЕ МАЄ, і це межа цієї
+	// правки, а не властивість: він докладає залишок після бюджетів —
+	// здебільшого менший за один квиток, — і про перевищення там скаже
+	// лише наступне пониження в рейтингу.
+	room := newISINRoom(doc)
 	for _, b := range budgets {
 		left := b.uah
-		for i := range sug {
-			sg := sug[i]
-			if allocKind[sg.Kind] != b.key {
-				continue
-			}
-			// Обраний папір ЗАМІСТЬ рейтингу, а не поперед нього: доки вибір
-			// названий, решта ОВДП для цієї суми не існує. Довід — при
-			// AllocAllow.PickISIN.
-			if b.key == "bonds" && allow.PickISIN != "" && sg.ISIN != allow.PickISIN {
-				continue
-			}
-			line, spent, ok := allocOne(sg, left, rates, cur, npfID)
-			if allow.PickISIN != "" && sg.ISIN == allow.PickISIN {
-				line.Picked = true
-				// Причина рейтингу лишається за вибором: саме вона несе
-				// застереження про ліміт концентрації чи вторинний ринок, і
-				// обраний папір їх заслуговує не менше за порадженого.
-				line.Why = "твій вибір"
-				if sg.Reason != "" {
-					line.Why += "; " + sg.Reason
-				}
-			}
-			if !ok {
-				// Крок дорожчий за те, що лишилось. Запам'ятовуємо найдешевший
-				// НЕДОСЯЖНИЙ крок: саме він і пояснює залишок.
-				if c := allocStepUAH(sg, rates, npfID); c > 0 && (cheapest == 0 || c < cheapest) {
-					cheapest, cheapestWhat = c, sg.Label
-				}
-				continue
-			}
-			allocAddLine(&out.Lines, line)
-			left -= spent
-			// НПФ бере бюджет виду цілком: ділити внесок на штуки нема на що,
-			// тож другого рядка того самого виду в цій нозі не буває.
-			if sg.Kind == "npf" {
+		for pass := 0; pass < 2; pass++ {
+			capped := pass == 0
+			if !capped && (room == nil || left < 0.005) {
 				break
 			}
-			// Наступний крок — іще один такий самий папір, і він теж пояснює
-			// залишок. Доки причину називали лише дальші рядки рейтингу, нога
-			// з єдиним (чи обраним) папером і хвостом у 815 ₴ казала
-			// «довідник порожній або без цін» — неправду про довідник, з якого
-			// щойно купили. Мінімум із дальшими лишається за наявним порівнянням.
-			if c := allocStepUAH(sg, rates, npfID); c > 0 && left > 0.005 &&
-				(cheapest == 0 || c < cheapest) {
-				cheapest, cheapestWhat = c, sg.Label
+			for i := range sug {
+				sg := sug[i]
+				if allocKind[sg.Kind] != b.key {
+					continue
+				}
+				// Обраний папір ЗАМІСТЬ рейтингу, а не поперед нього: доки вибір
+				// названий, решта ОВДП для цієї суми не існує. Довід — при
+				// AllocAllow.PickISIN.
+				if b.key == "bonds" && allow.PickISIN != "" && sg.ISIN != allow.PickISIN {
+					continue
+				}
+				give := left
+				if capped {
+					give = math.Min(left, room.left(sg))
+				}
+				line, spent, ok := allocOne(sg, give, rates, cur, npfID)
+				if allow.PickISIN != "" && sg.ISIN == allow.PickISIN {
+					line.Picked = true
+					// Причина рейтингу лишається за вибором: саме вона несе
+					// застереження про ліміт концентрації чи вторинний ринок, і
+					// обраний папір їх заслуговує не менше за порадженого.
+					line.Why = "твій вибір"
+					if sg.Reason != "" {
+						line.Why += "; " + sg.Reason
+					}
+				}
+				if !ok {
+					// Уперлись у ліміт, а не в гроші: це не «крок задорогий», і
+					// залишок цим пояснювати не можна. Розсудить другий прохід.
+					if capped && give < left {
+						continue
+					}
+					// Крок дорожчий за те, що лишилось. Запам'ятовуємо найдешевший
+					// НЕДОСЯЖНИЙ крок: саме він і пояснює залишок.
+					if c := allocStepUAH(sg, rates, npfID); c > 0 && (cheapest == 0 || c < cheapest) {
+						cheapest, cheapestWhat = c, sg.Label
+					}
+					continue
+				}
+				over := !capped && room.left(sg) < spent
+				room.spend(sg, spent)
+				allocAddLine(&out.Lines, line)
+				if over {
+					allocWarnLine(out.Lines, line, room.warning())
+				}
+				left -= spent
+				// НПФ бере бюджет виду цілком: ділити внесок на штуки нема на що,
+				// тож другого рядка того самого виду в цій нозі не буває.
+				if sg.Kind == "npf" {
+					break
+				}
+				// Наступний крок — іще один такий самий папір, і він теж пояснює
+				// залишок. Доки причину називали лише дальші рядки рейтингу, нога
+				// з єдиним (чи обраним) папером і хвостом у 815 ₴ казала
+				// «довідник порожній або без цін» — неправду про довідник, з якого
+				// щойно купили. Мінімум із дальшими лишається за наявним порівнянням.
+				if c := allocStepUAH(sg, rates, npfID); c > 0 && left > 0.005 &&
+					(cheapest == 0 || c < cheapest) {
+					cheapest, cheapestWhat = c, sg.Label
+				}
 			}
 		}
 		rest += left
@@ -974,6 +1015,95 @@ func allocSharePct(rows []state.RebalanceRow) float64 {
 		}
 	}
 	return domain.Round2(pct)
+}
+
+// isinRoom — скільки кожному паперу ще лишилось до ліміту «в одному
+// папері», у гривні. nil, коли ліміту не задано: тоді стелі немає взагалі,
+// і розкладка поводиться рівно як до появи цього типу.
+//
+// База та сама, що в рядків концентрації (buildRebalance): увесь капітал.
+// Утримане береться з тих самих рядків, а не рахується вдруге.
+//
+// НАБЛИЖЕННЯ, І ВОНО НАЗВАНЕ. Концентрацію папера міряно номіналом, а
+// покупку тут — ціною входу; і знаменник не росте на гроші, які саме
+// розкладаються. Обидва зсуви в один бік — стеля трохи суворіша за точну,
+// — і на розмір одного квитка. Точна стеля вимагала б перерахувати
+// концентрацію після кожного кроку, тобто другого buildRebalance всередині
+// розкладки.
+//
+// Стосується ОВДП і сертифікатів фондів. Вклад має власний вимір (ліміт на
+// установу), а внесок у НПФ бере бюджет виду цілком за побудовою.
+type isinRoom struct {
+	limitUAH float64
+	limitPct float64
+	held     map[string]float64
+}
+
+func newISINRoom(doc *state.Doc) *isinRoom {
+	if doc == nil || doc.Settings == nil || doc.Settings.LimitISINPct == nil ||
+		*doc.Settings.LimitISINPct <= 0 || doc.CapitalUAH.Major() <= 0 {
+		return nil
+	}
+	r := &isinRoom{limitPct: *doc.Settings.LimitISINPct, held: map[string]float64{}}
+	r.limitUAH = doc.CapitalUAH.Major() * r.limitPct / 100
+	for _, c := range doc.Concentration {
+		if c.Dimension == "isin" {
+			r.held[c.Key] = c.AmountUAH.Major()
+		}
+	}
+	return r
+}
+
+func (r *isinRoom) key(sg suggestion) string {
+	switch sg.Kind {
+	case "bond":
+		return sg.ISIN
+	case "fund":
+		return domain.FundISINPrefix + sg.Label
+	}
+	return ""
+}
+
+// left — скільки гривень цей рядок іще може взяти під лімітом.
+func (r *isinRoom) left(sg suggestion) float64 {
+	if r == nil {
+		return math.Inf(1)
+	}
+	k := r.key(sg)
+	if k == "" {
+		return math.Inf(1)
+	}
+	return math.Max(0, r.limitUAH-r.held[k])
+}
+
+func (r *isinRoom) spend(sg suggestion, uah float64) {
+	if r == nil {
+		return
+	}
+	if k := r.key(sg); k != "" {
+		r.held[k] += uah
+	}
+}
+
+func (r *isinRoom) warning() string {
+	return fmt.Sprintf("⚠ понад ліміт %.0f%% на один папір: під лімітом місця вже не було ні в кого", r.limitPct)
+}
+
+// allocWarnLine дописує застереження до рядка, у який щойно лягла покупка.
+// Окремо від allocAddLine, бо той при злитті з наявним рядком причину
+// нового шматка відкидає — а саме цей шматок і пішов понад ліміт.
+func allocWarnLine(lines []allocLine, added allocLine, text string) {
+	for i := range lines {
+		l := &lines[i]
+		if l.Kind != added.Kind || l.Ref != added.Ref || strings.Contains(l.Why, text) {
+			continue
+		}
+		if l.Why != "" {
+			l.Why += "; "
+		}
+		l.Why += text
+		return
+	}
 }
 
 func allocAddLine(lines *[]allocLine, add allocLine) {
