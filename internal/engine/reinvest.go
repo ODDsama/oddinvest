@@ -285,6 +285,14 @@ func suggUnpriced(s suggestion) bool {
 	return s.stale && s.CostBasis != CostBasisMarket
 }
 
+// suggDemoted — чи діє на рядок бодай одне з чотирьох понижень, сильніших
+// за будь-який режим (їх по черзі перевіряє lessSuggestion). Окремою
+// функцією, бо те саме питання ставить поріг продажу (switch.go): рядок,
+// який ми самі опускаємо вниз, не може бути «найкращим доступним».
+func suggDemoted(s suggestion) bool {
+	return s.Locked || s.overLimit || s.overTransit || suggUnpriced(s)
+}
+
 func suggPlanScore(s suggestion) float64 {
 	return math.Max(0, s.def) + math.Max(0, s.kindDef)
 }

@@ -74,18 +74,43 @@ func (e *Engine) SwitchAlternative(ctx context.Context, now time.Time) (*SwitchA
 	if err != nil {
 		return nil, err
 	}
+	return switchBest(sugg), nil
+}
+
+// switchBest — найвища реальна дохідність серед порад, у які виручку з
+// продажу справді можна перекласти.
+//
+// Доти максимум брався по ВСІХ рядках, і альтернативою ставало те, чим
+// вона бути не може: пенсійний фонд (гроші звідти не вийдуть до дати
+// доступу, тож «продай папір і внеси» — не заміна, а замок), папір понад
+// власний ліміт концентрації, вклад із відстояною чергою, папір, чиєї ціни
+// застосунок не знає (його дохідність порахована з номіналу), і рядок
+// боргу. Поріг продажу від такої «альтернативи» виходив завищеним рівно
+// на те, чого купити не вийде.
+//
+// Борг виключено окремо й навмисно. «Продай папір і погаси розстрочку під
+// 40 %» арифметично правда, але цей екран про заміну одного паперу іншим;
+// питання «гасити чи вкладати» має власне число на сторінці боргу
+// (invest_instead_pct), і два екрани з двома відповідями на нього гірші
+// за один.
+//
+// Порожньо — «нема з чим порівнювати», як і на порожньому довіднику.
+func switchBest(sugg []suggestion) *SwitchAlt {
 	best := -1
 	for i := range sugg {
+		if suggDemoted(sugg[i]) || sugg[i].Kind == "debt" {
+			continue
+		}
 		if best < 0 || sugg[i].RealPct > sugg[best].RealPct {
 			best = i
 		}
 	}
 	if best < 0 {
-		return nil, nil
+		return nil
 	}
 	g := sugg[best]
 	return &SwitchAlt{Kind: g.Kind, Label: g.Label, ISIN: g.ISIN,
-		Currency: g.Currency, RealPct: g.RealPct}, nil
+		Currency: g.Currency, RealPct: g.RealPct}
 }
 
 // SwitchRows — поріг на кожен папір, який ще в портфелі.
