@@ -2,6 +2,11 @@ package engine
 
 import (
 	"testing"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/state"
 )
 
 // Порядок порад у кожному режимі — прибитий тестом.
@@ -118,4 +123,30 @@ func TestRankOrderIsTheSameForAnyPermutation(t *testing.T) {
 	}
 	// І сам порядок «за дохідністю» — за числом, яке на екрані.
 	wantOrder(t, orderLabels(rows, "rate"), "c", "b", "d", "e", "a")
+}
+
+// Рік драбини рахується через усі валюти, в гривні.
+//
+// Доти порівнювались номінали у валюті паперу: 5 000 $ у році важили
+// менше за 10 000 ₴, і доларовий папір у заставленому році обганяв
+// гривневий у порожньому.
+func TestLadderYearCountsAllCurrenciesInUAH(t *testing.T) {
+	rates := fx.Rates{money.USD: 400000, money.EUR: 450000}
+	usdYear := ladderYearUAH(state.LadderRow{Year: 2028,
+		USD: state.Major(5000, money.USD)}, rates)
+	uahYear := ladderYearUAH(state.LadderRow{Year: 2029,
+		UAH: state.Major(10000, money.UAH)}, rates)
+	if usdYear != 200000 || uahYear != 10000 {
+		t.Fatalf("роки в гривні: %v і %v, очікували 200000 і 10000", usdYear, uahYear)
+	}
+	mixed := ladderYearUAH(state.LadderRow{Year: 2030, UAH: state.Major(40000, money.UAH),
+		USD: state.Major(1000, money.USD), EUR: state.Major(1000, money.EUR)}, rates)
+	if mixed != 125000 {
+		t.Fatalf("змішаний рік: %v, очікували 125000", mixed)
+	}
+	sug := []suggestion{
+		{Kind: "bond", Label: "долар у заставленому році", Currency: money.USD, RealPct: 9, ladderNom: usdYear},
+		{Kind: "bond", Label: "гривня в легшому році", Currency: money.UAH, RealPct: 5, ladderNom: uahYear},
+	}
+	wantOrder(t, orderLabels(sug, "ladder"), "гривня в легшому році", "долар у заставленому році")
 }

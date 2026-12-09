@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/settings"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
@@ -287,6 +288,14 @@ func suggPlanScore(s suggestion) float64 {
 	return math.Max(0, s.def) + math.Max(0, s.kindDef)
 }
 
+// ladderYearUAH — номінал, що повертається в цьому році, у гривні за
+// сьогоднішнім курсом (довід — там, де це кличуть).
+func ladderYearUAH(row state.LadderRow, rates fx.Rates) float64 {
+	return domain.Round2(row.UAH.Major() +
+		row.USD.Major()*allocRate("USD", rates) +
+		row.EUR.Major()*allocRate("EUR", rates))
+}
+
 // RankOf — за чим упорядковувати поради. Одне місце з дефолтом «plan»:
 // два розійшлися б на першій же правці набору.
 func RankOf(doc *state.Doc) string {
@@ -515,9 +524,21 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		}
 	}
 
-	ladderYear := map[int]map[string]float64{}
+	// Скільки вже повертається в кожному році — ОДНИМ числом, у гривні.
+	//
+	// Доти тут лежав номінал окремо за валютою паперу, і режим «драбина»
+	// порівнював ці числа між собою як є: 5 000 доларів у році важили
+	// менше за 10 000 гривень, і доларовий папір у вже заставленому році
+	// обганяв гривневий у порожньому. Рік драбини — це рік, а не рік
+	// валюти: і ліміт «погашень в один рік» рахує його через усі валюти.
+	// Курс — сьогоднішній, той самий, яким розкладка рахує ціну квитка.
+	rates, err := e.Rates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ladderYear := map[int]float64{}
 	for _, row := range doc.Ladder {
-		ladderYear[row.Year] = map[string]float64{"UAH": row.UAH.Major(), "USD": row.USD.Major(), "EUR": row.EUR.Major()}
+		ladderYear[row.Year] = ladderYearUAH(row, rates)
 	}
 
 	rank := RankOf(doc)
@@ -592,10 +613,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		}
 		real := RealYield(ytm, c, devalPct)
 		year := b.Maturity.Year()
-		lnom := 0.0
-		if m, ok := ladderYear[year]; ok {
-			lnom = m[c]
-		}
+		lnom := ladderYear[year]
 		def := target[c] - cur[c]
 		var parts []string
 		if def > 0.5 {
