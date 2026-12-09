@@ -512,3 +512,48 @@ func TestReserveDepositLeavesThePortfolio(t *testing.T) {
 		t.Fatal("рядка «Новий вклад» у USD немає — тест транзиту нічого не перевірив")
 	}
 }
+
+// Рядок боргу в порадах — голова черги погашення, а не найдорожчий борг.
+//
+// Найдорожчим буває той, де дострокове нічого не скасовує (комісія
+// лишається). Радити гасити його «бо 60 % річних» — неправда: віддана
+// раніше гривня там не заощаджує нічого, і черга /api/payoff грошей йому
+// не дає. Рядок порад мусить казати те саме, що вона.
+func TestReinvestDebtRowFollowsPayoffQueue(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	first := time.Now().AddDate(0, 1, 0).Format("2006-01-02")
+	debtRow := func() string {
+		t.Helper()
+		_, body := do(t, "GET", srv.URL+"/api/reinvest", "")
+		var rows []struct {
+			Kind  string `json:"kind"`
+			Label string `json:"label"`
+		}
+		if err := json.Unmarshal([]byte(body), &rows); err != nil {
+			t.Fatalf("reinvest: %v: %s", err, body[:min(len(body), 300)])
+		}
+		for _, r := range rows {
+			if r.Kind == "debt" {
+				return r.Label
+			}
+		}
+		return ""
+	}
+
+	// Лише борг, де комісія при достроковому лишається: рядка немає.
+	addDebt(t, srv.URL, `{"name":"Дорога без скасування","kind":"installment","currency":"UAH",
+		"principal":"12000","payments_total":"12","first_payment_date":"`+first+`",
+		"fee_month_pct":"2.90","fee_on_prepay":"keep"}`)
+	if got := debtRow(); got != "" {
+		t.Errorf("дострокове тут нічого не скасовує, а помічник радить гасити %q", got)
+	}
+
+	// Поруч дешевший борг, де дострокове комісію скасовує: рядок — про нього.
+	addDebt(t, srv.URL, `{"name":"Дешевша зі скасуванням","kind":"installment","currency":"UAH",
+		"principal":"12000","payments_total":"12","first_payment_date":"`+first+`",
+		"fee_month_pct":"1.99","fee_on_prepay":"cancel"}`)
+	if got := debtRow(); got != "Дешевша зі скасуванням" {
+		t.Errorf("рядок боргу називає %q, а черга погашення несе гроші в «Дешевша зі скасуванням»", got)
+	}
+}

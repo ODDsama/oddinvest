@@ -378,3 +378,30 @@ func TestTasksCarryTheirRecord(t *testing.T) {
 		t.Errorf("звичайний вклад, що гаситься, — задача зі своїм ref: %+v", got)
 	}
 }
+
+// Борг першим рядком порад не гасить задачу «Дохід чекає».
+//
+// У рядка боргу квитка немає, і доти задача бралась із sug[0] як є: щойно
+// розстрочка під 50 % ставала першою (режим «за дохідністю»), задача
+// зникала, хоч купон лежав, а папір, на який його досить, стояв другим.
+func TestBuildTasksWaitingSkipsRowsWithoutTicket(t *testing.T) {
+	doc := &state.Doc{
+		NominalUAHEq:  state.Major(50_000, money.UAH),
+		UninvestedUAH: state.Major(1_500, money.UAH),
+	}
+	sug := []suggestion{
+		{Kind: "debt", Label: "Розстрочка", Currency: "UAH", RealPct: 40,
+			CostPerBond: MoneyJSON{Amount: "0.00", Currency: "UAH"}},
+		{Kind: "bond", ISIN: "UA4000228811", Label: "UA4000228811", Currency: "UAH", RealPct: 12.5,
+			CostPerBond: MoneyJSON{Amount: "1000.00", Currency: "UAH"}},
+	}
+	for _, task := range buildTasks(doc, sug, &sources{}, "2026-08-19") {
+		if task.ID == "buy-best" {
+			if task.Kind != "bond" || task.Ref != "bond:UA4000228811" {
+				t.Errorf("задача мусить вести до паперу, а не до боргу: %+v", task)
+			}
+			return
+		}
+	}
+	t.Error("борг першим рядком порад прибрав задачу «Дохід чекає»")
+}
