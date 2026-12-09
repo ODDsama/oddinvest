@@ -80,20 +80,25 @@ type policyPreviewSummary struct {
 	OutsideUAH state.Money `json:"outside_uah"`
 	// Infeasible — скільки цілей менші за найдешевшу одиницю входу.
 	Infeasible int `json:"infeasible"`
-	// OverLimitCount / OverLimitUAH — скільки рядків концентрації вже над
-	// лімітом цієї політики і на скільки гривень разом.
-	OverLimitCount int         `json:"over_limit_count"`
-	OverLimitUAH   state.Money `json:"over_limit_uah"`
+	// OverLimitCount — скільки рядків концентрації вже над лімітом цієї
+	// політики. Суми перевищень тут немає навмисно: виміри (папір,
+	// установа, рік) міряють ті самі гроші, і сума через них подвоїла б їх.
+	OverLimitCount int `json:"over_limit_count"`
 	// ReserveTargetUAH / ReserveGapUAH — ціль резерву й розрив до неї.
 	// Порожні, коли місячних витрат не названо: рахувати ціль нема з чого.
 	ReserveTargetUAH state.Money `json:"reserve_target_uah,omitzero"`
 	ReserveGapUAH    state.Money `json:"reserve_gap_uah,omitzero"`
+	// FirstPick — що «Що купити» показало б ПЕРШИМ під цією політикою: один
+	// рядок порад і його реальна дохідність. Це єдине число тут, схоже на
+	// дохідність, і воно НЕ дохідність набору: це відповідь на «з чого
+	// почнеться перший день», яку дають порядок порад і цілі набору разом.
+	// Порожньо, коли купити нема чого.
+	FirstPick *engine.FirstPick `json:"first_pick,omitempty"`
 }
 
 func summarizePolicy(doc *state.Doc) policyPreviewSummary {
 	zero := state.Major(0, money.UAH)
-	out := policyPreviewSummary{KindDeficitUAH: zero, CurrencyDeficitUAH: zero,
-		OutsideUAH: zero, OverLimitUAH: zero}
+	out := policyPreviewSummary{KindDeficitUAH: zero, CurrencyDeficitUAH: zero, OutsideUAH: zero}
 	for _, r := range doc.Rebalance {
 		kind := r.Dimension == "kind"
 		if r.TargetPct <= 0 {
@@ -117,7 +122,6 @@ func summarizePolicy(doc *state.Doc) policyPreviewSummary {
 	for _, c := range doc.Concentration {
 		if c.OverUAH.Major() > 0 {
 			out.OverLimitCount++
-			out.OverLimitUAH = out.OverLimitUAH.Add(c.OverUAH)
 		}
 	}
 	if doc.Reserve != nil {
@@ -151,7 +155,16 @@ func (s *Server) handlePolicyPreview(w http.ResponseWriter, r *http.Request) {
 	// Порожнє тіло — законний запит, і відповідь на нього чесна: це стан за
 	// ЧИННОЇ політики. Окремої гілки він не потребує, бо порожня накладка
 	// нічого не підміняє (Hypothetical.empty).
-	doc, err := s.BuildStateWith(r.Context(), time.Now(), engine.HypoSettings(req.Settings))
+	now := time.Now()
+	doc, err := s.BuildStateWith(r.Context(), now, engine.HypoSettings(req.Settings))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Поради — за тим самим гіпотетичним документом: порядок і дефіцити в
+	// них беруться з його налаштувань, тож перший рядок — саме той, який
+	// стояв би першим після запису.
+	sug, err := s.ReinvestSuggestions(r.Context(), now, doc)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -161,6 +174,7 @@ func (s *Server) handlePolicyPreview(w http.ResponseWriter, r *http.Request) {
 		Concentration: doc.Concentration,
 		Summary:       summarizePolicy(doc),
 	}
+	out.Summary.FirstPick = engine.FirstPickOf(sug)
 	if err := s.Present(r.Context(), &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
