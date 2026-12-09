@@ -222,3 +222,74 @@ func TestPolicyPreviewEmptyDraftIsCurrentState(t *testing.T) {
 			preview.Rebalance, now.Rebalance)
 	}
 }
+
+// Підсумок превʼю — суми тих самих рядків, що стоять поруч у відповіді.
+//
+// Таблиця порівняння наборів читає саме його, тож розбіжність із рядками
+// означала б два числа про одну політику на одному екрані.
+func TestPolicyPreviewSummaryMatchesRows(t *testing.T) {
+	url := previewServer(t)
+	type preview struct {
+		policySections
+		Summary policyPreviewSummary `json:"summary"`
+	}
+	ask := func(body string) preview {
+		t.Helper()
+		resp, raw := do(t, "POST", url+"/api/policy/preview", body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("превʼю: %d %s", resp.StatusCode, raw)
+		}
+		var p preview
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatalf("превʼю не розбирається: %v: %s", err, raw)
+		}
+		return p
+	}
+
+	p := ask(policyDraft)
+	var kind, cur, over float64
+	infeasible, overN := 0, 0
+	for _, r := range p.Rebalance {
+		if r.TargetPct <= 0 {
+			continue
+		}
+		if !r.Feasible {
+			infeasible++
+		}
+		if d := r.DeficitUAH.Major(); d > 0 {
+			if r.Dimension == "kind" {
+				kind += d
+			} else {
+				cur += d
+			}
+		}
+	}
+	for _, c := range p.Concentration {
+		if c.OverUAH.Major() > 0 {
+			overN++
+			over += c.OverUAH.Major()
+		}
+	}
+	near := func(a, b float64) bool { return a-b < 0.011 && b-a < 0.011 }
+	s := p.Summary
+	if !near(s.KindDeficitUAH.Major(), kind) || !near(s.CurrencyDeficitUAH.Major(), cur) {
+		t.Errorf("дефіцити підсумку %.2f / %.2f, у рядках %.2f / %.2f",
+			s.KindDeficitUAH.Major(), s.CurrencyDeficitUAH.Major(), kind, cur)
+	}
+	if s.Infeasible != infeasible || s.OverLimitCount != overN || !near(s.OverLimitUAH.Major(), over) {
+		t.Errorf("підсумок %+v, у рядках недосяжних %d, понад ліміт %d на %.2f", s, infeasible, overN, over)
+	}
+	// Тест мусить міряти щось справжнє: фондів у портфелі немає, а ціль є.
+	if kind <= 0 {
+		t.Fatal("дефіциту за видом немає — звіряти нема чого")
+	}
+	if s.OutsideUAH.Major() != 0 {
+		t.Errorf("усі тримані види мають ціль, а поза цілями %.2f", s.OutsideUAH.Major())
+	}
+
+	// Політика без цілі для ОВДП: куплений лот опиняється поза цілями.
+	noBonds := ask(`{"settings":{"target_bonds_pct":"","target_funds_pct":"100"}}`)
+	if noBonds.Summary.OutsideUAH.Major() <= 0 {
+		t.Errorf("ОВДП без цілі мусили стати «поза цілями»: %+v", noBonds.Summary)
+	}
+}
