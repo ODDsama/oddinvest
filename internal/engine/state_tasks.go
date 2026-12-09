@@ -513,8 +513,15 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	// Стрічка вже впорядкована ReinvestSuggestions — беремо першу пораду.
 	// Власного сортування тут немає навмисно: два порядки на одні поради
 	// означали б, що черга радить одне, а розкладка й маршрут інше.
-	if len(sug) > 0 && src != nil {
-		if t, ok := waitingTask(mt, doc, &sug[0], src.rates); ok {
+	//
+	// ПЕРШУ З КВИТКОМ, а не першу взагалі. У рядка боргу й пенсійного ціни
+	// входу немає (внести можна будь-яку суму), і задача «вже тягне на
+	// квиток» про них не має змісту. Доти бралась sug[0] як є, і щойно
+	// першим ставав борг (режим «за дохідністю», розстрочка під 50 %),
+	// задача мовчки зникала — хоч купон лежав, а папір, на який його
+	// досить, стояв другим рядком. Про борг є власні задачі й власний екран.
+	if best := firstTicketed(sug); best != nil && src != nil {
+		if t, ok := waitingTask(mt, doc, best, src.rates); ok {
 			add(t)
 		}
 	}
@@ -767,12 +774,13 @@ func waitingTask(mt moneyText, doc *state.Doc, best *suggestion, rates fx.Rates)
 	if err != nil || u.Amount() <= 0 || wait < float64(u.Amount())/100 {
 		return state.Task{}, false
 	}
+	// Гілки «пенсійний» тут більше немає: у внеску в НПФ квитка немає
+	// (CostPerBond нульовий), тож перевірка вище відсікала його завжди, і
+	// гілка не виконувалась ні разу. Про внесок нагадує власна задача.
 	action, verb := actRecordBuy, "купити"
 	switch best.Kind {
 	case "deposit":
 		action, verb = actTopUpDeposit, "поповнити"
-	case "npf":
-		action, verb = actRecordNPF, "внести в"
 	case "fund":
 		// У сертифіката ручної форми немає взагалі — його заводить виписка.
 		action = actHowToFund
@@ -790,6 +798,17 @@ func waitingTask(mt moneyText, doc *state.Doc, best *suggestion, rates fx.Rates)
 		AmountUAH: state.Major(wait, money.UAH),
 		Ref:       buyRef(best),
 	}, true
+}
+
+// firstTicketed — перша порада, у якої є ціна входу (довід — там, де це
+// кличуть). nil, якщо такої немає.
+func firstTicketed(sug []suggestion) *suggestion {
+	for i := range sug {
+		if moneyAmount(sug[i].CostPerBond) > 0 {
+			return &sug[i]
+		}
+	}
+	return nil
 }
 
 // buyRef — що саме купити: папір (bond:<ISIN>, кнопка «Купив» відкриває

@@ -17,6 +17,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/payoff"
 	"github.com/ODDsama/oddinvest/internal/settings"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
@@ -294,6 +295,36 @@ func ladderYearUAH(row state.LadderRow, rates fx.Rates) float64 {
 	return domain.Round2(row.UAH.Major() +
 		row.USD.Major()*allocRate("USD", rates) +
 		row.EUR.Major()*allocRate("EUR", rates))
+}
+
+// prepayHead — борг, у який черга погашення понесла б наступну дострокову
+// гривню: голова лавини серед тих, де дострокове щось скасовує.
+//
+// Лавина, а не обраний на сторінці порядок: вибір порядку там не
+// зберігається (debts.js пояснює чому), а лавина — замовчування самого
+// /api/payoff. Читання сховища тут пряме, як і в обробнику черги: документ
+// стану несе про борги лише зведення, а не рядки.
+func (e *Engine) prepayHead(ctx context.Context, rates fx.Rates,
+	today domain.Date) (payoff.Debt, bool, error) {
+	debts, err := e.st.ListDebts(ctx)
+	if err != nil {
+		return payoff.Debt{}, false, err
+	}
+	ops, err := e.st.ListDebtOps(ctx)
+	if err != nil {
+		return payoff.Debt{}, false, err
+	}
+	marks, err := e.st.ListDebtMarks(ctx)
+	if err != nil {
+		return payoff.Debt{}, false, err
+	}
+	list := payoff.BuildDebts(debts, marks, ops, rates, today)
+	for _, i := range payoff.Order(list, payoff.Avalanche) {
+		if d := list[i]; d.Prepayable && d.Rate > 0 && d.Left > 0 {
+			return d, true, nil
+		}
+	}
+	return payoff.Debt{}, false, nil
 }
 
 // RankOf — за чим упорядковувати поради. Одне місце з дефолтом «plan»:
@@ -981,28 +1012,46 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 	// показувати тут вибір, зроблений правилом, означало б запитати те, на
 	// що вже є відповідь.
 	//
-	if d := doc.Debt; d != nil && d.TotalUAH.Major() > 0 && d.TopRatePct > 0 {
-		// RealYield приймає ЧАСТКУ, а ставка боргу приходить відсотками —
-		// звідси ділення й множення назад. Та сама пара, що на рядку фонда.
-		real := domain.Round2(RealYield(d.TopRatePct/100, money.UAH, devalPct) * 100)
-		reason := fmt.Sprintf("погасити борг: %s під %.1f%% річних", d.TopName, d.TopRatePct)
-		if d.FillNowUAH.Major() > 0 {
-			reason += fmt.Sprintf("; місячна частка — ще %s", mt.uah(d.FillNowUAH.Major()))
+	// І БЕРЕТЬСЯ ВІН ІЗ ГОЛОВИ ЦІЄЇ ЧЕРГИ, а не з top_rate_pct документа.
+	// Доти рядок називав найдорожчий борг узагалі — а найдорожчим буває
+	// той, де дострокове нічого не скасовує (комісія нарахована наперед і
+	// лишається). Порада «погаси його, це 50 % річних» там просто неправда:
+	// віддана раніше гривня не заощаджує нічого. Черга такі борги пропускає
+	// (payoff.Order ставить їх у хвіст, Simulate не дає їм грошей), і рядок
+	// мусить казати те саме, що вона. Немає боргу, який варто гасити
+	// достроково, — немає й рядка.
+	//
+	// top_rate_pct лишається як є: це «найдорожчий» на картці боргу й у
+	// сенсорі, і там питання інше — скільки коштує, а не куди нести гроші.
+	if d := doc.Debt; d != nil && d.TotalUAH.Major() > 0 {
+		head, ok, err := e.prepayHead(ctx, rates, today)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, suggestion{
-			Kind: "debt", Label: d.TopName, Currency: money.UAH,
-			CostPerBond: ToMoneyJSON(money.New(0, money.UAH)),
-			NominalPct:  d.TopRatePct,
-			RealPct:     real,
-			// Податку тут немає й бути не може: погашення боргу нічого не
-			// заробляє, воно перестає витрачати.
-			RateParts: rc.Breakdown(d.TopRatePct/100, d.TopRatePct/100, money.UAH,
-				"гарантовано: без податку й без ризику ціни"),
-			// Основу названо повністю: це не оцінка й не обіцянка ринку, а
-			// ставка з договору, і саме тому вона порівнянна з рештою.
-			YieldBasis: "гарантовано: без податку й без ризику ціни",
-			Reason:     reason,
-		})
+		if ok {
+			rate := domain.Round2(head.Rate)
+			// RealYield приймає ЧАСТКУ, а ставка боргу приходить відсотками —
+			// звідси ділення й множення назад. Та сама пара, що на рядку фонда.
+			real := domain.Round2(RealYield(rate/100, money.UAH, devalPct) * 100)
+			reason := fmt.Sprintf("погасити борг: %s під %.1f%% річних", head.Name, rate)
+			if d.FillNowUAH.Major() > 0 {
+				reason += fmt.Sprintf("; місячна частка — ще %s", mt.uah(d.FillNowUAH.Major()))
+			}
+			out = append(out, suggestion{
+				Kind: "debt", Label: head.Name, Currency: money.UAH,
+				CostPerBond: ToMoneyJSON(money.New(0, money.UAH)),
+				NominalPct:  rate,
+				RealPct:     real,
+				// Податку тут немає й бути не може: погашення боргу нічого не
+				// заробляє, воно перестає витрачати.
+				RateParts: rc.Breakdown(rate/100, rate/100, money.UAH,
+					"гарантовано: без податку й без ризику ціни"),
+				// Основу названо повністю: це не оцінка й не обіцянка ринку, а
+				// ставка з договору, і саме тому вона порівнянна з рештою.
+				YieldBasis: "гарантовано: без податку й без ризику ціни",
+				Reason:     reason,
+			})
+		}
 	}
 
 	// Критерій ранжування обирає користувач: «під план» балансує валюту,
