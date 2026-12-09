@@ -247,7 +247,7 @@ func TestPolicyPreviewSummaryMatchesRows(t *testing.T) {
 	}
 
 	p := ask(policyDraft)
-	var kind, cur, over float64
+	var kind, cur float64
 	infeasible, overN := 0, 0
 	for _, r := range p.Rebalance {
 		if r.TargetPct <= 0 {
@@ -267,7 +267,6 @@ func TestPolicyPreviewSummaryMatchesRows(t *testing.T) {
 	for _, c := range p.Concentration {
 		if c.OverUAH.Major() > 0 {
 			overN++
-			over += c.OverUAH.Major()
 		}
 	}
 	near := func(a, b float64) bool { return a-b < 0.011 && b-a < 0.011 }
@@ -276,8 +275,8 @@ func TestPolicyPreviewSummaryMatchesRows(t *testing.T) {
 		t.Errorf("дефіцити підсумку %.2f / %.2f, у рядках %.2f / %.2f",
 			s.KindDeficitUAH.Major(), s.CurrencyDeficitUAH.Major(), kind, cur)
 	}
-	if s.Infeasible != infeasible || s.OverLimitCount != overN || !near(s.OverLimitUAH.Major(), over) {
-		t.Errorf("підсумок %+v, у рядках недосяжних %d, понад ліміт %d на %.2f", s, infeasible, overN, over)
+	if s.Infeasible != infeasible || s.OverLimitCount != overN {
+		t.Errorf("підсумок %+v, у рядках недосяжних %d, понад ліміт %d", s, infeasible, overN)
 	}
 	// Тест мусить міряти щось справжнє: фондів у портфелі немає, а ціль є.
 	if kind <= 0 {
@@ -292,4 +291,53 @@ func TestPolicyPreviewSummaryMatchesRows(t *testing.T) {
 	if noBonds.Summary.OutsideUAH.Major() <= 0 {
 		t.Errorf("ОВДП без цілі мусили стати «поза цілями»: %+v", noBonds.Summary)
 	}
+}
+
+// «Перший рядок порад» у превʼю — той самий, що стане першим після запису.
+//
+// Інакше колонка порівняння наборів обіцяла б одне, а «Що купити» наступної
+// хвилини показувало б інше.
+func TestPolicyPreviewFirstPickMatchesRealWrite(t *testing.T) {
+	url := previewServer(t)
+	resp, body := do(t, "POST", url+"/api/policy/preview", policyDraft)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("превʼю: %d %s", resp.StatusCode, body)
+	}
+	var p struct {
+		Summary policyPreviewSummary `json:"summary"`
+	}
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatal(err)
+	}
+	pick := p.Summary.FirstPick
+	if pick == nil || pick.Label == "" {
+		t.Fatalf("у довіднику є папери, а першого рядка порад немає: %s", body[:min(len(body), 300)])
+	}
+
+	if resp, body = do(t, "PUT", url+"/api/settings", policySettingsBody); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("запис налаштувань: %d %s", resp.StatusCode, body)
+	}
+	_, body = do(t, "GET", url+"/api/reinvest", "")
+	var rows []struct {
+		Kind    string  `json:"kind"`
+		Label   string  `json:"label"`
+		RealPct float64 `json:"real_pct"`
+		Cost    struct {
+			Amount string `json:"amount"`
+		} `json:"cost_per_bond"`
+	}
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatalf("reinvest: %v", err)
+	}
+	for _, r := range rows {
+		if r.Cost.Amount == "" || r.Cost.Amount == "0.00" {
+			continue
+		}
+		if r.Label != pick.Label || r.Kind != pick.Kind || r.RealPct != pick.RealPct {
+			t.Errorf("превʼю назвало %s %s %.2f%%, а після запису першим стоїть %s %s %.2f%%",
+				pick.Kind, pick.Label, pick.RealPct, r.Kind, r.Label, r.RealPct)
+		}
+		return
+	}
+	t.Fatal("після запису порад із ціною входу немає взагалі")
 }

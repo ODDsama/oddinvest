@@ -811,6 +811,27 @@ func firstTicketed(sug []suggestion) *suggestion {
 	return nil
 }
 
+// FirstPick — перший рядок порад із ціною входу, у вигляді для превʼю
+// політики: що «Що купити» показало б першим і з якою реальною дохідністю.
+type FirstPick struct {
+	Kind       string  `json:"kind"`
+	Label      string  `json:"label"`
+	Currency   string  `json:"currency"`
+	RealPct    float64 `json:"real_pct"`
+	YieldBasis string  `json:"yield_basis,omitempty"`
+}
+
+// FirstPickOf — той самий вибір, що робить задача «Дохід чекає»
+// (firstTicketed), назовні. nil, якщо купити нема чого.
+func FirstPickOf(sug []suggestion) *FirstPick {
+	s := firstTicketed(sug)
+	if s == nil {
+		return nil
+	}
+	return &FirstPick{Kind: s.Kind, Label: suggestName(s), Currency: s.Currency,
+		RealPct: s.RealPct, YieldBasis: s.YieldBasis}
+}
+
 // buyRef — що саме купити: папір (bond:<ISIN>, кнопка «Купив» відкриває
 // заповнену форму лота) або фонд (fund:<назва> — «Як завести» веде в сам
 // фонд, а не в перший ліпший).

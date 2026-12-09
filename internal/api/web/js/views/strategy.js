@@ -87,7 +87,7 @@
 // про портфель без відома людини було б порадою в найгіршій формі, ще й
 // такою, причину якої потім ніде знайти.
 
-import { esc, pct, plural, today, uah2 as fmtUAH } from "../format.js";
+import { esc, pct, plural, today, uah0, uah2 as fmtUAH } from "../format.js";
 import { KIND_GROUP } from "../constants.js";
 import { infoBtn } from "../info.js";
 import { opsGrid } from "../grid.js";
@@ -1627,21 +1627,30 @@ async function fetchPolicyPreview(ctx, settings) {
 // вісім одночасних на відкриття сторінки були б найдорожчим її шматком
 // (той самий довід, що при fetchPolicyPreview нижче).
 function compareHTML(rows) {
-  const money = (k) => (r) => (r.sum ? fmtUAH(r.sum[k]) : r.state);
+  // Цілими гривнями: вісім колонок, і копійки в кожній робили таблицю
+  // нечитною у вузькому вікні. Точні суми — у превʼю одного набору.
+  const money = (k) => (r) => (r.sum ? uah0(r.sum[k]) : r.state);
   return opsGrid({
     cols: [
       { key: "name", label: "Набір", cell: (r) => esc(r.name) },
-      { key: "kind", label: "Бракує до цілей за видом", num: true, cell: money("kind_deficit_uah") },
-      { key: "cur", label: "Бракує до валютної цілі", num: true, cell: money("currency_deficit_uah") },
+      { key: "kind", label: "Бракує за видом", num: true, cell: money("kind_deficit_uah") },
+      { key: "cur", label: "Бракує за валютою", num: true, cell: money("currency_deficit_uah") },
       { key: "out", label: "Поза цілями", num: true, cell: money("outside_uah") },
-      { key: "res", label: "Резерв: ціль / бракує", num: true,
+      { key: "res", label: "Резерву бракує", num: true,
         cell: (r) => (!r.sum ? "" : r.sum.reserve_target_uah
-          ? `${fmtUAH(r.sum.reserve_target_uah)} / ${fmtUAH(r.sum.reserve_gap_uah || 0)}` : "—") },
+          ? uah0(r.sum.reserve_gap_uah || 0) : "—") },
+      // Лише кількість. Сума перевищень через виміри (папір, установа, рік)
+      // рахувала б ті самі гроші двічі, як і сума двох розривів.
       { key: "lim", label: "Порушено лімітів", num: true,
-        cell: (r) => (!r.sum ? "" : r.sum.over_limit_count
-          ? `${r.sum.over_limit_count} · ${fmtUAH(r.sum.over_limit_uah)}` : "—") },
+        cell: (r) => (!r.sum ? "" : r.sum.over_limit_count || "—") },
       { key: "hard", label: "Недосяжних цілей", num: true,
         cell: (r) => (!r.sum ? "" : r.sum.infeasible || "—") },
+      // ОДИН РЯДОК ПОРАД, а не дохідність набору: що «Що купити» поставило б
+      // першим під цим набором. Підпис колонки каже це сам, бо саме це
+      // число найлегше прочитати як «набір дає стільки».
+      { key: "pick", label: "Перший рядок порад", cls: "muted",
+        cell: (r) => (!r.sum ? "" : r.sum.first_pick
+          ? `${esc(r.sum.first_pick.label)} · ${pct(r.sum.first_pick.real_pct)} реальних` : "—") },
     ],
     rows,
     caption: "Вісім наборів на сьогоднішньому портфелі: розриви до цілей, резерв, ліміти",
@@ -1650,7 +1659,9 @@ function compareHTML(rows) {
     оцінка наборів: рахує їх той самий розрахунок, що малює «Ризик». Два розриви не складаються —
     гривня, якої бракує до цілі за видом, може бути тією самою, якої бракує до валютної. Менший
     розрив означає лише, що портфель уже схожий на цей набір. «Поза цілями» — гроші у видах,
-    яким набір частки не дає. Числа враховують ваші відповіді на питання вище.</div>`;
+    яким набір частки не дає. «Перший рядок порад» — що «Що купити» показало б першим під
+    цим набором і з якою реальною дохідністю: це один рядок, з якого почався б перший день, а не
+    дохідність набору. Числа враховують ваші відповіді на питання вище.</div>`;
 }
 
 // Підсумок одного набору рядком — під його таблицею цілей. Ті самі числа,
