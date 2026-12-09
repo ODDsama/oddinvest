@@ -67,10 +67,10 @@ func TestReserveEligibleUAH(t *testing.T) {
 
 // Невідоме значення ключа PUT не приймає взагалі.
 //
-// Строкові ключі доти не перевірялись ніяк, і для reinvest_rank це було
-// нешкідливо — невідомий режим просто не збігався з жодною гілкою
-// рейтингу. Тут інакше: описка мовчки вимкнула б поповнення подушки, і
-// шукати причину довелось би в чужих числах.
+// Строкові ключі доти не перевірялись ніяк. Описка в reserve_fill_from
+// мовчки вимкнула б поповнення подушки, і шукати причину довелось би в
+// чужих числах; описка в reinvest_rank мовчки впорядкувала б поради «під
+// план» замість обраного режиму.
 func TestValidateSettingsChecksEnum(t *testing.T) {
 	for _, v := range []string{"any", "redeem", "plan", ""} {
 		if err := settings.Validate(map[string]string{"reserve_fill_from": v}); err != nil {
@@ -83,6 +83,34 @@ func TestValidateSettingsChecksEnum(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "reserve_fill_from") {
 		t.Errorf("помилка не називає ключа: %v", err)
+	}
+
+	for _, v := range []string{"plan", "rate", "short", "ladder", ""} {
+		if err := settings.Validate(map[string]string{"reinvest_rank": v}); err != nil {
+			t.Errorf("режим %q відхилений: %v", v, err)
+		}
+	}
+	if err := settings.Validate(map[string]string{"reinvest_rank": "rates"}); err == nil {
+		t.Error("описка в режимі порад пройшла — порядок мовчки став би «під план»")
+	}
+}
+
+// Перелік режимів у реєстрі — той самий, що схема обіцяє читачеві стану.
+func TestSchemaKnowsEveryReinvestRank(t *testing.T) {
+	got := schemaEnum(t, "properties", "settings", "properties", "reinvest_rank", "enum")
+	var want []string
+	for _, d := range settings.Registry {
+		if d.Key == "reinvest_rank" {
+			want = d.Enum
+		}
+	}
+	if len(want) == 0 || len(want) != len(got) {
+		t.Fatalf("реєстр знає %v, схема — %v", want, got)
+	}
+	for _, v := range want {
+		if !got[v] {
+			t.Errorf("режиму %q немає в схемі контракту", v)
+		}
 	}
 }
 

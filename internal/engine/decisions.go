@@ -75,10 +75,7 @@ func (e *Engine) TakeDecisionSnapshot(ctx context.Context, now time.Time,
 		e.log.Debug("рішення: рейтинг не зібрався", "err", err)
 		return DecisionSnapshot{}
 	}
-	snap := DecisionSnapshot{rankMode: "plan"}
-	if doc.Settings != nil && doc.Settings.ReinvestRank != "" {
-		snap.rankMode = doc.Settings.ReinvestRank
-	}
+	snap := DecisionSnapshot{rankMode: RankOf(doc)}
 	for i, g := range sugg {
 		if g.Kind != kind || g.Label != ref {
 			continue
@@ -182,10 +179,7 @@ func (e *Engine) TakeOutsideSnapshot(ctx context.Context, now time.Time) Decisio
 		e.log.Debug("рішення: рейтинг порожній", "err", err)
 		return DecisionSnapshot{}
 	}
-	snap := DecisionSnapshot{ok: true, rankMode: "plan"}
-	if doc.Settings != nil && doc.Settings.ReinvestRank != "" {
-		snap.rankMode = doc.Settings.ReinvestRank
-	}
+	snap := DecisionSnapshot{ok: true, rankMode: RankOf(doc)}
 	// rankPos лишається нулем: ці гроші в рейтингу не стоять, і будь-яке
 	// число тут читалось би як їхнє місце в ньому.
 	snap.topLabel, snap.topRealPct = sugg[0].Label, sugg[0].RealPct
