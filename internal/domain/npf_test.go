@@ -12,7 +12,7 @@ func dynastia() NPFAccount {
 		ID: 1, Name: "Династія", Currency: "UAH",
 		Nav: 3_472_156, NavDate: Date("2026-06-30"),
 		ExpectedYieldBP: 1500, AccessDate: Date("2051-04-01"),
-		IncomeTaxBP: 1380, CreditRateBP: 1800, ContribDay: 5,
+		IncomeTaxBP: 1380, ContribDay: 5,
 	}
 }
 
@@ -211,53 +211,6 @@ func TestNPFContribReminderClearsItself(t *testing.T) {
 	}
 }
 
-// TestNPFCreditCapsPerMonthNotPerYear — ліміт знижки місячний, і разовий
-// великий внесок його не обходить.
-//
-// Рахувати від річної суми означало б завищити знижку рівно там, де
-// внески нерівномірні, — а це звичайна річ.
-func TestNPFCreditCapsPerMonthNotPerYear(t *testing.T) {
-	a := dynastia()            // CreditRateBP = 1800
-	capMonth := int64(466_000) // 4660 ₴ ліміт 2026
-	lump := []NPFOp{{NPFID: 1, Date: Date("2026-01-15"), Units: 1, Amount: 6_000_000}}
-	// 60000 ₴ одним платежем: у знижку йде лише ліміт ОДНОГО місяця.
-	got := npfCredit(a, lump, 2026, capMonth, 0)
-	want := capMonth * 1800 / 10000
-	if got != want {
-		t.Errorf("разовий внесок: очікували %d (ліміт одного місяця × 18%%), маємо %d", want, got)
-	}
-
-	// Дванадцять внесків у межах ліміту — знижка з усієї суми.
-	var spread []NPFOp
-	for m := 1; m <= 12; m++ {
-		d := Date("2026-01-05")
-		spread = append(spread, NPFOp{NPFID: 1, Date: d.AddMonths(m - 1), Units: 1, Amount: 400_000})
-	}
-	got = npfCredit(a, spread, 2026, capMonth, 0)
-	if want := int64(12 * 400_000 * 1800 / 10000); got != want {
-		t.Errorf("рівномірні внески: очікували %d, маємо %d", want, got)
-	}
-}
-
-// TestNPFCreditCannotExceedTaxActuallyWithheld — держава повертає
-// сплачене, а не дарує.
-func TestNPFCreditCannotExceedTaxActuallyWithheld(t *testing.T) {
-	a := dynastia()
-	ops := []NPFOp{{NPFID: 1, Date: Date("2026-03-05"), Units: 1, Amount: 400_000}}
-	full := npfCredit(a, ops, 2026, 466_000, 0)
-	capped := npfCredit(a, ops, 2026, 466_000, 1_000)
-	if capped != 1_000 {
-		t.Errorf("стеля ПДФО 1000 коп, а знижка %d", capped)
-	}
-	if full <= capped {
-		t.Errorf("без стелі знижка мусить бути більшою: %d проти %d", full, capped)
-	}
-	a.CreditRateBP = 0
-	if npfCredit(a, ops, 2026, 466_000, 0) != 0 {
-		t.Error("без ставки знижки оцінка мусить бути нульовою")
-	}
-}
-
 // TestNPFAccessMonthsCountsToTheLock — місяці до доступу, і нуль там, де
 // дати немає.
 func TestNPFAccessMonthsCountsToTheLock(t *testing.T) {
@@ -414,39 +367,6 @@ func TestNPFPayoutScheduleRespectsHorizon(t *testing.T) {
 	}
 }
 
-// Ліміт і стеля ПДФО — на ПЛАТНИКА, а не на рахунок. Два рахунки по 4 000 ₴
-// в одному місяці при ліміті 4 660 ₴ дають знижку з 4 660, а не з 8 000; і
-// разом вони не можуть перевищити утриманий за рік ПДФО.
-func TestNPFCreditCapsAreForThePayerNotTheAccount(t *testing.T) {
-	a := dynastia() // ID 1, 18%
-	b := dynastia()
-	b.ID, b.Name = 2, "Другий"
-	ops := []NPFOp{
-		{NPFID: 1, Date: Date("2026-03-05"), Units: 1, Amount: 400_000},
-		{NPFID: 2, Date: Date("2026-03-20"), Units: 1, Amount: 400_000},
-	}
-	capMonth := int64(466_000)
-	got := NPFCreditByAccount([]NPFAccount{a, b}, ops, 2026, capMonth, 0)
-	total := got[1] + got[2]
-	if want := capMonth * 1800 / 10000; total != want {
-		t.Errorf("разом %d, чекали %d — ліміт місяця один на обидва рахунки", total, want)
-	}
-	if got[1] != got[2] {
-		t.Errorf("рівні внески мали поділити знижку порівну: %d і %d", got[1], got[2])
-	}
-	capped := NPFCreditByAccount([]NPFAccount{a, b}, ops, 2026, capMonth, 10_000)
-	if s := capped[1] + capped[2]; s != 10_000 {
-		t.Errorf("стеля ПДФО 100 ₴ на платника, а разом %d", s)
-	}
-}
-
-// npfCredit — знижка одного рахунку: окремий випадок NPFCreditByAccount.
-func npfCredit(a NPFAccount, ops []NPFOp, year int, capMonth, pdfoYear int64) int64 {
-	return NPFCreditByAccount([]NPFAccount{a}, ops, year, capMonth, pdfoYear)[a.ID]
-}
-
-// Одруківка в точці ЧВОПА (зайвий нуль) не має ставати «дохідністю» в
-// сотні відсотків: запобіжник XIRRPlausible доти стояв лише у фонду.
 func TestNPFNavReturnRejectsImplausible(t *testing.T) {
 	typo := []NPFNav{
 		{Date: Date("2025-08-17"), Nav: 3_000_000},

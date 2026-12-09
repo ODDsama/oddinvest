@@ -136,7 +136,7 @@ type Backup struct {
 	//
 	// NPFAccounts — не «довідник, що відновиться з назв в операціях», як
 	// funds: у npf_ops назви немає взагалі, зв'язок лише за id. Та й
-	// відновлювати там нічого — ЧВОПА, дата доступу, ставка знижки й день
+	// відновлювати там нічого — ЧВОПА, дата доступу, податок на виплату й день
 	// внеску не виводяться ні з чого. Без цього поля restore залишив би
 	// капітал заниженим на весь пенсійний баланс.
 	//
@@ -239,12 +239,11 @@ type BackupNPFAccount struct {
 	NavE6   int64  `json:"nav_e6,omitempty"`
 	NavDate string `json:"nav_date,omitempty"`
 	// Решта — те, чого з журналу не вивести взагалі: обіцянка, дата
-	// доступу, обидва податки й день нагадування.
+	// доступу, податок на виплату й день нагадування.
 	ExpectedYieldBP  int64  `json:"expected_yield_bp,omitempty"`
 	YieldSimpleYears int64  `json:"yield_simple_years,omitempty"`
 	AccessDate       string `json:"access_date,omitempty"`
 	IncomeTaxBP      int64  `json:"income_tax_bp,omitempty"`
-	CreditRateBP     int64  `json:"credit_rate_bp,omitempty"`
 	ContribDay       int64  `json:"contrib_day,omitempty"`
 	// Строк і періодичність виплати (0031). Не виводяться з журналу
 	// взагалі: це умови договору, а не наслідок внесків.
@@ -787,7 +786,7 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 			var r BackupNPFAccount
 			if err := scan(&r.ID, &r.Name, &r.Administrator, &r.Currency, &r.NavE6,
 				&r.NavDate, &r.ExpectedYieldBP, &r.YieldSimpleYears, &r.AccessDate,
-				&r.IncomeTaxBP, &r.CreditRateBP, &r.ContribDay,
+				&r.IncomeTaxBP, &r.ContribDay,
 				&r.PayoutYears, &r.PayoutFreq, &r.Note); err != nil {
 				return err
 			}
@@ -1654,11 +1653,11 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		}
 		npfFunds[a.ID] = fundID
 		if err := ids.insert(ctx, tx, "npf_accounts", a.ID, `INSERT INTO npf_accounts
-			(%sportfolio_id,fund_id,access_date,income_tax_bp,credit_rate_bp,contrib_day,
+			(%sportfolio_id,fund_id,access_date,income_tax_bp,contrib_day,
 			 payout_years,payout_freq,note)
-			 VALUES (%s?,?,?,?,?,?,?,?,?)`,
+			 VALUES (%s?,?,?,?,?,?,?,?)`,
 			s.pid, fundID, a.AccessDate, a.IncomeTaxBP,
-			a.CreditRateBP, a.ContribDay, a.PayoutYears, a.PayoutFreq, a.Note); err != nil {
+			a.ContribDay, a.PayoutYears, a.PayoutFreq, a.Note); err != nil {
 			return fmt.Errorf("пенсійний рахунок %d: %w", a.ID, err)
 		}
 	}

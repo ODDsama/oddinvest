@@ -367,7 +367,6 @@
       "access_date": "2051-03-06",
       "contrib_day": 5,
       "contrib_due": true,
-      "credit_est_uah": 360,
       "administrator": "ЦПО"
     }
   ],
@@ -1914,8 +1913,6 @@
     "target_funds_pct": 20,
     "target_deposits_pct": 15,
     "target_npf_pct": 10,
-    "npf_credit_pdfo_year_uah": 40000,
-    "npf_credit_cap_month_uah": 4660,
     "limit_isin_pct": 20,
     "limit_broker_pct": 50,
     "limit_year_pct": 40

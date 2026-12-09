@@ -788,25 +788,6 @@ type SettingsDoc struct {
 	TargetFundsPct    *float64 `json:"target_funds_pct,omitempty"`
 	TargetDepositsPct *float64 `json:"target_deposits_pct,omitempty"`
 	TargetNPFPct      *float64 `json:"target_npf_pct,omitempty"`
-	// Податкова знижка на внески в НПФ — ПРИПУЩЕННЯ, а не процедура.
-	//
-	// NPFCreditPDFOYearUAH — фактично утриманий за рік ПДФО. Воно ж і є
-	// перемикач: порожньо = знижка не рахується й показується нулем із
-	// поясненням. Окремого прапорця немає навмисно — він був би другим
-	// способом сказати те саме, а «увімкнено, але число не введене» —
-	// станом, з якого нічого не порахувати.
-	//
-	// Знижка не може перевищити це число: держава повертає сплачене, а не
-	// дарує. І вона працює лише проти ЗАРПЛАТИ — дохід ФОПа права на неї не
-	// дає, тож у когось воно нулем і лишиться назавжди, і це правильна
-	// відповідь, а не незаповнена форма.
-	//
-	// NPFCreditCapMonthUAH — ліміт внеску за КОЖЕН місяць (4660 ₴ у 2026).
-	// Не константа: він щороку інший, бо виводиться з прожиткового мінімуму
-	// працездатних на 1 січня × 1.4. Зашити його означало б, що застосунок
-	// починає брехати з січня.
-	NPFCreditPDFOYearUAH *float64 `json:"npf_credit_pdfo_year_uah,omitempty"`
-	NPFCreditCapMonthUAH *float64 `json:"npf_credit_cap_month_uah,omitempty"`
 	// Ліміти концентрації, % — стеля, а не ціль. LimitISINPct: скільки
 	// капіталу дозволено в ОДНОМУ папері; LimitBrokerPct: в одній установі
 	// (брокер і банк — одне й те саме питання); LimitYearPct: яка частка
@@ -2310,7 +2291,7 @@ type FundPositionRow struct {
 // Окремий тип, а не FundPositionRow із прапорцем. Половина полів того рядка
 // для НПФ безглузда (dividends_net, next_payout, realized, short — усе це
 // про виплати й продаж, яких тут немає), а половина полів цього безглузда
-// для фонда (access_date, contrib_due, credit_est_uah). Один тип на двох
+// для фонда (access_date, contrib_due, contrib_day). Один тип на двох
 // перетворився б у союз, де за кожним полем треба питати, до кого воно.
 type NPFPositionRow struct {
 	Name     string `json:"name"`
@@ -2354,14 +2335,6 @@ type NPFPositionRow struct {
 	// прострочено цього місяця.
 	ContribDay int64 `json:"contrib_day,omitempty"`
 	ContribDue bool  `json:"contrib_due,omitempty"`
-	// CreditEstUAH — ОЦІНКА податкової знижки за поточний рік, грн.
-	//
-	// Ні в що не входить: ні в капітал, ні в календар, ні в проєкцію, ні в
-	// податковий звіт. Це число для читання людиною, і поруч із ним UI
-	// зобовʼязаний показати арифметику й підпис «не входить у жоден
-	// прогноз». Нуль означає «не порахувати» — найчастіше тому, що не
-	// введено річний ПДФО, без якого стелі знижки немає.
-	CreditEstUAH Money `json:"credit_est_uah,omitzero"`
 	// Administrator — хто веде рахунок. Контрагент, а не мій рахунок: з
 	// нього нічого не списати, тому в brokers його немає (див. 0028).
 	Administrator string `json:"administrator,omitempty"`

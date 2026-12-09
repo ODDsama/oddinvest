@@ -10,14 +10,11 @@ package engine
 
 import (
 	"context"
-	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
-	"github.com/ODDsama/oddinvest/internal/settings"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
@@ -127,20 +124,6 @@ type taxReport struct {
 	NetUAH   float64   `json:"net_uah"`
 	RatePct  float64   `json:"rate_pct"`
 	ByKind   []taxLine `json:"by_kind,omitempty"`
-	// Credits — те, що держава ПОВЕРТАЄ, а не забирає: податкова знижка
-	// на внески в НПФ.
-	//
-	// Окремий блок, а не рядок у ByKind, і це не оформлення. Арифметика
-	// того переліку — gross, tax, net = gross − tax, rate = tax/gross;
-	// відʼємний рядок ламає всі чотири числа, а rate_pct у нього стає
-	// безглуздим. Тому знижка стоїть поруч і в загальні суми вгорі НЕ
-	// входить: там питання «скільки податку з мене взяли», і змішувати з
-	// ним повернення означало б відповідати на нього заниженим числом.
-	//
-	// І головне: це ОЦІНКА, а не факт. Її ще треба отримати декларацією
-	// до 31 грудня наступного року, вона працює лише проти зарплати й не
-	// переноситься. Тому поруч стоїть Note.
-	Credits []taxLine `json:"credits,omitempty"`
 	// Звідки взялись гривневі числа. Читач має право знати, що це не
 	// сьогоднішній курс, і наскільки в найгіршому разі відстала точка,
 	// з якої курс узято: помісячний бекфіл на подіях 2019 року дає
@@ -358,42 +341,6 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 		out.RatePct = domain.Round2(float64(tax) / float64(gross) * 100)
 	}
 
-	// Податкова знижка на внески в НПФ — лише для КАЛЕНДАРНОГО року: ліміт
-	// у неї місячний, а стеля річна, тож на довільному відрізку from/to
-	// вона не означала б нічого. Рік 0 (заданий парою дат) знижку не
-	// показує — і це чесніше за число, пораховане не за той період.
-	if year > 0 {
-		if npfAccounts, aerr := e.st.ListNPFAccounts(ctx); aerr == nil && len(npfAccounts) > 0 {
-			npfOps, oerr := e.st.ListNPFOps(ctx)
-			// Помилку читання налаштувань ковтаємо тут так само, як уже
-			// ковтається oerr поруч: знижка — додаткова плитка звіту, і
-			// без неї звіт лишається правильним. Мапа nil читається як
-			// «нічого не задано», тобто веде до дефолтів.
-			raw, _ := e.st.AllSettings(ctx) //nolint:errcheck // без налаштувань знижки просто не буде — рядок звіту, а не сам звіт
-			set := settings.Load(raw)
-			if oerr == nil {
-				// Сума часток — знижка платника: ліміт і стеля ПДФО одні на
-				// всі рахунки (domain.NPFCreditByAccount).
-				var credit int64
-				for _, v := range npfCreditsUAH(npfAccounts, npfOps, set, year) {
-					credit += int64(math.Round(v * 100))
-				}
-				if credit > 0 {
-					// GrossUAH — сума внесків у межах ліміту, TaxUAH — сама
-					// знижка з мінусом: у цьому блоці «податок» і означає
-					// рух державі, тож повернення від'ємне.
-					out.Credits = append(out.Credits, taxLine{
-						Kind: "npf_credit", Label: "Податкова знижка на внески в НПФ",
-						TaxUAH: state.Major(-minor(credit), money.UAH), NetUAH: state.Major(minor(credit), money.UAH),
-					})
-					out.Note = strings.TrimSpace(out.Note + " Знижка на внески в НПФ — ОЦІНКА, " +
-						"а не факт: її треба отримати декларацією до 31 грудня наступного року, " +
-						"вона працює лише проти зарплати й не переноситься. У загальні суми " +
-						"звіту не входить.")
-				}
-			}
-		}
-	}
 	out.Currency = money.UAH
 	return out, nil
 }

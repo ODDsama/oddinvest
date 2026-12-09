@@ -145,8 +145,6 @@ type NPFAccount struct {
 	// на визначений строк звільнено, тобто оподатковується 60%: ПДФО 18% +
 	// ВЗ 5% на цю частину дають ефективні 13.8% = 1380.
 	IncomeTaxBP int64
-	// CreditRateBP — ставка ПДФО-знижки на внески × 100 (18% = 1800).
-	CreditRateBP int64
 	// ContribDay — число місяця, коли планую вносити (0 = не нагадувати).
 	ContribDay int64
 	// PayoutYears / PayoutFreq — як фонд віддає гроші після AccessDate:
@@ -387,107 +385,6 @@ func NPFContribDue(a NPFAccount, ops []NPFOp, today Date) bool {
 		}
 	}
 	return true
-}
-
-// NPFCreditByAccount — ОЦІНКА податкової знижки на внески за рік, у
-// мінорних одиницях.
-//
-// Саме оцінка, і саме тому вона нікуди не входить — ні в календар, ні в
-// проєкцію, ні в by_kind податкового звіту. Три передумови застосунок
-// знати не може: чи подано декларацію, чи вистачило утриманого з зарплати
-// ПДФО, і який ліміт цього року (він щороку інший — прожитковий мінімум
-// працездатних на 1 січня × 1.4, округлено до 10 ₴). Вивести з цього
-// приплив автоматично означало б те саме, що малювати ціну паперу з рівня
-// аукціону: точно на вигляд, з джерелом, і хибно там, де на це дивляться.
-//
-// Тому число показується поруч із власною арифметикою й підписом «не
-// входить у жоден прогноз», а перемикач стоїть вимкненим за замовчуванням.
-//
-// capMonth — ліміт внеску за кожен місяць (мінорні, 0 = без ліміту).
-// pdfoYear — фактично утриманий за рік ПДФО (мінорні, 0 = стелю не
-// застосовувати). Знижка не може перевищити його: держава повертає
-// сплачене, а не дарує.
-//
-// Оцінка — на ПЛАТНИКА: місячний ліміт діє на СУМУ внесків усіх рахунків (і всіх фондів — закон рахує
-// внески платника, а не договору), і річна стеля ПДФО — на всю знижку
-// разом. Доти оцінка рахувалась рахунок за рахунком і складалась: два
-// рахунки по 4 000 ₴ на місяць давали знижку з 8 000 при ліміті 4 660, і
-// разом вони могли перевищити утриманий податок.
-//
-// Результат розкладено по рахунках (id → знижка, мінорні) пропорційно
-// тому, скільки кожен приніс у базу, — рядок рахунку показує свою частку,
-// а сума часток дорівнює знижці платника. Залишок від цілочисельного
-// ділення віддається найбільшому внеску, щоб сума сходилась до копійки.
-func NPFCreditByAccount(accs []NPFAccount, ops []NPFOp, year int, capMonth, pdfoYear int64) map[int64]int64 {
-	out := map[int64]int64{}
-	rate := map[int64]int64{}
-	for _, a := range accs {
-		if a.CreditRateBP > 0 {
-			rate[a.ID] = a.CreditRateBP
-			out[a.ID] = 0
-		}
-	}
-	// month → account → внесок
-	byMonth := map[int]map[int64]int64{}
-	for _, op := range ops {
-		if _, ok := rate[op.NPFID]; !ok || op.Date.Year() != year {
-			continue
-		}
-		m := int(op.Date.Month())
-		if byMonth[m] == nil {
-			byMonth[m] = map[int64]int64{}
-		}
-		byMonth[m][op.NPFID] += op.Amount
-	}
-	for _, contrib := range byMonth {
-		var total int64
-		for _, v := range contrib {
-			total += v
-		}
-		base := total
-		if capMonth > 0 && base > capMonth {
-			base = capMonth
-		}
-		for id, share := range splitProportional(base, contrib) {
-			out[id] += share * rate[id] / 10000
-		}
-	}
-	var credit int64
-	for _, v := range out {
-		credit += v
-	}
-	if pdfoYear > 0 && credit > pdfoYear {
-		scaled := splitProportional(pdfoYear, out)
-		for id := range out {
-			out[id] = scaled[id]
-		}
-	}
-	return out
-}
-
-// splitProportional ділить total між ключами пропорційно ваг, цілими
-// одиницями; залишок — ключу з найбільшою вагою (за рівних — меншому id,
-// щоб результат не залежав від порядку обходу мапи).
-func splitProportional(total int64, weights map[int64]int64) map[int64]int64 {
-	out := make(map[int64]int64, len(weights))
-	var sum int64
-	for _, w := range weights {
-		sum += w
-	}
-	if sum <= 0 {
-		return out
-	}
-	var given int64
-	var top int64 = -1
-	for id, w := range weights {
-		out[id] = total * w / sum
-		given += out[id]
-		if top < 0 || w > weights[top] || (w == weights[top] && id < top) {
-			top = id
-		}
-	}
-	out[top] += total - given
-	return out
 }
 
 // NPFPayoutMonths — на скільки місяців розтягнута виплата й з яким кроком.

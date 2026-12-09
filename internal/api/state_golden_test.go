@@ -617,9 +617,6 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 		"rate_spread_pp": "3", "deval_spread_pp": "4",
 		"target_bonds_pct": "45", "target_funds_pct": "20", "target_deposits_pct": "15",
 		"target_npf_pct": "10",
-		// Знижка: ПДФО за рік і є перемикачем, тож без нього credit_est_uah
-		// лишився б нулем, і гілка оцінки не перевірялась би зовсім.
-		"npf_credit_pdfo_year_uah": "40000", "npf_credit_cap_month_uah": "4660",
 		"limit_isin_pct": "20", "limit_broker_pct": "50", "limit_year_pct": "40",
 		"import_since": string(d(-5)),
 		// Публічна адреса: у житті її пише сам тунель при підключенні
@@ -641,7 +638,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	}
 
 	// НПФ: один рахунок із заповненим УСІМ — обіцянка, дата доступу, податок
-	// на виплату, ставка знижки й день внеску. Порожнє поле тут означає
+	// на виплату й день внеску. Порожнє поле тут означає
 	// неперевірену гілку, і TestDocFieldsPopulated саме за це й валить.
 	//
 	// contrib_day = 5 при goldenNow 15 липня: внесок за липень навмисно НЕ
@@ -653,7 +650,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 		Nav: 3_472_156, NavDate: d(-15),
 		ExpectedYieldBP: 1500, YieldSimpleYears: 3,
 		AccessDate: d(9000), IncomeTaxBP: 1380,
-		CreditRateBP: 1800, ContribDay: 5, Note: "ICU",
+		ContribDay: 5, Note: "ICU",
 	})
 	if err != nil {
 		t.Fatal(err)

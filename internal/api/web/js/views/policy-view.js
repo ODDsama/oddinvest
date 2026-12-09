@@ -106,10 +106,6 @@ const SPEC = {
     { key: "target_deposits_pct", label: "Цільова частка вкладів, %", type: "pct", ph: "порожньо = без цілі" },
     { key: "target_npf_pct", label: "Цільова частка НПФ, %", type: "pct", ph: "порожньо = без цілі" },
   ],
-  npfCredit: [
-    { key: "npf_credit_pdfo_year_uah", label: "Утриманий за рік ПДФО, ₴", ph: "порожньо = знижку не рахувати" },
-    { key: "npf_credit_cap_month_uah", label: "Ліміт внеску за місяць, ₴", ph: "4660 у 2026" },
-  ],
   limits: [
     { key: "limit_isin_pct", label: "Макс. в одному папері, %", type: "pct", ph: "порожньо = без ліміту" },
     { key: "limit_broker_pct", label: "Макс. в одній установі, %", type: "pct", ph: "брокер або банк" },
@@ -215,18 +211,6 @@ function sharesCard(s) {
     названа сума, і з паперами вони не конкурують. Тому дві групи не складаються в одну сотню.
     Сума валютних не може перевищувати 100 %, і так само сума видових — сервер такої форми не
     прийме.</div>
-</div>
-`;
-}
-
-function npfCreditCard(s) {
-  return `<div class="card">
-  <h2 class="h-row">Податкова знижка на внески в НПФ ${infoBtn("setNPFCredit")}</h2>
-  ${settingsForm("npfCreditForm", s, SPEC.npfCredit)}
-  <div class="sub-xs muted">Перше поле — і перемикач, і стеля: держава повертає сплачене, а не
-    дарує. Порожньо = знижка не рахується. Працює лише проти ЗАРПЛАТИ: дохід ФОПа права на неї
-    не дає. Ліміт щороку інший — прожитковий мінімум працездатних на 1 січня × 1,4.
-    Оцінка нікуди не входить: ні в капітал, ні в календар, ні в проєкцію.</div>
 </div>
 `;
 }
@@ -502,13 +486,12 @@ export async function money(ctx, main) {
 }
 
 /** Реінвест: у якому порядку помічник ставить поради, за яких умов радить
- *  вклад і чи рахує податкову знижку НПФ. */
+ *  вклад. */
 export async function reinvest(ctx, main) {
   const s = await ctx.api("GET", "settings");
-  main.innerHTML = `${rankCard(s)}${depositCard(s)}${npfCreditCard(s)}`;
+  main.innerHTML = `${rankCard(s)}${depositCard(s)}`;
   onSubmit(ctx, main.querySelector("#depositSettingsForm"), settingsPut(SPEC.deposit));
   onSubmit(ctx, main.querySelector("#rankForm"), settingsPut(SPEC.rank));
-  onSubmit(ctx, main.querySelector("#npfCreditForm"), settingsPut(SPEC.npfCredit));
 }
 
 /** Припущення й важелі: те, що застосунок вважає ймовірним, і що буде з
