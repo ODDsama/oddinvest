@@ -150,3 +150,24 @@ func TestLadderYearCountsAllCurrenciesInUAH(t *testing.T) {
 	}
 	wantOrder(t, orderLabels(sug, "ladder"), "гривня в легшому році", "долар у заставленому році")
 }
+
+// Альтернатива для порогу продажу — лише те, у що виручку справді можна
+// перекласти: не замок, не борг, не рядок понад ліміт і не ціна навмання.
+func TestSwitchBestSkipsWhatCannotBeBought(t *testing.T) {
+	sug := []suggestion{
+		{Kind: "npf", Label: "НПФ", RealPct: 20, Locked: true},
+		{Kind: "debt", Label: "Розстрочка", RealPct: 40},
+		{Kind: "bond", Label: "понад ліміт", RealPct: 15, overLimit: true},
+		{Kind: "deposit", Label: "транзит", RealPct: 14, overTransit: true},
+		{Kind: "bond", Label: "навмання", RealPct: 13, stale: true, CostBasis: CostBasisNominal},
+		{Kind: "bond", Label: "нижча", ISIN: "UA1", RealPct: 7},
+		{Kind: "bond", Label: "звичайна", ISIN: "UA2", RealPct: 9},
+	}
+	alt := switchBest(sug)
+	if alt == nil || alt.Label != "звичайна" || alt.RealPct != 9 {
+		t.Fatalf("альтернатива %+v, очікували звичайний папір під 9%%", alt)
+	}
+	if got := switchBest(sug[:5]); got != nil {
+		t.Errorf("купити нема чого, а альтернатива названа: %+v", got)
+	}
+}
