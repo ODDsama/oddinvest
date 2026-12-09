@@ -26,9 +26,16 @@ func payoffFixture() []Debt {
 	}
 }
 
-// Лавина платить менше за сніжок — це арифметика, а не думка, і саме тому
-// вона замовчування.
-func TestPayoffAvalancheBeatsSnowballInMoney(t *testing.T) {
+// Обидві стратегії б'ють «лише мінімалки», а між собою розходяться — і
+// переможця наперед не знає ніхто.
+//
+// Доти тест вимагав «лавина платить менше за сніжок — це арифметика». На
+// цій самій парі це перестало бути правдою, щойно звільнений платіж пішов
+// далі по черзі: комісія розстрочки фіксована на місяць, сніжок закриває
+// дешеву за два місяці замість шести й несе її 1 030 ₴ у дорогу, яка від
+// цього закривається в той самий місяць, що й під лавиною. Числа прибиті,
+// щоб наступна правка проходу не змінила їх мовчки.
+func TestPayoffStrategiesBeatMinimumAndDiffer(t *testing.T) {
 	debts := payoffFixture()
 	const extra = 2_000_00
 
@@ -36,9 +43,12 @@ func TestPayoffAvalancheBeatsSnowballInMoney(t *testing.T) {
 	sn := Simulate(debts, Snowball, extra)
 	min := Simulate(debts, Minimum, 0)
 
-	if av.Cost >= sn.Cost {
-		t.Errorf("лавина віддала банку %d, сніжок %d — лавина мусить платити менше",
+	if av.Cost != 3_762_00 || sn.Cost != 3_642_00 {
+		t.Errorf("лавина віддала банку %d, сніжок %d; чекали 376200 і 364200",
 			av.Cost, sn.Cost)
+	}
+	if sn.Cost >= min.Cost {
+		t.Errorf("сніжок (%d) не дешевший за мінімалки (%d)", sn.Cost, min.Cost)
 	}
 	// Але сніжок закриває ПЕРШИЙ борг раніше — інакше його не було б за що
 	// обирати, і показувати його як варіант було б нечесно.
@@ -240,5 +250,54 @@ func TestBuildPayoffDebtsCarriesPrepayBasis(t *testing.T) {
 	if order := Order(got, Avalanche); got[order[0]].ID != 2 {
 		t.Errorf("першим у черзі борг %d, а не той, що приймає дострокові",
 			got[order[0]].ID)
+	}
+}
+
+// Платіж закритого боргу з наступного місяця йде наступному в черзі.
+//
+// Дві розстрочки по 1 000 ₴ на місяць без комісії, з договорами, що
+// дострокове приймають. Понад обовʼязкове — нуль. Перша (3 000 ₴)
+// закривається на третьому платежі; з четвертого її 1 000 ₴ додається до
+// платежу другої (12 000 ₴): 3×1 000, далі по 2 000 — 4,5 місяця, тобто
+// закриття на місяці 7 замість 11.
+func TestPayoffRollsFreedPaymentForward(t *testing.T) {
+	debts := []Debt{
+		{ID: 1, Name: "Мала", Kind: domain.DebtInstallment, Rate: 20,
+			Left: 3_000_00, perMonth: 1_000_00, feeMonth: 1,
+			Prepayable: true, PrepayBasis: domain.DebtPrepayCancel},
+		{ID: 2, Name: "Велика", Kind: domain.DebtInstallment, Rate: 10,
+			Left: 12_000_00, perMonth: 1_000_00, feeMonth: 1,
+			Prepayable: true, PrepayBasis: domain.DebtPrepayCancel},
+	}
+	run := Simulate(debts, Avalanche, 0)
+	if run.CloseAt[1] != 2 {
+		t.Fatalf("мала розстрочка закрилась на місяці %d, чекали 2", run.CloseAt[1])
+	}
+	if run.CloseAt[2] != 7 {
+		t.Errorf("велика закрилась на місяці %d, чекали 7: 3 000 за три місяці, "+
+			"далі по 2 000 (свій платіж + звільнений)", run.CloseAt[2])
+	}
+	// Місяць 3 — перший зі звільненим платежем: понад обовʼязкове рівно
+	// 1 000 ₴ плюс копійка комісії, якої мала більше не платить.
+	var extra3 int64
+	for _, s := range run.Steps {
+		if s.Month == 3 && s.DebtID == 2 {
+			extra3 += s.Extra
+		}
+	}
+	if extra3 != 1_000_01 {
+		t.Errorf("на місяці 3 понад обовʼязкове пішло %d, чекали 100001", extra3)
+	}
+
+	// «Лише мінімалки» звільненого не перекидають: це лінійка.
+	min := Simulate(debts, Minimum, 0)
+	if min.CloseAt[2] != 11 {
+		t.Errorf("мінімалки закрили велику на місяці %d, чекали 11", min.CloseAt[2])
+	}
+
+	// Борг, де дострокове нічого не скасовує, звільнених грошей не бере.
+	debts[1].Prepayable = false
+	if got := Simulate(debts, Avalanche, 0); got.CloseAt[2] != 11 {
+		t.Errorf("звільнений платіж пішов у борг без скасування комісій: місяць %d", got.CloseAt[2])
 	}
 }
