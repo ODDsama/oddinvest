@@ -12,6 +12,10 @@
 // помічника реінвесту. Превʼю лише підмінює налаштування й переказує її
 // відповідь.
 //
+// Єдиний виняток — підсумок (policyPreviewSummary): суми тих самих рядків.
+// Він тут, а не в браузері, саме через це правило: таблиця порівняння
+// наборів мусить показувати числа, пораховані сервером.
+//
 // Кошика POST /api/whatif, з яким це превʼю колись стояло поруч, більше
 // немає (ревізія 2026-10-03): питання тут про портфель, який є СЬОГОДНІ,
 // під політикою, якої ще немає.
@@ -25,6 +29,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/settings"
 	"github.com/ODDsama/oddinvest/internal/state"
+	money "github.com/Rhymond/go-money"
 )
 
 // policyPreviewReq — та сама мапа ключ→значення, що йде в PUT /api/settings.
@@ -50,6 +55,75 @@ type policyPreviewReq struct {
 type policyPreviewResp struct {
 	Rebalance     []state.RebalanceRow     `json:"rebalance"`
 	Concentration []state.ConcentrationRow `json:"concentration"`
+	Summary       policyPreviewSummary     `json:"summary"`
+}
+
+// policyPreviewSummary — ті самі два розділи одним рядком: щоб вісім
+// наборів можна було покласти в одну таблицю й порівняти.
+//
+// ЛИШЕ ФАКТИ ПРО СЬОГОДНІШНІЙ ПОРТФЕЛЬ під цією політикою. Очікуваної
+// дохідності набору тут немає й не буде: набір задає частки за видом і за
+// валютою окремо, виміряної дохідності на клітинку «вид × валюта» в
+// застосунку не існує (у фонду це обіцянка, у вкладу — набрана ставка), і
+// добуток таких чисел виглядав би виміром, а був би порадою.
+//
+// Два дефіцити НЕ СКЛАДАЮТЬСЯ: це два виміри одних і тих самих грошей
+// (гривня, якої бракує ОВДП, може бути тією самою, якої бракує долару), і
+// сума подвоїла б її.
+type policyPreviewSummary struct {
+	// KindDeficitUAH / CurrencyDeficitUAH — скільки бракує до цілей за
+	// видом і за валютою: сума додатних дефіцитів рядків із ціллю.
+	KindDeficitUAH     state.Money `json:"kind_deficit_uah"`
+	CurrencyDeficitUAH state.Money `json:"currency_deficit_uah"`
+	// OutsideUAH — скільки вже лежить у видах, яким ця політика цілі не
+	// дає (довідкові рядки buildRebalance).
+	OutsideUAH state.Money `json:"outside_uah"`
+	// Infeasible — скільки цілей менші за найдешевшу одиницю входу.
+	Infeasible int `json:"infeasible"`
+	// OverLimitCount / OverLimitUAH — скільки рядків концентрації вже над
+	// лімітом цієї політики і на скільки гривень разом.
+	OverLimitCount int         `json:"over_limit_count"`
+	OverLimitUAH   state.Money `json:"over_limit_uah"`
+	// ReserveTargetUAH / ReserveGapUAH — ціль резерву й розрив до неї.
+	// Порожні, коли місячних витрат не названо: рахувати ціль нема з чого.
+	ReserveTargetUAH state.Money `json:"reserve_target_uah,omitzero"`
+	ReserveGapUAH    state.Money `json:"reserve_gap_uah,omitzero"`
+}
+
+func summarizePolicy(doc *state.Doc) policyPreviewSummary {
+	zero := state.Major(0, money.UAH)
+	out := policyPreviewSummary{KindDeficitUAH: zero, CurrencyDeficitUAH: zero,
+		OutsideUAH: zero, OverLimitUAH: zero}
+	for _, r := range doc.Rebalance {
+		kind := r.Dimension == "kind"
+		if r.TargetPct <= 0 {
+			if kind {
+				out.OutsideUAH = out.OutsideUAH.Add(r.CurrentUAH)
+			}
+			continue
+		}
+		if !r.Feasible {
+			out.Infeasible++
+		}
+		if r.DeficitUAH.Major() <= 0 {
+			continue
+		}
+		if kind {
+			out.KindDeficitUAH = out.KindDeficitUAH.Add(r.DeficitUAH)
+		} else {
+			out.CurrencyDeficitUAH = out.CurrencyDeficitUAH.Add(r.DeficitUAH)
+		}
+	}
+	for _, c := range doc.Concentration {
+		if c.OverUAH.Major() > 0 {
+			out.OverLimitCount++
+			out.OverLimitUAH = out.OverLimitUAH.Add(c.OverUAH)
+		}
+	}
+	if doc.Reserve != nil {
+		out.ReserveTargetUAH, out.ReserveGapUAH = doc.Reserve.TargetUAH, doc.Reserve.GapUAH
+	}
+	return out
 }
 
 // handlePolicyPreview — POST /api/policy/preview.
@@ -85,6 +159,7 @@ func (s *Server) handlePolicyPreview(w http.ResponseWriter, r *http.Request) {
 	out := policyPreviewResp{
 		Rebalance:     doc.Rebalance,
 		Concentration: doc.Concentration,
+		Summary:       summarizePolicy(doc),
 	}
 	if err := s.Present(r.Context(), &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
