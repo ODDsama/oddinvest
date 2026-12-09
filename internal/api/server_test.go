@@ -3583,6 +3583,17 @@ func TestStrategyPresetsUseKnownSettings(t *testing.T) {
 			}
 			inValues[k] = true
 		}
+		// І ЗНАЧЕННЯ теж: ключ із переліком (режим порад, джерело резерву)
+		// приймає лише названі слова, і описка в наборі не ловилась би
+		// нічим до самого натискання. Перевіряє той самий Validate, що й PUT.
+		if err := settings.Validate(p.values); err != nil {
+			t.Errorf("набір %q пише значення, яке PUT відхилить: %v", p.name, err)
+		}
+		for _, o := range p.overlays {
+			if err := settings.Validate(o.values); err != nil {
+				t.Errorf("набір %q: накладка %s пише значення, яке PUT відхилить: %v", p.name, o.name, err)
+			}
+		}
 		// Накладка МОЖЕ ЛИШЕ ПЕРЕПИСАТИ ключ, який уже є у values. Ключ,
 		// якого там немає, зробив би перелік записуваних налаштувань
 		// залежним від відповіді: під одну набір написав би ціль НПФ, під
