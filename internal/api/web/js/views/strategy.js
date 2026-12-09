@@ -1572,6 +1572,10 @@ export function strategyCardHTML(ctx, current) {
       на строкових вкладах і звідки поповнювати. Застосувати можна будь-який
       набір, і будь-яке число потім змінити руками.</div>
     ${quiz}
+    <div class="rule-top">
+      <button type="button" class="sm" data-compare>Порівняти всі вісім на моєму портфелі</button>
+      <div data-compare-box></div>
+    </div>
     ${cards}
   </div>`;
 }
@@ -1595,6 +1599,71 @@ async function fetchPolicyPreview(ctx, settings) {
   });
   if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
   return resp.json();
+}
+
+// --- порівняння: усі набори поруч, на портфелі, який є сьогодні ---
+//
+// Доти набори порівнювались лише текстом «Дає / Платить», а гривні
+// показувались по одному наборові на клік. Таблиця ставить вісім підсумків
+// превʼю поруч (policyPreviewSummary на бекенді): скільки бракує до цілей,
+// що лишається поза ними, резерв і порушені ліміти.
+//
+// ЧОГО ТУТ СВІДОМО НЕМАЄ, і хай наступний автор не додає цього заново:
+//
+//   «очікуваної дохідності набору» — набір задає частки за видом і за
+//     валютою окремо, а виміряної дохідності на клітинку «вид × валюта» в
+//     застосунку не існує (у фонду це обіцянка, у вкладу — набрана
+//     ставка). Добуток виглядав би виміром, а був би порадою;
+//   прогнозу капіталу — прогноз реагує лише на валютні частки, тож набори,
+//     що різняться видом, лімітами чи порядком порад, показали б одне й те
+//     саме число;
+//   «частки замкненого» — ліквідність описує те, що вже тримається, і від
+//     набору не залежить; залежне від нього вже стоїть у цілі НПФ;
+//   сортування й підсвітки «найкращого» — порядок рядків той самий, що в
+//     карток (довід — у шапці файла). Менший розрив не кращий: це лише
+//     означає, що портфель уже схожий на цей набір.
+//
+// Запити йдуть ПО ЧЕРЗІ й лише на клік: кожен — повний buildRebalance, і
+// вісім одночасних на відкриття сторінки були б найдорожчим її шматком
+// (той самий довід, що при fetchPolicyPreview нижче).
+function compareHTML(rows) {
+  const money = (k) => (r) => (r.sum ? fmtUAH(r.sum[k]) : r.state);
+  return opsGrid({
+    cols: [
+      { key: "name", label: "Набір", cell: (r) => esc(r.name) },
+      { key: "kind", label: "Бракує до цілей за видом", num: true, cell: money("kind_deficit_uah") },
+      { key: "cur", label: "Бракує до валютної цілі", num: true, cell: money("currency_deficit_uah") },
+      { key: "out", label: "Поза цілями", num: true, cell: money("outside_uah") },
+      { key: "res", label: "Резерв: ціль / бракує", num: true,
+        cell: (r) => (!r.sum ? "" : r.sum.reserve_target_uah
+          ? `${fmtUAH(r.sum.reserve_target_uah)} / ${fmtUAH(r.sum.reserve_gap_uah || 0)}` : "—") },
+      { key: "lim", label: "Порушено лімітів", num: true,
+        cell: (r) => (!r.sum ? "" : r.sum.over_limit_count
+          ? `${r.sum.over_limit_count} · ${fmtUAH(r.sum.over_limit_uah)}` : "—") },
+      { key: "hard", label: "Недосяжних цілей", num: true,
+        cell: (r) => (!r.sum ? "" : r.sum.infeasible || "—") },
+    ],
+    rows,
+    caption: "Вісім наборів на сьогоднішньому портфелі: розриви до цілей, резерв, ліміти",
+    cls: "mt-sm",
+  }) + `<div class="sub-xs mt-sm">Це факти про сьогоднішній портфель під кожним набором, а не
+    оцінка наборів: рахує їх той самий розрахунок, що малює «Ризик». Два розриви не складаються —
+    гривня, якої бракує до цілі за видом, може бути тією самою, якої бракує до валютної. Менший
+    розрив означає лише, що портфель уже схожий на цей набір. «Поза цілями» — гроші у видах,
+    яким набір частки не дає. Числа враховують ваші відповіді на питання вище.</div>`;
+}
+
+// Підсумок одного набору рядком — під його таблицею цілей. Ті самі числа,
+// що в порівнянні: з одного поля відповіді.
+function summaryLine(sum) {
+  if (!sum) return "";
+  const parts = [`до цілей за видом бракує ${fmtUAH(sum.kind_deficit_uah)}`,
+    `до валютної цілі — ${fmtUAH(sum.currency_deficit_uah)}`];
+  if (sum.outside_uah > 0) parts.push(`поза цілями лишається ${fmtUAH(sum.outside_uah)}`);
+  if (sum.reserve_target_uah) {
+    parts.push(`резерв: ціль ${fmtUAH(sum.reserve_target_uah)}, бракує ${fmtUAH(sum.reserve_gap_uah || 0)}`);
+  }
+  return `<div class="sub-xs mt-sm">Разом: ${parts.join("; ")}.</div>`;
 }
 
 // Назва цілі одним рядком: вид інструмента або валюта. KIND_GROUP — той
@@ -1667,7 +1736,7 @@ function moneyHTML(res) {
        погашення), або інший ліміт у
        <a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>.</div>`
     : "";
-  return grid + hard + dense + denseTail;
+  return grid + summaryLine(res.summary) + hard + dense + denseTail;
 }
 
 export function wireStrategy(ctx, main, current) {
@@ -1692,6 +1761,28 @@ export function wireStrategy(ctx, main, current) {
       }
       ctx.reload();
     }));
+
+  const cmpBtn = main.querySelector("[data-compare]");
+  const cmpBox = main.querySelector("[data-compare-box]");
+  if (cmpBtn && cmpBox) {
+    cmpBtn.addEventListener("click", async () => {
+      cmpBtn.disabled = true;
+      const rows = PRESETS.map((p) => ({ name: p.name, state: "…" }));
+      cmpBox.innerHTML = compareHTML(rows);
+      // По черзі, і таблиця домальовується рядок за рядком: довід — при
+      // compareHTML. Помилка одного набору лишає решту на місці.
+      for (let i = 0; i < PRESETS.length; i++) {
+        try {
+          const res = await fetchPolicyPreview(ctx, effectiveValues(PRESETS[i], answers));
+          rows[i].sum = res.summary;
+        } catch (err) {
+          rows[i].state = "не вдалось";
+        }
+        cmpBox.innerHTML = compareHTML(rows);
+      }
+      cmpBtn.disabled = false;
+    });
+  }
 
   main.querySelectorAll("[data-preset]").forEach((b) =>
     b.addEventListener("click", () => {
