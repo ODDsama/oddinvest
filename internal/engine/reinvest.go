@@ -347,12 +347,13 @@ func lessSuggestion(a, b suggestion, rank string) bool {
 	if as, bs := suggUnpriced(a), suggUnpriced(b); as != bs {
 		return bs
 	}
+	ra, rb := domain.Round2(a.RealPct), domain.Round2(b.RealPct)
 	switch rank {
 	case "rate":
 		// «за ставкою» тепер означає за РЕАЛЬНОЮ дохідністю: сира
 		// купонна ставка непорівнянна між валютами.
-		if math.Abs(a.RealPct-b.RealPct) > 0.01 {
-			return a.RealPct > b.RealPct
+		if ra != rb {
+			return ra > rb
 		}
 	case "short":
 		if suggMatKey(a) != suggMatKey(b) {
@@ -362,15 +363,13 @@ func lessSuggestion(a, b suggestion, rank string) bool {
 		if a.ladderNom != b.ladderNom {
 			return a.ladderNom < b.ladderNom
 		}
-		if math.Abs(a.RealPct-b.RealPct) > 0.01 {
-			return a.RealPct > b.RealPct
-		}
 	default: // plan
-		if sa, sb := suggPlanScore(a), suggPlanScore(b); math.Abs(sa-sb) > 0.01 {
+		sa, sb := domain.Round2(suggPlanScore(a)), domain.Round2(suggPlanScore(b))
+		if sa != sb {
 			return sa > sb
 		}
-		if math.Abs(a.RealPct-b.RealPct) > 0.01 {
-			return a.RealPct > b.RealPct
+		if ra != rb {
+			return ra > rb
 		}
 		if a.ladderNom != b.ladderNom {
 			return a.ladderNom < b.ladderNom
@@ -379,10 +378,31 @@ func lessSuggestion(a, b suggestion, rank string) bool {
 	// Останній критерій — реальна дохідність, а вже потім дата: у
 	// фондів і вкладів драбина й дюрація не застосовні, тож без цього
 	// вони впорядковувались би самою датою, а не вигодою.
-	if math.Abs(a.RealPct-b.RealPct) > 0.01 {
-		return a.RealPct > b.RealPct
+	//
+	// ПОРІВНЯННЯ ТОЧНЕ, ПО ОКРУГЛЕНОМУ ЧИСЛУ. Доти тут скрізь стояло
+	// «різниця більша за 0,01», і це та сама помилка, що розібрана в
+	// allocate.go над сортуванням бюджетів: «майже рівні» не транзитивне
+	// (10,00≈10,01, 10,01≈10,02, але 10,00<10,02), тобто less не був строгим
+	// порядком, і підсумок залежав від того, в якому порядку рядки зайшли.
+	// Round2 — бо саме стільки цифр показує екран: два рядки з однаковим
+	// числом у колонці мусять розійтись наступним критерієм, а не невидимою
+	// третьою цифрою.
+	if ra != rb {
+		return ra > rb
 	}
-	return suggMatKey(a) < suggMatKey(b)
+	if suggMatKey(a) != suggMatKey(b) {
+		return suggMatKey(a) < suggMatKey(b)
+	}
+	// Вид, назва, ISIN — не критерії вигоди, а гарантія одного порядку:
+	// ReinvestSuggestions сортує нестабільно, і два вклади з однаковою
+	// ставкою без цього мінялись би місцями від запуску до запуску.
+	if a.Kind != b.Kind {
+		return a.Kind < b.Kind
+	}
+	if a.Label != b.Label {
+		return a.Label < b.Label
+	}
+	return a.ISIN < b.ISIN
 }
 
 // ReinvestSuggestions — ранжовані поради за готовим документом стану.
