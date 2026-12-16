@@ -142,7 +142,8 @@ func (m *Manager) certStatus(sec map[string]string) CertStatus {
 	m.mu.Lock()
 	out := CertStatus{Have: m.cert.cert != nil, Issuing: m.issuing}
 	if !m.cert.expires.IsZero() {
-		out.Expires = m.cert.expires.Format("2006-01-02")
+		// Строк у самому сертифікаті — UTC, а сторінка показує місцеву дату.
+		out.Expires = m.cert.expires.Local().Format("2006-01-02")
 	}
 	m.mu.Unlock()
 	out.Error = sec[store.SecretCertError]
