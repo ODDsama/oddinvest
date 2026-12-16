@@ -132,7 +132,9 @@ func sweepFresh(at string, on domain.Date) bool {
 	if err != nil {
 		return false
 	}
-	days := domain.DaysBetween(domain.NewDate(t), on)
+	// Знак збережено в UTC, а on — місцева дата: без Local() нічний обхід
+	// рахувався б учорашнім.
+	days := domain.DaysBetween(domain.NewDate(t.Local()), on)
 	return days >= 0 && days <= QuoteFreshDays
 }
 
