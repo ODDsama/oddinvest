@@ -815,10 +815,14 @@ function axisY(scale, x0, x1, Y, fmt) {
  *  що зʼявилась у повітрі. У смузі це просто новий шар, що росте від нуля,
  *  а верхня межа стосу — увесь капітал.
  *
+ *  marks: [{i, color, down?}] — трикутники на осі під датою i: коли саме в
+ *  позицію додали чи забрали. На осі, а не на лінії: кілька рухів одного
+ *  дня й сходинка самої кривої інакше закривали б одне одного.
+ *
  *  Повертає {svg, legend} окремо, а не одним рядком: підпис і полотно
  *  лягають у різні контейнери картки, і склеювати їх тут означало б
  *  вирішувати за викликача, як вони розташовані. */
-export function seriesChart(dates, series, { width = 760, height = 300, minWidth = 520, label = "" } = {}) {
+export function seriesChart(dates, series, { width = 760, height = 300, minWidth = 520, label = "", marks: events = [] } = {}) {
   const P = { l: 66, r: 14, t: 14, b: 40 };
   const iw = width - P.l - P.r, ih = height - P.t - P.b, n = dates.length;
   const areas = series.filter((s) => s.area);
@@ -892,6 +896,12 @@ export function seriesChart(dates, series, { width = 760, height = 300, minWidth
       + `${s.dash ? ' stroke-dasharray="6 5"' : ""} stroke-linejoin="round"/>`;
   }).join("");
 
+  const y0 = P.t + ih;
+  const flags = events.map((e) => {
+    const ex = x(e.i);
+    return `<path d="M${(ex - 4).toFixed(1)} ${e.down ? `${y0 + 2}h8l-4 7z` : `${y0 + 9}h8l-4 -7z`}" fill="${e.color}"/>`;
+  }).join("");
+
   // Зони наведення: по одному прозорому прямокутнику на дату, на всю
   // висоту. Влучити в них легко навіть там, де лінії злиплись, а розмітку
   // підказки будує вже той, хто знає дані (див. wireChartTips).
@@ -922,7 +932,7 @@ export function seriesChart(dates, series, { width = 760, height = 300, minWidth
     + ` aria-label="${esc(label || "Історія портфеля")}"`
     + ` style="--oi-chart-w:${minWidth}px">`
     + `<title>${esc(label || "Історія портфеля")}</title>`
-    + `${yaxis}${xlabels}${bands}${paths}${hits}</svg>`;
+    + `${yaxis}${xlabels}${bands}${paths}${flags}${hits}</svg>`;
   return { svg, legend };
 }
 

@@ -186,6 +186,23 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handlePositionHistory — GET /api/position-history?item=bond:UA4000227748
+//
+// Без презентера, і це не пропуск: розрахунок одразу у валюті звітності,
+// бо кожен рух потрібен курсом свого дня (engine/position_history.go).
+func (s *Server) handlePositionHistory(w http.ResponseWriter, r *http.Request) {
+	out, err := s.PositionHistory(r.Context(), r.URL.Query().Get("item"), time.Now())
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // handleExportCSV — усі оподатковувані рухи за рік, одним файлом, який
 // можна нести до декларації. Роздільник ';' і UTF-8 BOM — щоб
 // україномовний Excel відкривав без танців.

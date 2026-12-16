@@ -103,8 +103,6 @@ const CAP_RANGES = [
   { v: 0, t: "усе" },
 ];
 
-const capRange = () => pref(CAP_KEY, CAP_RANGES.map((r) => r.v), 0);
-
 // Дата на n календарних місяців раніше. День притискається до довжини
 // місяця: 31 березня мінус місяць — 28/29 лютого, а не 3 березня, як
 // зробив би голий Date.UTC із переповненням.
@@ -114,6 +112,25 @@ function monthsBack(ds, n) {
   const dim = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
   t.setUTCDate(Math.min(d, dim));
   return t.toISOString().slice(0, 10);
+}
+
+/** Ряд точок {date}, обрізаний вибраним вікном, і саме вікно.
+ *
+ *  Ріже на клієнті: увесь ряд і так приїхав. Вікно, довше за наявну
+ *  історію, показало б рівно «усе» — його кнопка неактивна, а збережений
+ *  вибір такого вікна читається як «усе». key — де лежить вибір: «Капітал»
+ *  і «Як росло» позиції — різні питання, і перемикання одного не має
+ *  тягнути за собою друге. */
+export function rangeCut(all, key) {
+  const last = all[all.length - 1].date;
+  const cutoff = (n) => (n ? monthsBack(last, n) : "");
+  const dead = (n) => n > 0 && all[0].date >= cutoff(n);
+  const chosen = pref(key, CAP_RANGES.map((r) => r.v), 0);
+  const range = dead(chosen) ? 0 : chosen;
+  const seg = `<span class="seg">${CAP_RANGES.map((r) =>
+    `<button data-pref="${key}" value="${r.v}" aria-pressed="${range === r.v}"
+    ${dead(r.v) ? "disabled title=\"історія ще коротша за це вікно\"" : ""}>${r.t}</button>`).join("")}</span>`;
+  return { points: range ? all.filter((s) => s.date >= cutoff(range)) : all, seg };
 }
 
 const daysInMonth = (ds) => { const p = ds.split("-"); return new Date(+p[0], +p[1], 0).getDate(); };
@@ -142,24 +159,11 @@ function tooShortHTML(title, key, n) {
 // Смугами, а не лініями: верхня межа стосу — увесь капітал, число, якого
 // на лініях від нуля не прочитати. І новий інструмент більше не «зʼявляється
 // в повітрі» — його смуга просто починає рости від нуля.
-//
-// Перемикач вікна ріже ряд на клієнті: знімки й так приходять усі (їх
-// читає ще й план), а друга мандрівка на сервер за підмножиною того
-// самого списку нічого б не додала. Вікно, довше за наявну історію,
-// показало б рівно «усе» — його кнопка неактивна, а збережений вибір
-// такого вікна читається як «усе».
 function capitalCardHTML(ctx, allSnaps) {
-  const lastDate = allSnaps[allSnaps.length - 1].date;
-  const cutoffOf = (n) => (n ? monthsBack(lastDate, n) : "");
-  const dead = (n) => n > 0 && allSnaps[0].date >= cutoffOf(n);
-  const chosen = capRange();
-  const range = dead(chosen) ? 0 : chosen;
-  const btn = (r) => `<button data-pref="${CAP_KEY}" value="${r.v}" aria-pressed="${range === r.v}"
-    ${dead(r.v) ? "disabled title=\"історія ще коротша за це вікно\"" : ""}>${r.t}</button>`;
+  const { points: snaps, seg } = rangeCut(allSnaps, CAP_KEY);
   const head = `<h2 class="card-head">
     <span>Капітал ${infoBtn("capital")}</span>
-    <span class="seg">${CAP_RANGES.map(btn).join("")}</span></h2>`;
-  const snaps = range ? allSnaps.filter((s) => s.date >= cutoffOf(range)) : allSnaps;
+    ${seg}</h2>`;
   if (snaps.length < 2) {
     return `<div class="card">${head}${empty("",
       `Для цього вікна замало точок — наразі ${snaps.length}. Візьми ширше.`)}</div>`;

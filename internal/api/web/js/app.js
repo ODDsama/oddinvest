@@ -50,6 +50,7 @@ import * as remote from "./views/remote.js";
 import * as portfolios from "./views/portfolios.js";
 import * as plan from "./views/plan-view.js";
 import * as goals from "./views/goals.js";
+import { positionHistoryPane } from "./views/position-history.js";
 
 // Знак: три квадрати, складені сходами. Один квадрат — один папір, і
 // саме так портфель і росте: по одному, коли назбиралось на наступний.
@@ -149,6 +150,10 @@ const KIND_VIEWS = {
   "portfolio/position": instr.positionPane,
   "portfolio/reserve": instr.reservePane,
   "portfolio/goal": goals.goalPane,
+  // Історія — одна панель на всі види рядка, тож ключ тут повний.
+  "portfolio/position/growth": positionHistoryPane,
+  "portfolio/reserve/growth": positionHistoryPane,
+  "portfolio/goal/growth": positionHistoryPane,
 };
 
 export class OddInvestApp extends HTMLElement {
@@ -1396,8 +1401,9 @@ export class OddInvestApp extends HTMLElement {
       // приходить уже звіреною (parseRoute не пропускає панель, якої
       // немає в дереві), тож відсутність панелі в цих таблицях — помилка
       // програміста, і хай вона буде видна одразу.
+      const kind = kindOf(this._tab, this._item);
       const view = VIEWS[`${this._tab}/${this._item}/${this._pane}`]
-        || KIND_VIEWS[kindOf(this._tab, this._item)];
+        || KIND_VIEWS[`${kind}/${this._pane}`] || KIND_VIEWS[kind];
       await view(this._ctx, body);
     } catch (err) {
       // З кнопкою: помилка панелі найчастіше мережева, і єдиним способом
