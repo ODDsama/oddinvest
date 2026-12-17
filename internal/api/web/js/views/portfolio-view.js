@@ -50,6 +50,7 @@ import { allocationCardHTML } from "./allocation.js";
 import { chartBlockHTML, snapshotsTableHTML, wireHistory } from "./history.js";
 import { fxShockCard, wireFXShock, shockPath } from "./fx-shock.js";
 import { runwayCard, wireRunway, loadRunway } from "./runway.js";
+import { householdHTML } from "./household.js";
 
 import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
@@ -168,6 +169,12 @@ export async function shock(ctx, main) {
 export async function runway(ctx, main) {
   main.innerHTML = runwayCard(await loadRunway(ctx));
   wireRunway(ctx, main);
+  wireDisclosures(main);
+}
+
+/** Усі портфелі разом. */
+export async function household(ctx, main) {
+  main.innerHTML = householdHTML(ctx, await ctx.soft("household", null));
   wireDisclosures(main);
 }
 
