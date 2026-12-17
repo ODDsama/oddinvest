@@ -16,13 +16,15 @@ package store
 import (
 	"math"
 
+	money "github.com/Rhymond/go-money"
+
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
 )
 
 // SnapshotOf — рядок знімка за дату date з документа стану.
 func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
-	return Snapshot{
+	return withForecast(Snapshot{
 		Date:         date,
 		InvestedUAH:  doc.InvestedUAH.Minor(),
 		NominalUAHEq: doc.NominalUAHEq.Minor(),
@@ -69,5 +71,55 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		// З 0064 — купон і нараховані відсотки вкладів разом: усе
 		// накопичене, що сидить у капіталі.
 		AccruedUAH: doc.AccruedUAH.Minor() + doc.DepositsAccruedUAH.Minor(),
+	}, doc)
+}
+
+// GoalYM — «через скільки місяців» документа (ForecastRow.GoalMonths:
+// −1 вже, 0 ніколи) датою, яку можна порівнювати між днями: РРРРММ.
+//
+// Саме датою, а не числом місяців: «97 місяців» сьогодні й «98» місяць тому —
+// це та сама мета, що нікуди не зсунулась.
+func GoalYM(today domain.Date, months int) int64 {
+	switch {
+	case months < 0:
+		return GoalReached
+	case months == 0:
+		return GoalNever
 	}
+	d := today.AddMonthsClamp(months)
+	return int64(d.Year()*100 + int(d.Month()))
+}
+
+// withForecast дописує прогноз дати мети — з рядка «За фактом», цілком.
+//
+// Лише факт, без плану: плановий внесок виводиться з дедлайну, тож дата за
+// планом дорівнює дедлайну за побудовою і рухатись не вміє. Немає мети,
+// дедлайну чи темпу — немає й рядка, і колонки лишаються на −1.
+func withForecast(sn Snapshot, doc *state.Doc) Snapshot {
+	sn = noForecast(sn)
+	if doc.Forecast == nil || doc.Forecast.GoalAmount.IsZero() {
+		return sn
+	}
+	bp := func(pct float64) int64 { return int64(math.Round(pct * 100)) }
+	for _, r := range doc.Forecast.Rows {
+		if r.Key != "actual" {
+			continue
+		}
+		sn.FCGoalYM = GoalYM(sn.Date, r.GoalMonths)
+		sn.FCGoalUAH = doc.Forecast.GoalAmount.Minor()
+		sn.FCPaceUAH = r.ContribMonthly.Minor()
+		sn.FCDevalBP = bp(r.DevaluationPct)
+		sn.FCGlideMonths = int64(math.Round(doc.Forecast.GlideYears * 12))
+		for _, c := range r.ByCurrency {
+			switch c.Currency {
+			case money.UAH:
+				sn.FCRateUAHBP, sn.FCTerminalBP = bp(c.RatePct), bp(c.RateTerminalPct)
+			case money.USD:
+				sn.FCRateUSDBP = bp(c.RatePct)
+			case money.EUR:
+				sn.FCRateEURBP = bp(c.RatePct)
+			}
+		}
+	}
+	return sn
 }

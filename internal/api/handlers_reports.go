@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -164,6 +165,11 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 		row := make(map[string]any, len(cols)+3)
 		row["date"] = string(snaps[i].Date)
 		for _, c := range cols {
+			// Прогноз (0075) — не стан портфеля того дня, і ділити РРРРММ на
+			// 100 як копійки не можна. Його читає GET /api/goal-shift.
+			if strings.HasPrefix(c, store.ForecastColPrefix) {
+				continue
+			}
 			v := store.SnapshotValue(&snaps[i].Snapshot, c)
 			if alt, ok := apiName[c]; ok {
 				row[alt] = float64(v) / 100

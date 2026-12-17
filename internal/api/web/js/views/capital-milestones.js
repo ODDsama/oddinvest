@@ -17,6 +17,7 @@ import { opsGrid, actionsCol } from "../grid.js";
 import { wireCrud } from "../crud.js";
 import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
+import { etaText } from "./goal-shift.js";
 
 const RES = "capital-milestones";
 
@@ -96,15 +97,20 @@ function cols(calcOf, edit) {
     { key: "actual", label: "За фактом", cls: "nowrap", cell: calc((m) =>
       // Немає виміряного темпу — немає й відповіді; «не досягається» тут
       // було б вигадкою. Наявність темпу каже саме зведення.
-      (m.hasActual ? esc(whenText(m.actual_months, m.actual_date)) : "—")) },
+      (m.hasActual ? esc(whenText(m.actual_months, m.actual_date)) : "—")
+      // Було — лише коли дата справді зсунулась: повтор тієї самої нічого
+      // не каже. Запис і порівняння — engine/goal_shift.go.
+      + (m.shift && m.shift.months !== 0
+        ? `<div class="sub-xs" title="${esc(`прогноз від ${dayMonth(m.shift.from)}`)}">було: ${etaText(m.shift.was)}</div>` : "")) },
     edit && actionsCol(RES, { label }),
   ].filter(Boolean);
 }
 
-function gridHTML(ctx, rows, edit) {
+function gridHTML(ctx, rows, edit, shift = null) {
   const s = ctx.summary || {};
+  const shifts = new Map(((shift || {}).milestones || []).map((x) => [x.id, x]));
   const byId = new Map((s.capital_milestones || []).map((m) =>
-    [m.id, { ...m, hasActual: s.actual_monthly_uah > 0 }]));
+    [m.id, { ...m, hasActual: s.actual_monthly_uah > 0, shift: shifts.get(m.id) }]));
   return opsGrid({
     cols: cols((r) => byId.get(r.id), edit),
     rows,
@@ -132,8 +138,9 @@ export function wireMilestones(ctx, main, rows) {
 }
 
 /** Ті самі рядки без правки — «План → Мета капіталу й прогноз». Без
- *  рубежів картки немає: порожнє місце там нічого не пояснює. */
-export function milestonesHTML(ctx) {
+ *  рубежів картки немає: порожнє місце там нічого не пояснює.
+ *  shift — відповідь /api/goal-shift або null: звідти «було». */
+export function milestonesHTML(ctx, shift) {
   const list = (ctx.summary || {}).capital_milestones || [];
   if (!list.length) return "";
   const rows = list.map((m) => ({
@@ -141,7 +148,7 @@ export function milestonesHTML(ctx) {
     amount: { amount: String(m.amount_native), currency: m.currency },
   }));
   return `<div class="card">${head}
-    ${gridHTML(ctx, rows, false)}
+    ${gridHTML(ctx, rows, false, shift)}
     <div class="sub-xs">Змінити — у <a class="lnk"
       href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>.</div>
   </div>`;

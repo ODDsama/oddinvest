@@ -494,7 +494,10 @@ func (r *Runner) Snapshot(ctx context.Context) error {
 		return err
 	}
 	today := domain.NewDate(time.Now().In(r.loc))
-	return r.st.SaveSnapshot(ctx, store.SnapshotOf(today, doc))
+	if err := r.st.SaveSnapshot(ctx, store.SnapshotOf(today, doc)); err != nil {
+		return err
+	}
+	return r.st.SaveMilestoneETAs(ctx, today, doc)
 }
 
 // SetPublisher — підʼєднати (або замінити) публікатор MQTT уже в роботі.

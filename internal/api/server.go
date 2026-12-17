@@ -310,6 +310,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/fx-shock", s.handleFXShock)
 	// Прогноз за нинішнім темпом на довільний місяць (engine/outlook.go).
 	mux.HandleFunc("GET /api/outlook", s.handleOutlook)
+	// Чи зсувається дата мети і через що (engine/goal_shift.go).
+	mux.HandleFunc("GET /api/goal-shift", s.handleGoalShift)
 	mux.HandleFunc("GET /api/snapshots", s.handleSnapshots)
 	// Те саме питання «як росло», але про один рядок списку — з журналів, а
 	// не зі знімків (довід — у шапці engine/position_history.go).

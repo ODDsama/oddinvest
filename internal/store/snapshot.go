@@ -28,7 +28,8 @@ import (
 // 0068 (рахунків застосунок не веде).
 func (s *Snapshot) UnmarshalJSON(b []byte) error {
 	type plain Snapshot
-	p := plain{EURShareBP: -1, AccruedUAH: -1}
+	// Прогноз дати мети (0075) — те саме, обгорткою noForecast.
+	p := plain(noForecast(Snapshot{EURShareBP: -1, AccruedUAH: -1}))
 	if err := json.Unmarshal(b, &p); err != nil {
 		return err
 	}
@@ -97,6 +98,39 @@ type Snapshot struct {
 	// накопичений купон». −1 = «тоді не рахували» (довід у міграції), тож
 	// без omitempty — інакше −1 не пережив би бекапу.
 	AccruedUAH int64 `json:"accrued_uah"`
+	// FC* — прогнозна дата мети «за фактом» і входи, з яких її пораховано
+	// (0075; словник і довід — у шапці міграції). −1 = «тоді не рахували»,
+	// тож без omitempty, як і в сусіда вище.
+	FCGoalYM      int64 `json:"fc_goal_ym"`
+	FCGoalUAH     int64 `json:"fc_goal_uah"`
+	FCPaceUAH     int64 `json:"fc_pace_uah"`
+	FCDevalBP     int64 `json:"fc_deval_bp"`
+	FCRateUAHBP   int64 `json:"fc_rate_uah_bp"`
+	FCRateUSDBP   int64 `json:"fc_rate_usd_bp"`
+	FCRateEURBP   int64 `json:"fc_rate_eur_bp"`
+	FCTerminalBP  int64 `json:"fc_terminal_bp"`
+	FCGlideMonths int64 `json:"fc_glide_months"`
+}
+
+// ForecastColPrefix — початок назв колонок прогнозу (0075). За ним їх
+// відрізняють від грошей і часток портфеля ті, хто віддає знімок назовні.
+const ForecastColPrefix = "fc_"
+
+// Особливі значення FCGoalYM і milestone_etas.eta_ym поруч із РРРРММ.
+const (
+	GoalNotCounted = -1 // тоді не рахували
+	GoalNever      = 0  // не досягається за горизонт моделі
+	GoalReached    = 1  // вже досягнуто
+)
+
+// noForecast — знімок, у якому прогнозу не рахували: усі fc_ на −1.
+func noForecast(sn Snapshot) Snapshot {
+	for _, c := range snapshotCols {
+		if strings.HasPrefix(c.Name, ForecastColPrefix) {
+			*c.Ptr(&sn) = -1
+		}
+	}
+	return sn
 }
 
 // snapshotCol — одна колонка знімка. Ptr дає доступ до поля структури,
@@ -130,6 +164,15 @@ var snapshotCols = []snapshotCol{
 	{"goals_uah", func(s *Snapshot) *int64 { return &s.GoalsUAH }},
 	{"net_worth_uah", func(s *Snapshot) *int64 { return &s.NetWorthUAH }},
 	{"accrued_uah", func(s *Snapshot) *int64 { return &s.AccruedUAH }},
+	{"fc_goal_ym", func(s *Snapshot) *int64 { return &s.FCGoalYM }},
+	{"fc_goal_uah", func(s *Snapshot) *int64 { return &s.FCGoalUAH }},
+	{"fc_pace_uah", func(s *Snapshot) *int64 { return &s.FCPaceUAH }},
+	{"fc_deval_bp", func(s *Snapshot) *int64 { return &s.FCDevalBP }},
+	{"fc_rate_uah_bp", func(s *Snapshot) *int64 { return &s.FCRateUAHBP }},
+	{"fc_rate_usd_bp", func(s *Snapshot) *int64 { return &s.FCRateUSDBP }},
+	{"fc_rate_eur_bp", func(s *Snapshot) *int64 { return &s.FCRateEURBP }},
+	{"fc_terminal_bp", func(s *Snapshot) *int64 { return &s.FCTerminalBP }},
+	{"fc_glide_months", func(s *Snapshot) *int64 { return &s.FCGlideMonths }},
 }
 
 // SnapshotColumns — імена числових колонок знімка, для споживачів поза

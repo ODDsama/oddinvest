@@ -95,6 +95,9 @@ type Backup struct {
 	GoalOps []BackupGoalOp `json:"goal_ops,omitempty"`
 	// Проміжні цілі капіталу (0074) — введені руками, отже невідновні.
 	CapitalMilestones []BackupCapitalMilestone `json:"capital_milestones,omitempty"`
+	// MilestoneETAs — історія їхніх прогнозних дат (0075): невідновна, бо
+	// складу портфеля на минулий день у базі немає.
+	MilestoneETAs []MilestoneETA `json:"milestone_etas,omitempty"`
 	// Борги (0045) — ТРИ поля, бо сутностей три: сам борг, журнал рухів і
 	// звірки з банком. Невідновні навіть суворіше за цілі: умови картки
 	// (розрахункова дата, ставка після пільгового, підвищена за
@@ -1026,6 +1029,11 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 		}, s.pid); err != nil {
 		return nil, err
 	}
+	etas, err := s.ListMilestoneETAs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b.MilestoneETAs = etas
 	if err := s.scan(ctx, `SELECT id,name,amount,currency,due_date,paid_from,
 		paid_date,place,note FROM plan_expenses WHERE portfolio_id=? ORDER BY id`,
 		func(scan func(...any) error) error {
@@ -1155,7 +1163,7 @@ var importAllTables = []string{
 	"goal_ops", "goals", "debt_ops", "debt_marks", "debts",
 	"npf_ops",
 	"npf_accounts", "npf_fund_nav", "npf_funds", "plan_flows", "plan_flow_revisions",
-	"plan_receipts", "plan_actions", "plan_expenses", "capital_milestones",
+	"plan_receipts", "plan_actions", "plan_expenses", "milestone_etas", "capital_milestones",
 	"decisions",
 	"settings", "payment_status", "snapshots", "hidden_rows",
 	"funds", "brokers",
@@ -1812,6 +1820,14 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			 VALUES (%s?,?,?,?,?)`,
 			s.pid, m.Name, m.Amount, m.Currency, m.DueDate); err != nil {
 			return fmt.Errorf("проміжна ціль %d: %w", m.ID, err)
+		}
+	}
+	for _, e := range b.MilestoneETAs {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO milestone_etas
+			(portfolio_id,milestone_id,date,amount,currency,eta_ym) VALUES (?,?,?,?,?,?)`,
+			s.pid, ids.of("capital_milestones", e.MilestoneID), string(e.Date),
+			e.Amount, e.Currency, e.YM); err != nil {
+			return fmt.Errorf("дата проміжної цілі %d за %s: %w", e.MilestoneID, e.Date, err)
 		}
 	}
 	for _, d := range b.Decisions {
