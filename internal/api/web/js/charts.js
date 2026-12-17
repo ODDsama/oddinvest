@@ -292,7 +292,7 @@ export function svgLine(xlabels, series, {
  *  непрохідною. З клавіатури той самий місяць вибирає повзунок поруч —
  *  він і є доступний шлях до чисел. */
 export function svgBandLine(xlabels, bands, lines, goal, {
-  W = W0, H = H0, hits = false, mark = -1, areas = [],
+  W = W0, H = H0, hits = false, mark = -1, areas = [], dots = [],
 } = {}) {
   const n = Math.max(1, xlabels.length);
   // Складені смуги: кожна лягає на суму попередніх. Верх стосу — це
@@ -307,7 +307,10 @@ export function svgBandLine(xlabels, bands, lines, goal, {
   }
   // Ціль входить у масштаб: інакше лінія цілі вилітала б за полотно, і
   // «не дотягуємо» виглядало б як «дотягуємо».
-  const all = lines.flatMap((s) => s.values).concat(bands.hi || [], [goal || 0], areas.length ? base : []);
+  // dots — окремі точки {i, v}; i дробове, бо дата точки не мусить збігтися
+  // з кроком кривої.
+  const all = lines.flatMap((s) => s.values)
+    .concat(bands.hi || [], [goal || 0], areas.length ? base : [], dots.map((d) => d.v));
   const scale = niceScale(all, { zero: true });
   // Місце під числа осі — з них самих, як у svgLine.
   const Pl = axisWidth(scale.ticks, compact), Pr = 12, Pt = 14, Pb = 28;
@@ -338,6 +341,9 @@ export function svgBandLine(xlabels, bands, lines, goal, {
   out += xlabels.map((l, i) => l
     ? `<text x="${X(i).toFixed(1)}" y="${H - 10}" text-anchor="${xAnchor(X(i), Pl, W - Pr)}" font-size="${FS}" fill="${AXIS}">${esc(l)}</text>`
     : "").join("");
+
+  out += dots.map((d) => `<circle cx="${X(d.i).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="4"`
+    + ` fill="var(--oi-accent)" stroke="var(--oi-surface)" stroke-width="1.5"/>`).join("");
 
   const lead = lines[0];
   if (lead && mark >= 0 && mark < n) {

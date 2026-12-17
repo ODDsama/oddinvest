@@ -69,6 +69,7 @@ type sources struct {
 	reserveOps   []store.ReserveOp
 	reserveLoans []store.ReserveLoan
 	goals        []store.Goal
+	milestones   []store.CapitalMilestone // проміжні цілі капіталу (0074)
 	goalOps      []store.GoalOp
 
 	// Борги (0045): картки, розстрочки, журнал рухів і звірки з банком.
@@ -199,6 +200,9 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 		return nil, err
 	}
 	if src.goals, err = e.st.ListGoals(ctx); err != nil {
+		return nil, err
+	}
+	if src.milestones, err = e.st.ListCapitalMilestones(ctx); err != nil {
 		return nil, err
 	}
 	if src.goalOps, err = e.st.ListGoalOps(ctx); err != nil {
@@ -336,8 +340,8 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	src.settings = settings.Load(rawSettings)
 	// Витрати — у гривню одразу тут, бо саме тут уперше зустрічаються
 	// налаштування й курс. Кожен, хто читає src.settings далі, дістає
-	// MonthlyExpensesUAH уже гривневим — довід при settings.ResolveExpensesUAH.
-	settings.ResolveExpensesUAH(src.settings, src.rates)
+	// MonthlyExpensesUAH уже гривневим — довід при settings.ResolveUAH.
+	settings.ResolveUAH(src.settings, src.rates)
 	src.depositMin = settings.DepositMinMinorByCur(rawSettings)
 	return src, nil
 }

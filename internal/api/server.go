@@ -262,6 +262,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/plan/flows", s.handleAddPlanFlow)
 	mux.HandleFunc("PUT /api/plan/flows/{id}", s.handleUpdatePlanFlow)
 	mux.HandleFunc("DELETE /api/plan/flows/{id}", s.handleDeletePlanFlow)
+	// Проміжні цілі капіталу (0074) — handlers_capital_milestones.go.
+	mux.HandleFunc("GET /api/capital-milestones", s.handleListCapitalMilestones)
+	mux.HandleFunc("POST /api/capital-milestones", s.handleAddCapitalMilestone)
+	mux.HandleFunc("PUT /api/capital-milestones/{id}", s.handleUpdateCapitalMilestone)
+	mux.HandleFunc("DELETE /api/capital-milestones/{id}", s.handleDeleteCapitalMilestone)
 	// Планові витрати (0056) — handlers_plan_expenses.go.
 	mux.HandleFunc("GET /api/plan/expenses", s.handleListPlanExpenses)
 	mux.HandleFunc("POST /api/plan/expenses", s.handleAddPlanExpense)

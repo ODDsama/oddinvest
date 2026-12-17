@@ -61,13 +61,21 @@ export function capitalChartHTML(ctx) {
     }
     const bands = has("optimistic") && has("pessimistic")
       ? { lo: pts.map((p) => p.pessimistic), hi: pts.map((p) => p.optimistic) } : {};
+    // Проміжні цілі — точками «сума на дату»: крива над точкою означає
+    // «встигаєш». Лише датовані й у межах горизонту кривої — решту нема де
+    // поставити; їх показує картка «Проміжні цілі».
+    const last = pts[pts.length - 1].month;
+    const dots = (s.capital_milestones || [])
+      .filter((m) => m.months_left > 0 && m.months_left <= last && m.amount_uah > 0)
+      .map((m) => ({ i: m.months_left / curve.step_months, v: m.amount_uah }));
     return `<div class="card"><h4>Крива капіталу ${infoBtn("capitalCurve")}</h4>
-      ${fluid((w, h) => svgBandLine(labels, bands, lines, curve.goal_uah || 0, { W: w, H: h }))}
+      ${fluid((w, h) => svgBandLine(labels, bands, lines, curve.goal_uah || 0, { W: w, H: h, dots }))}
       ${legend([
         { color: "var(--oi-series-invested)", label: "за планом" },
         has("actual") && { color: "var(--oi-series-neutral)", label: "за фактом" },
         bands.lo && { color: "var(--oi-series-invested)", label: "коридор ринку", faint: true },
         curve.goal_uah > 0 && { color: "var(--oi-muted)", label: "мета" },
+        dots.length > 0 && { color: "var(--oi-accent)", label: "проміжні цілі" },
       ])}
       <div class="sub-xs">Суми ${TODAY_FX}, до дедлайну мети. Крок ${curve.step_months} міс.</div></div>`;
   }

@@ -38,6 +38,7 @@ import {
   renderCalendar, calendarPlaceholderHTML,
 } from "./future.js";
 import { goalsHTML } from "./forecast.js";
+import { milestonesHTML } from "./capital-milestones.js";
 import { outlookHTML, outlookScope, wireOutlook } from "./outlook.js";
 import { planVerdictHTML, profileHTML, planVsFactHTML } from "./plan-cards.js";
 import {
@@ -113,6 +114,7 @@ export async function goal(ctx, main) {
   main.innerHTML = `
     ${planVerdictHTML(ctx, timeline)}
     ${goalsHTML(ctx)}
+    ${milestonesHTML(ctx)}
     <div class="chart-grid">
       ${income12mChartHTML(ctx)}
       ${capitalChartHTML(ctx)}

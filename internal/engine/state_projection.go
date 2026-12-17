@@ -63,6 +63,8 @@ type projectionInput struct {
 	Capital  state.Capital
 	Cashflow []domain.CashflowItem
 	Settings *state.SettingsDoc
+	// Milestones — проміжні цілі капіталу, як їх увели.
+	Milestones []store.CapitalMilestone
 
 	// Стан по валютах: номінал ОВДП (мінорні), тіло вкладів і ринкова
 	// вартість сертифікатів (мажорні, нативно). Готівки на старті немає:
@@ -198,6 +200,8 @@ type projectionPhase struct {
 	// фабрики рукавів, цілі й дедлайну; окремо вони довелось би вивести
 	// вдруге, і два визначення дедлайну розійшлися б.
 	Sensitivity *state.Sensitivity
+	// Milestones — проміжні цілі (state_milestones.go), з тієї ж фабрики.
+	Milestones []state.CapitalMilestone
 	// Independence — коли дохід покриє життя (state_independence.go).
 	// Теж тут і з тієї самої причини: потрібна та сама фабрика.
 	Independence *state.Independence
@@ -1023,6 +1027,8 @@ func buildProjection(in projectionInput) projectionPhase {
 		ContribBase: contribBase, BaseFrom: baseFrom,
 		RateSpreadPP: rateSpreadPP, DevalSpreadPP: devalSpreadPP, Today: today,
 	})
+
+	out.Milestones = buildMilestones(in, factory)
 
 	// Достатній дохід — з налаштувань, зі спадом на місячні витрати.
 	// Спад найчастіший, але не єдиний розумний, тож у документ іде ще й

@@ -557,7 +557,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	// поповз би сам собою від зміни дати.
 	for k, v := range map[string]string{
 		"usd_target_share_pct": "25", "eur_target_share_pct": "10",
-		"goal_amount_uah": "4000000", "goal_date": string(d(1200)),
+		"goal_amount": "4000000", "goal_currency": "UAH", "goal_date": string(d(1200)),
 		"uah_devaluation_pct": "7", "terminal_rate_pct": "11", "rate_glide_years": "5",
 		"reinvest_rank":   "plan",
 		"deposit_min_usd": "100", "deposit_min_eur": "100", "deposit_min_uah": "5000",
@@ -718,6 +718,19 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	if resp, b := do(t, "POST", srv+"/api/plan/actions",
 		`{"date":"`+string(d(200))+`","type":"lock","amount":"50000.00","rate_pct":"20","months":24,"name":"MilTech"}`); resp.StatusCode != 201 {
 		t.Fatalf("дія плану: %d %s", resp.StatusCode, b)
+	}
+
+	// Проміжні цілі капіталу (0074): досягнута, датована гривнева (несе
+	// required_monthly і behind) і валютна без дати — щоб обидва golden
+	// бачили, що власна валюта рубежу не перекладається.
+	for _, m := range []string{
+		`{"name":"Перші сто тисяч","amount":"100000","due_date":"` + string(d(30)) + `"}`,
+		`{"name":"Півтора мільйона","amount":"1500000","due_date":"` + string(d(400)) + `"}`,
+		`{"amount":"75000","currency":"USD"}`,
+	} {
+		if resp, b := do(t, "POST", srv+"/api/capital-milestones", m); resp.StatusCode != 201 {
+			t.Fatalf("проміжна ціль: %d %s", resp.StatusCode, b)
+		}
 	}
 
 	// Планові витрати (0056) — по рядку на гілку, і кожен незамінний:

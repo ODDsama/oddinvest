@@ -162,7 +162,7 @@ func TestEarmarkedDepositStaysOutOfProjection(t *testing.T) {
 	st := testStore(t)
 	seed(t, st)
 	today := domain.NewDate(time.Now())
-	if err := st.SetSetting(ctx, "goal_amount_uah", "2000000"); err != nil {
+	if err := st.SetSetting(ctx, "goal_amount", "2000000"); err != nil {
 		t.Fatal(err)
 	}
 	// Звичайний вклад, щоб прогноз мав що показувати: на порожньому

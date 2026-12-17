@@ -26,6 +26,7 @@ import {
 // відміток надходжень. Напрямок залежності саме такий і не інакший:
 // підсумок спирається на журнал, не навпаки.
 import { monthKeyOffset, amtOf } from "./plan-receipts.js";
+import { goalNativeNote } from "./capital-milestones.js";
 
 // ---------- вердикт ----------
 //
@@ -123,7 +124,7 @@ export function planVerdictHTML(ctx, doc = null) {
 
   return `<div class="card"><h2 class="card-head"><span>План ${infoBtn("planFlows")}</span></h2>
     <div class="tiles flush">${tiles}</div>
-    <div class="sub-xs mt-sm">Мета капіталу ${fmtUAH(t.goal)} до ${esc(t.date)}${
+    <div class="sub-xs mt-sm">Мета капіталу ${fmtUAH(t.goal)}${goalNativeNote(ctx)} до ${esc(t.date)}${
   verdict ? " · " + verdict : ""}.</div>
     ${month}${toGoalLine}${outlives}${leversHTML(ctx)}</div>`;
 }

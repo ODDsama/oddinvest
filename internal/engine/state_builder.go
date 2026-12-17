@@ -156,7 +156,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 			// Другий переклад витрат — обовʼязковий, і рівно з того самого
 			// доводу, що в накладці політики нижче: без нього достатність
 			// подушки мовчки міряється за старим курсом.
-			settings.ResolveExpensesUAH(src.settings, src.rates)
+			settings.ResolveUAH(src.settings, src.rates)
 		}
 		// Політика — накладкою поверх прочитаної, і теж ТУТ: нижче за
 		// текстом жодна фаза не має знати, що цілі гіпотетичні. Правити
@@ -168,7 +168,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 			// назвати іншу суму або іншу валюту, а loadSources переклав ще
 			// стару. Без цього рядка превʼю політики показувало б ціль
 			// резерву від витрат, яких у наборі вже немає.
-			settings.ResolveExpensesUAH(src.settings, src.rates)
+			settings.ResolveUAH(src.settings, src.rates)
 		}
 	}
 	lots, sales, bonds, pays := src.lots, src.sales, src.bonds, src.pays
@@ -898,6 +898,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	_, cardDue0 := debtDueParts(src, rates, today, 0)
 	prjIn := projectionInput{
 		Capital: capital, Cashflow: withoutEarmarked(cashflow, termDeposits), Settings: settings,
+		Milestones:       src.milestones,
 		NominalByCur:     nominalByCur,
 		DepositBodyByCur: depositBodyByCur,
 		AccumByCur:       fnd.Accum, DistByCur: fnd.Dist,
@@ -1035,8 +1036,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		Projection: projection, ProjectionRatePct: capRate, ProjectionRateRealPct: capRateReal, Forecast: forecast,
 		PlanProvidesUAH: state.Major(prj.PlanProvidesUAH, money.UAH),
 		Sensitivity:     prj.Sensitivity, Independence: prj.Independence,
-		Drawdown:  prj.Drawdown,
-		Rebalance: rebalance, Concentration: concentration,
+		CapitalMilestones: prj.Milestones,
+		Drawdown:          prj.Drawdown,
+		Rebalance:         rebalance, Concentration: concentration,
 		RateRisk: rateRisk, Liquidity: liquidity,
 		MarketYield: mkt.yield,
 		FXWindow:    fxw.rows,
