@@ -512,17 +512,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// якщо той самий фонд купувався у двох брокерів, частка ділиться
 	// пропорційно вкладеному в кожного.
 	if len(fundOps) > 0 {
-		boughtByFundBroker := map[string]map[string]int64{}
-		for _, op := range fundOps {
-			if op.Kind != domain.FundBuy {
-				continue
-			}
-			if boughtByFundBroker[op.Fund] == nil {
-				boughtByFundBroker[op.Fund] = map[string]int64{}
-			}
-			b := cmp.Or(op.Broker, "—")
-			boughtByFundBroker[op.Fund][b] += op.Amount
-		}
+		boughtByFundBroker := fundBoughtByBroker(fundOps)
 		// Друге зведення фондів тут більше не будується: Holdings уже має
 		// його, і в сталому порядку. Доти це була свіжа мапа, і саме тому
 		// нікого не турбувало, що будівник дописує PayoutDay у першу.

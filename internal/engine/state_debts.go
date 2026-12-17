@@ -805,6 +805,22 @@ func debtCurrency(debts []domain.Debt, id int64) string {
 // (buildDebtPlan вище), і зайвий перехідник між налаштуванням і ним був
 // би шаром із одним користувачем.
 
+// debtOwed — скільки лишилось винен за ОДНИМ боргом, мінорні одиниці його
+// валюти. Розстрочка — тіло, без майбутніх комісій. Читають чистий капітал
+// (нижче) і аркуш для близьких (family_sheet.go).
+func debtOwed(src *sources, d domain.Debt, today domain.Date) int64 {
+	if d.IsCard() {
+		return domain.CardState(d, src.debtMarks, src.debtOps, nil, today).Debt
+	}
+	owed := int64(0)
+	for _, p := range domain.InstallmentSchedule(d) {
+		if !p.Date.Before(today) {
+			owed += p.Principal
+		}
+	}
+	return owed
+}
+
 // debtOwedUAH — скільки винен УСЬОГО, грн-екв.: і те, на що нараховують, і
 // пільговий борг картки.
 //
@@ -818,16 +834,7 @@ func debtOwedUAH(src *sources, rates fx.Rates, today domain.Date) float64 {
 		if d.Closed() {
 			continue
 		}
-		owed := int64(0)
-		if d.IsCard() {
-			owed = domain.CardState(d, src.debtMarks, src.debtOps, nil, today).Debt
-		} else {
-			for _, p := range domain.InstallmentSchedule(d) {
-				if !p.Date.Before(today) {
-					owed += p.Principal
-				}
-			}
-		}
+		owed := debtOwed(src, d, today)
 		if owed <= 0 {
 			continue
 		}

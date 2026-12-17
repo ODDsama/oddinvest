@@ -48,6 +48,7 @@ import * as policy from "./views/policy-view.js";
 import * as settings from "./views/settings-view.js";
 import * as remote from "./views/remote.js";
 import * as portfolios from "./views/portfolios.js";
+import * as family from "./views/family.js";
 import * as plan from "./views/plan-view.js";
 import * as goals from "./views/goals.js";
 import { positionHistoryPane } from "./views/position-history.js";
@@ -140,6 +141,7 @@ const VIEWS = {
 
   "settings/refs/main": settings.refs,
   "settings/backup/main": settings.backup,
+  "settings/family/main": family.family,
   "settings/remote/main": remote.remote,
   "settings/portfolios/main": portfolios.portfolios,
 };
