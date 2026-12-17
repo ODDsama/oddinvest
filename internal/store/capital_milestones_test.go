@@ -1,0 +1,88 @@
+package store
+
+import (
+	"context"
+	"reflect"
+	"testing"
+)
+
+// 0074 на старих даних: гривнева мета стає парою у СВОЄМУ портфелі,
+// порожня — не вигадує валюти, старого рядка не лишається.
+func TestCapitalGoalCurrencyMigration(t *testing.T) {
+	db := openRaw(t)
+	applyUpTo(t, db, "0074_capital_goal_currency.sql")
+	for _, q := range []string{
+		`INSERT INTO portfolios(id,slug,name) VALUES (2,'wife','Дружина'),(3,'x','Порожній')`,
+		`INSERT INTO settings(portfolio_id,key,value) VALUES
+			(1,'goal_amount_uah','4000000'),(2,'goal_amount_uah','700000'),(3,'goal_amount_uah','')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := applyMigration(db, "0074_capital_goal_currency.sql"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.Query(`SELECT portfolio_id||':'||key||'='||value FROM settings
+		WHERE key LIKE 'goal_%' ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"1:goal_amount=4000000", "1:goal_currency=UAH",
+		"2:goal_amount=700000", "2:goal_currency=UAH"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("після міграції %v, а мало бути %v", got, want)
+	}
+}
+
+// Бекап туди й назад, і бекап до 0074: мета в ньому лежить під старим
+// ключем, і без перекладу відновилась би порожньою — мовчки.
+func TestBackupCapitalMilestonesAndOldGoal(t *testing.T) {
+	ctx := context.Background()
+	src, dst := openTest(t), openTest(t)
+	want := []CapitalMilestone{
+		{Name: "Мільйон", Amount: 1_000_000_00, Currency: "UAH", DueDate: "2027-12-31"},
+		{Amount: 50_000_00, Currency: "USD"},
+	}
+	for i, m := range want {
+		id, err := src.AddCapitalMilestone(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[i].ID = id
+	}
+	b, err := src.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Settings = map[string]string{"goal_amount_uah": "4000000"}
+	if err := dst.ImportAll(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dst.ListCapitalMilestones(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("відновлено %+v, а було %+v", got, want)
+	}
+	set, err := dst.AllSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set["goal_amount"] != "4000000" || set["goal_currency"] != "UAH" {
+		t.Errorf("мета зі старого бекапу: %v", set)
+	}
+}

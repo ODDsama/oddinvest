@@ -14,6 +14,7 @@ package settings
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -67,8 +68,13 @@ var Registry = []Def{
 		Why: "цільова частка валюти в капіталі"},
 	{Key: "eur_target_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.EURTargetSharePct },
 		Why: "цільова частка валюти в капіталі"},
-	{Key: "goal_amount_uah", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalAmountUAH },
+	// Мета — ПАРОЮ, як витрати нижче, і перелік валют обовʼязковий з того
+	// самого доводу.
+	{Key: "goal_amount", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalAmount },
 		Why: "скільки хочу накопичити; з нього виводиться місячний план"},
+	{Key: "goal_currency", Str: func(s *state.SettingsDoc) *string { return &s.GoalCurrency },
+		Enum: []string{"UAH", "USD", "EUR"},
+		Why:  "у якій валюті названа мета; порожньо = гривня"},
 	{Key: "goal_date", Str: func(s *state.SettingsDoc) *string { return &s.GoalDate },
 		Why: "дедлайн цілі"},
 	{Key: "uah_devaluation_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.UAHDevaluationPct },
@@ -253,6 +259,27 @@ var byKey = func() map[string]Def {
 	}
 	return out
 }()
+
+// Canonical перекладає спадковий ключ goal_amount_uah у чинну пару
+// goal_amount + goal_currency (0074).
+//
+// Читачів двоє, і обидва живі: число «Мета капіталу» в Home Assistant, яке
+// пише саме в гривневий ключ, і бекапи, зроблені до 0074. Без перекладу
+// перший діставав би 400, а другі мовчки відновлювались би без мети.
+//
+// Чинний ключ поруч зі спадковим перемагає. Вхід не змінюється.
+func Canonical(raw map[string]string) map[string]string {
+	old, ok := raw["goal_amount_uah"]
+	if !ok {
+		return raw
+	}
+	out := maps.Clone(raw)
+	delete(out, "goal_amount_uah")
+	if _, has := out["goal_amount"]; !has {
+		out["goal_amount"], out["goal_currency"] = old, "UAH"
+	}
+	return out
+}
 
 // Load збирає SettingsDoc одним проходом по реєстру.
 //

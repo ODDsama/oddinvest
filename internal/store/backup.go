@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/settings"
 )
 
 // Бекап користувацьких даних. Бекапимо лише те, що введено РУКАМИ й
@@ -92,6 +93,8 @@ type Backup struct {
 	// операцій, ні з плану.
 	Goals   []BackupGoal   `json:"goals,omitempty"`
 	GoalOps []BackupGoalOp `json:"goal_ops,omitempty"`
+	// Проміжні цілі капіталу (0074) — введені руками, отже невідновні.
+	CapitalMilestones []BackupCapitalMilestone `json:"capital_milestones,omitempty"`
 	// Борги (0045) — ТРИ поля, бо сутностей три: сам борг, журнал рухів і
 	// звірки з банком. Невідновні навіть суворіше за цілі: умови картки
 	// (розрахункова дата, ставка після пільгового, підвищена за
@@ -533,6 +536,15 @@ type BackupPlanAction struct {
 	Months   int64  `json:"months"`
 	Name     string `json:"name"`
 	Note     string `json:"note"`
+}
+
+// BackupCapitalMilestone — проміжна ціль капіталу (0074), колонка в колонку.
+type BackupCapitalMilestone struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	DueDate  string `json:"due_date"`
 }
 
 // BackupPlanExpense — планова витрата (0056). Дзеркалить
@@ -1002,6 +1014,18 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 		}, s.pid); err != nil {
 		return nil, err
 	}
+	if err := s.scan(ctx, `SELECT id,name,amount,currency,due_date
+		FROM capital_milestones WHERE portfolio_id=? ORDER BY id`,
+		func(scan func(...any) error) error {
+			var r BackupCapitalMilestone
+			if err := scan(&r.ID, &r.Name, &r.Amount, &r.Currency, &r.DueDate); err != nil {
+				return err
+			}
+			b.CapitalMilestones = append(b.CapitalMilestones, r)
+			return nil
+		}, s.pid); err != nil {
+		return nil, err
+	}
 	if err := s.scan(ctx, `SELECT id,name,amount,currency,due_date,paid_from,
 		paid_date,place,note FROM plan_expenses WHERE portfolio_id=? ORDER BY id`,
 		func(scan func(...any) error) error {
@@ -1131,7 +1155,7 @@ var importAllTables = []string{
 	"goal_ops", "goals", "debt_ops", "debt_marks", "debts",
 	"npf_ops",
 	"npf_accounts", "npf_fund_nav", "npf_funds", "plan_flows", "plan_flow_revisions",
-	"plan_receipts", "plan_actions", "plan_expenses",
+	"plan_receipts", "plan_actions", "plan_expenses", "capital_milestones",
 	"decisions",
 	"settings", "payment_status", "snapshots", "hidden_rows",
 	"funds", "brokers",
@@ -1782,6 +1806,14 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("планова витрата %d: %w", e.ID, err)
 		}
 	}
+	for _, m := range b.CapitalMilestones {
+		if err := ids.insert(ctx, tx, "capital_milestones", m.ID,
+			`INSERT INTO capital_milestones (%sportfolio_id,name,amount,currency,due_date)
+			 VALUES (%s?,?,?,?,?)`,
+			s.pid, m.Name, m.Amount, m.Currency, m.DueDate); err != nil {
+			return fmt.Errorf("проміжна ціль %d: %w", m.ID, err)
+		}
+	}
 	for _, d := range b.Decisions {
 		// op_id — «на що рішення перетворилось», і таблицю каже kind
 		// (0035). Перечіплюється за тією самою мапою, що й діти: інакше
@@ -1796,7 +1828,7 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("рішення %d: %w", d.ID, err)
 		}
 	}
-	for k, v := range b.Settings {
+	for k, v := range settings.Canonical(b.Settings) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (portfolio_id,key,value) VALUES (?,?,?)`, s.pid, k, v); err != nil {
 			return fmt.Errorf("налаштування %q: %w", k, err)
 		}

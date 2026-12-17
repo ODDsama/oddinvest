@@ -1375,6 +1375,47 @@
       }
     ]
   },
+  "capital_milestones": [
+    {
+      "id": 1,
+      "name": "Перші сто тисяч",
+      "currency": "UAH",
+      "amount_native": 100000,
+      "amount_uah": 100000,
+      "done_pct": 100,
+      "reached": true,
+      "due_date": "2026-08-14",
+      "plan_months": -1,
+      "actual_months": -1
+    },
+    {
+      "id": 2,
+      "name": "Півтора мільйона",
+      "currency": "UAH",
+      "amount_native": 1500000,
+      "amount_uah": 1500000,
+      "done_pct": 24.8,
+      "due_date": "2027-08-19",
+      "months_left": 13,
+      "required_monthly": 86549.35,
+      "plan_months": 211,
+      "plan_date": "2044-02-15",
+      "actual_months": 16,
+      "actual_date": "2027-11-15",
+      "behind": true
+    },
+    {
+      "id": 3,
+      "currency": "USD",
+      "amount_native": 75000,
+      "amount_uah": 3309255,
+      "done_pct": 11.2,
+      "plan_months": 473,
+      "plan_date": "2065-12-15",
+      "actual_months": 43,
+      "actual_date": "2030-02-15"
+    }
+  ],
   "independence": {
     "target_uah": 30000,
     "income_now_uah": 2192.5,
@@ -1879,6 +1920,8 @@
     "usd_target_share_pct": 25,
     "eur_target_share_pct": 10,
     "goal_amount_uah": 4000000,
+    "goal_amount": 4000000,
+    "goal_currency": "UAH",
     "goal_date": "2029-10-27",
     "uah_devaluation_pct": 7,
     "terminal_rate_pct": 11,

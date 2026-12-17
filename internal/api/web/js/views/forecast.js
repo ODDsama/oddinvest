@@ -18,6 +18,7 @@ import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
 import { empty, progressBar } from "../components.js";
 import { contribTriad, shareOfNeed } from "../contrib.js";
+import { goalNativeNote } from "./capital-milestones.js";
 
 // Віяло розкидає ПОТРІБНИЙ ВНЕСОК, а не суму на дедлайн: щойно внесок
 // підбирається під ціль, сума на дедлайн у всіх сценаріях однакова —
@@ -171,7 +172,7 @@ export function goalsHTML(ctx) {
     return `${curSym(c.currency)} ${pct(c.rate_pct)}${src ? ` (${src})` : ""}`;
   }).join(" · ");
   const head = `<div class="sub">${
-    asPayment && goal > 0 ? `щоб дійти до ${goalFmt(goal)} до ${monthYearGen(f.date)}` : `на ${monthYear(f.date)}`
+    asPayment && goal > 0 ? `щоб дійти до ${goalFmt(goal)}${goalNativeNote(ctx)} до ${monthYearGen(f.date)}` : `на ${monthYear(f.date)}`
     } · через ${humanMonths(f.months)}</div>
     ${nowRates ? `<div class="sub-xs">сьогодні номінальні ставки: ${nowRates}${
       f.glide_years > 0 ? ` → сповзають до довгострокових за ${humanMonths(Math.round(f.glide_years * 12))}` : ""}</div>` : ""}

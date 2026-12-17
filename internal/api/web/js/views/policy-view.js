@@ -33,6 +33,7 @@ import { infoBtn } from "../info.js";
 import { opsGrid } from "../grid.js";
 import { strategyCardHTML, wireStrategy, RANKS, RESERVE_FROM } from "./strategy.js";
 import { sensitivityHTML } from "./forecast.js";
+import { milestonesEditHTML, wireMilestones } from "./capital-milestones.js";
 import { wireDisclosures } from "../disclosure.js";
 import { CURRENCIES } from "../constants.js";
 
@@ -160,7 +161,10 @@ const SPEC = {
   // щомісяця» — це та сама мета, сказана місячними грішми, а не
   // припущення прогнозу, де вони стояли доти.
   goal: [
-    { key: "goal_amount_uah", label: "Мета капіталу, ₴", ph: "скільки хочу накопичити" },
+    // Валюта — з того самого доводу, що у витрат нижче: названа в доларах
+    // мета не меншає тихо, доки курс іде вгору.
+    { key: "goal_amount", label: "Мета капіталу", ph: "скільки хочу накопичити" },
+    { key: "goal_currency", label: "У валюті", type: "select", opts: CURRENCY_OPTS },
     { key: "goal_date", label: "Дедлайн — коли", type: "date" },
     { key: "income_target_uah", label: "Достатній дохід, ₴/міс", ph: "порожньо = місячні витрати" },
     { key: "withdraw_monthly_uah", label: "Знімати щомісяця, ₴", ph: "порожньо = місячні витрати" },
@@ -422,13 +426,16 @@ function rateAssumptionsCard(s) {
   </div>`;
 }
 
-/** Стратегія: набір, мета капіталу, частки й межі — усе, що каже, яким
+/** Стратегія: набір, мета капіталу з проміжними цілями, частки й межі — усе, що каже, яким
  *  має бути портфель. */
 export async function strategy(ctx, main) {
-  const s = await ctx.api("GET", "settings");
-  main.innerHTML = `${strategyCardHTML(ctx, s)}${goalCard(s)}${sharesCard(s)}${limitsCard(s)}`;
+  const [s, milestones] = await Promise.all([
+    ctx.api("GET", "settings"), ctx.api("GET", "capital-milestones"),
+  ]);
+  main.innerHTML = `${strategyCardHTML(ctx, s)}${goalCard(s)}${milestonesEditHTML(ctx, milestones)}${sharesCard(s)}${limitsCard(s)}`;
   wireStrategy(ctx, main, s);
   onSubmit(ctx, main.querySelector("#goalForm"), settingsPut(SPEC.goal));
+  wireMilestones(ctx, main, milestones);
   onSubmit(ctx, main.querySelector("#sharesForm"), settingsPut(SPEC.shares));
   onSubmit(ctx, main.querySelector("#limitsForm"), settingsPut(SPEC.limits));
 }

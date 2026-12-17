@@ -20,7 +20,8 @@ func TestSettingsRegistryMatchesDoc(t *testing.T) {
 	// будівник. Кожне тут — із поясненням, інакше список стане смітником.
 	derived := map[string]string{
 		"monthly_target_uah":   "виводиться з цілі й дедлайну, а не задається",
-		"monthly_expenses_uah": "переклад monthly_expenses у гривні (ResolveExpensesUAH)",
+		"monthly_expenses_uah": "переклад monthly_expenses у гривні (ResolveUAH)",
+		"goal_amount_uah":      "переклад goal_amount у гривні (ResolveUAH)",
 	}
 
 	docFields := map[string]bool{}

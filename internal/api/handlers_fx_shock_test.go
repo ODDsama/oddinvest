@@ -249,8 +249,8 @@ func TestFXShockDoesNotMoveDeval(t *testing.T) {
 	// Віяло сценаріїв існує лише тоді, коли є ціль із датою: без
 	// дедлайну немає й самих сценаріїв, а знецінення живе саме в них.
 	for k, v := range map[string]string{
-		"goal_amount_uah": "1000000",
-		"goal_date":       string(domain.NewDate(time.Now().AddDate(5, 0, 0))),
+		"goal_amount": "1000000",
+		"goal_date":   string(domain.NewDate(time.Now().AddDate(5, 0, 0))),
 	} {
 		if err := st.SetSetting(ctx, k, v); err != nil {
 			t.Fatal(err)
@@ -326,7 +326,7 @@ func TestFXShockWritesNothing(t *testing.T) {
 
 // Витрати, названі у валюті, мусять перекластись УЖЕ за новим курсом —
 // інакше достатність подушки мовчки міряється за старим. Рядок
-// settings.ResolveExpensesUAH після підміни забути найлегше, і тримає його саме
+// settings.ResolveUAH після підміни забути найлегше, і тримає його саме
 // цей тест.
 func TestFXShockReExpressesForeignExpenses(t *testing.T) {
 	s, st, srv := fxShockServer(t)

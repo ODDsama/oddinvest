@@ -483,6 +483,9 @@ type Doc struct {
 	// (адитивне поле). Продовження прогнозу, а не його заміна: той каже
 	// «за фактом 9%», цей — на скільки й від чого ці 9% зміняться.
 	Sensitivity *Sensitivity `json:"sensitivity,omitempty"`
+	// CapitalMilestones — проміжні цілі: рубежі капіталу дорогою до мети
+	// (адитивне поле).
+	CapitalMilestones []CapitalMilestone `json:"capital_milestones,omitempty"`
 	// Independence — коли пасивний дохід покриє життя (адитивне поле).
 	Independence *Independence `json:"independence,omitempty"`
 	// Drawdown — на скільки вистачить, якщо перестати вносити й почати
@@ -586,7 +589,13 @@ type SettingsDoc struct {
 	// GoalAmountUAH — ЧИННА ціль, одна. Міграція 0008 звела в неї три
 	// старі цілі за рівнем амбіції; напрямок саме такий, і коментар тут
 	// довго стояв навиворіт («застаріле, мігрує в реалістичну»).
+	//
+	// Виведене поле: вводять GoalAmount + GoalCurrency (0074), а гривню з
+	// них робить settings.ResolveUAH — та сама трійка, що в MonthlyExpenses
+	// нижче, і з того самого доводу.
 	GoalAmountUAH *float64 `json:"goal_amount_uah,omitempty"`
+	GoalAmount    *float64 `json:"goal_amount,omitempty"`
+	GoalCurrency  string   `json:"goal_currency,omitempty"`
 	GoalDate      string   `json:"goal_date,omitempty"` // дедлайн (ISO), опційно
 	// UAHDevaluationPct — очікуване річне знецінення гривні до твердої
 	// валюти, %. Базове значення, від якого сценарії розходяться.
@@ -625,7 +634,7 @@ type SettingsDoc struct {
 	// тією валютою, у якій живуть, і «1 500 доларів на місяць» — це сама
 	// одиниця рахунку, а не оцінка в чужих грошах. MonthlyExpensesUAH —
 	// те саме число в гривні, і воно ВИВЕДЕНЕ: переводить його будівник
-	// (settings.ResolveExpensesUAH), бо курсів у цьому пакеті немає й бути не має —
+	// (settings.ResolveUAH), бо курсів у цьому пакеті немає й бути не має —
 	// той самий поділ, що описаний у шапці state_reserve_ladder.go.
 	//
 	// Поле в гривні лишилось окремим, а не замінилось парою, рівно тому,
@@ -2011,6 +2020,35 @@ type ForecastRow struct {
 	// ByCurrency — розклад по валютних рукавах: під що саме росте кожна
 	// валюта і скільки грошей у неї спрямовується.
 	ByCurrency []SleeveRow `json:"by_currency,omitempty"`
+}
+
+// CapitalMilestone — рубіж капіталу (engine/state_milestones.go).
+//
+// *Months: -1 = вже досягнуто, 0 = не досягається за горизонтом — той самий
+// словник, що в ForecastRow.GoalMonths.
+type CapitalMilestone struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Currency string `json:"currency"`
+	// AmountNative — рубіж у власній валюті; AmountUAH — за сьогоднішнім
+	// курсом. Порожня гривня = курсу немає, і решта полів теж порожня.
+	AmountNative Money   `json:"amount_native" money:"native"`
+	AmountUAH    Money   `json:"amount_uah,omitzero"`
+	DonePct      float64 `json:"done_pct"`
+	Reached      bool    `json:"reached,omitempty"`
+	DueDate      string  `json:"due_date,omitempty"`
+	// MonthsLeft порожній, коли дати немає або вона минула.
+	MonthsLeft int `json:"months_left,omitempty"`
+	// RequiredMonthly — скільки вносити щомісяця З НУЛЯ, щоб устигнути до
+	// дати: порівнюване з «дає план» і «заходить насправді».
+	RequiredMonthly Money  `json:"required_monthly,omitzero"`
+	PlanMonths      int    `json:"plan_months,omitempty"`
+	PlanDate        string `json:"plan_date,omitempty"`
+	// Actual* порожні, доки фактичного темпу ще немає.
+	ActualMonths int    `json:"actual_months,omitempty"`
+	ActualDate   string `json:"actual_date,omitempty"`
+	// Behind — за фактом (без нього — за планом) до дати не встигає.
+	Behind bool `json:"behind,omitempty"`
 }
 
 // Sensitivity — що станеться з ціллю, якщо змінити ОДИН вхід.

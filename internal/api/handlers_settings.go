@@ -40,6 +40,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	req = settings.Canonical(req)
 	// Перевірка ВСЬОГО тіла до першого запису, а не всередині циклу.
 	// Доти невідомий ключ у середині мапи лишав записаними ті, що встигли
 	// пройти, — половину набору, якої ніхто не просив; а що мапа

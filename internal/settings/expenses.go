@@ -1,4 +1,7 @@
-// Місячні витрати в гривні — переклад того, що ввів користувач.
+// Місячні витрати й мета капіталу в гривні — переклад того, що ввів
+// користувач. Нижче все сказано про витрати; мета (0074) — той самий
+// випадок, і функція на обох одна навмисно: забутий виклик для другої з
+// пари лишив би її за старим курсом мовчки.
 //
 // ЧОМУ ОКРЕМА ФУНКЦІЯ, А НЕ ПОЛЕ, ЯКЕ ЧИТАЮТЬ ЗІ СХОВИЩА. Витрати
 // мисляться тією валютою, у якій живуть: «півтори тисячі доларів на
@@ -28,24 +31,30 @@ import (
 	"github.com/ODDsama/oddinvest/internal/state"
 )
 
-// ResolveExpensesUAH заповнює MonthlyExpensesUAH із валютної пари.
+// ResolveUAH заповнює MonthlyExpensesUAH і GoalAmountUAH із валютних пар.
 //
-// Порожній MonthlyExpenses лишає гривневе поле порожнім: витрат не задано.
+// Порожня сума лишає гривневе поле порожнім: її не задано.
 //
 // Помилка переведення веде туди ж, куди й порожнє значення. Причина в неї
 // одна — невідомий код валюти, — а від нього стереже перелік у реєстрі;
 // падати ж на розборі того, що вже лежить у базі, довелось би на кожній
 // сторінці (той самий довід, що при apply).
-func ResolveExpensesUAH(set *state.SettingsDoc, rates fx.Rates) {
-	if set == nil || set.MonthlyExpenses == nil {
+func ResolveUAH(set *state.SettingsDoc, rates fx.Rates) {
+	if set == nil {
 		return
 	}
-	cur := cmp.Or(set.MonthlyExpensesCurrency, money.UAH)
-	m := money.New(int64(*set.MonthlyExpenses*100+0.5), cur)
-	u, err := fx.ToUAH(m, rates)
+	set.MonthlyExpensesUAH = toUAH(set.MonthlyExpenses, set.MonthlyExpensesCurrency, rates)
+	set.GoalAmountUAH = toUAH(set.GoalAmount, set.GoalCurrency, rates)
+}
+
+func toUAH(v *float64, cur string, rates fx.Rates) *float64 {
+	if v == nil {
+		return nil
+	}
+	u, err := fx.ToUAH(money.New(int64(*v*100+0.5), cmp.Or(cur, money.UAH)), rates)
 	if err != nil {
-		return
+		return nil
 	}
 	uah := float64(u.Amount()) / 100
-	set.MonthlyExpensesUAH = &uah
+	return &uah
 }
