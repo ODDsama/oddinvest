@@ -84,6 +84,61 @@ func TestPlanFreeBaselineDoesNotCreateMoney(t *testing.T) {
 	}
 }
 
+// TestForecastHoldKeepsPortfolioYield — рядок «якщо дохідність збережеться»
+// росте під дохідність портфеля, а не під аукціон, і ставка не сповзає.
+func TestForecastHoldKeepsPortfolioYield(t *testing.T) {
+	in := forecastInput(t, goalSettings("", "2030-07-15"))
+	in.MarketRateByCur = map[string]marketRate{
+		money.UAH: {Pct: 14, Date: "2026-07-07"}, money.USD: {Pct: 3.5, Date: "2026-07-07"},
+	}
+	in.ActualMonthly = 1000
+	// Доларової дохідності в портфелі немає — валюта лишається на аукціоні.
+	usd := 30.0
+	in.Settings.USDTargetSharePct = &usd
+	in.Rates = fx.Rates{money.USD: 420000}
+
+	out := buildProjection(in)
+	h := out.Forecast.Hold
+	if h == nil {
+		t.Fatal("портфель має дохідність, а рядка немає")
+	}
+	if h.RatePct != 16 || h.RateTerminalPct != 16 {
+		t.Errorf("гривня %v → %v, чекали 16 → 16", h.RatePct, h.RateTerminalPct)
+	}
+	seen := map[string]string{}
+	for _, c := range h.ByCurrency {
+		seen[c.Currency] = c.RateSource
+	}
+	if seen[money.UAH] != rateFromPortfolio || seen[money.USD] != rateFromAuction {
+		t.Errorf("джерела ставок: %v", seen)
+	}
+	var realistic, actual state.ForecastRow
+	for _, r := range out.Forecast.Rows {
+		switch r.Key {
+		case "realistic":
+			realistic = r
+		case "actual":
+			actual = r
+		}
+	}
+	// Решту рядків гіпотеза не зачепила: вони й далі стартують з аукціону.
+	if realistic.RatePct != 14 {
+		t.Errorf("реалістичний рядок поїхав за гіпотезою: %v", realistic.RatePct)
+	}
+	// Вища ставка без сповзання: мета дешевша, а той самий темп веде далі.
+	if h.RequiredTotalMonthly.Major() >= realistic.RequiredTotalMonthly.Major() {
+		t.Errorf("треба %v, а реалістично %v", h.RequiredTotalMonthly.Major(), realistic.RequiredTotalMonthly.Major())
+	}
+	if h.ContribMonthly != actual.ContribMonthly || h.Amount.Major() <= actual.Amount.Major() {
+		t.Errorf("за темпом %v: %v проти %v", h.ContribMonthly.Major(), h.Amount.Major(), actual.Amount.Major())
+	}
+
+	in.YieldByCur = nil
+	if buildProjection(in).Forecast.Hold != nil {
+		t.Error("без паперів зберігати нема чого, а рядок є")
+	}
+}
+
 // TestForecastSpreadComesFromSettings — ширина віяла сценаріїв береться з
 // налаштувань, а не з констант у коді.
 //
