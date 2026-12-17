@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/ODDsama/oddinvest/internal/state"
 )
 
 // 0074 на старих даних: гривнева мета стає парою у СВОЄМУ портфелі,
@@ -84,5 +87,55 @@ func TestBackupCapitalMilestonesAndOldGoal(t *testing.T) {
 	}
 	if set["goal_amount"] != "4000000" || set["goal_currency"] != "UAH" {
 		t.Errorf("мета зі старого бекапу: %v", set)
+	}
+}
+
+// Історія дат рубежу переживає відновлення й лишається при СВОЄМУ рубежі;
+// бекап, старший за 0075, читається як «тоді не рахували», а не «ніколи».
+func TestForecastHistorySurvivesBackup(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	id, err := s.AddCapitalMilestone(ctx, CapitalMilestone{Amount: 100, Currency: "UAH"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := &state.Doc{ActualMonthlyUAH: state.Major(5_000, "UAH"),
+		CapitalMilestones: []state.CapitalMilestone{{ID: id, Currency: "UAH",
+			AmountNative: state.Minor(100, "UAH"), AmountUAH: state.Minor(100, "UAH"), ActualMonths: 3}}}
+	if err := s.SaveMilestoneETAs(ctx, "2026-11-15", doc); err != nil {
+		t.Fatal(err)
+	}
+	want := []MilestoneETA{{MilestoneID: id, Date: "2026-11-15", Amount: 100, Currency: "UAH", YM: 202702}}
+
+	dump, err := s.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ImportAll(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListMilestoneETAs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("після відновлення %+v, чекали %+v", got, want)
+	}
+
+	// Без виміряного темпу не пишеться нічого.
+	doc.ActualMonthlyUAH = state.Money{}
+	if err := s.SaveMilestoneETAs(ctx, "2026-11-16", doc); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.ListMilestoneETAs(ctx); err != nil || len(got) != 1 {
+		t.Errorf("без темпу записано дату: %+v (%v)", got, err)
+	}
+
+	var sn Snapshot
+	if err := json.Unmarshal([]byte(`{"date":"2026-10-01","invested_uah":5}`), &sn); err != nil {
+		t.Fatal(err)
+	}
+	if sn.FCGoalYM != GoalNotCounted || sn.FCRateEURBP != -1 || sn.InvestedUAH != 5 {
+		t.Errorf("старий дамп: %+v", sn)
 	}
 }

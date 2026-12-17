@@ -38,6 +38,7 @@ import {
   renderCalendar, calendarPlaceholderHTML,
 } from "./future.js";
 import { goalsHTML } from "./forecast.js";
+import { goalShiftHTML } from "./goal-shift.js";
 import { milestonesHTML } from "./capital-milestones.js";
 import { outlookHTML, outlookScope, wireOutlook } from "./outlook.js";
 import { planVerdictHTML, profileHTML, planVsFactHTML } from "./plan-cards.js";
@@ -102,10 +103,11 @@ export async function inflow(ctx, main) {
 /** Куди це йде: ціль, дохід із наявного, проєкції на роки вперед. */
 export async function goal(ctx, main) {
   // Прогноз за темпом доїжджає окремим запитом (361 точка — не для
-  // документа стану, довід у engine/outlook.go); обидва йдуть разом, бо
-  // один одного не чекають.
-  const [timeline, outlook] = await Promise.all([
+  // документа стану, довід у engine/outlook.go), зсув дати — теж; усі три
+  // йдуть разом, бо один одного не чекають.
+  const [timeline, outlook, shift] = await Promise.all([
     ctx.soft("plan", null), ctx.soft(`outlook?scope=${outlookScope()}`, null),
+    ctx.soft("goal-shift", null),
   ]);
   // «Пасивний дохід» стоїть одразу під прогнозом капіталу, а не над
   // графіками, як доти: обидва ходять за одним повзунком терміну, і між
@@ -114,7 +116,8 @@ export async function goal(ctx, main) {
   main.innerHTML = `
     ${planVerdictHTML(ctx, timeline)}
     ${goalsHTML(ctx)}
-    ${milestonesHTML(ctx)}
+    ${goalShiftHTML(shift)}
+    ${milestonesHTML(ctx, shift)}
     <div class="chart-grid">
       ${income12mChartHTML(ctx)}
       ${capitalChartHTML(ctx)}

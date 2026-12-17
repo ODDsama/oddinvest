@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
 )
 
 // CapitalMilestone — один рубіж. Amount мінорні, у валюті рубежу.
@@ -69,6 +70,63 @@ func (s *Store) ListCapitalMilestones(ctx context.Context) ([]CapitalMilestone, 
 			return nil, err
 		}
 		m.DueDate = domain.Date(due)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// MilestoneETA — дата, яку прогноз обіцяв рубежу того дня (0075).
+type MilestoneETA struct {
+	MilestoneID int64       `json:"milestone_id"`
+	Date        domain.Date `json:"date"`
+	// Amount/Currency — рубіж, ДО ЯКОГО рахували: після правки суми стара
+	// дата відповідає на інше питання.
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	// YM — РРРРММ або GoalNever / GoalReached.
+	YM int64 `json:"eta_ym"`
+}
+
+// SaveMilestoneETAs — дати рубежів за фактичним темпом із документа дня.
+// Без темпу не пишеться нічого: у документі тоді нуль, а він означає
+// «не досягається», і записаний він був би вигадкою. Рядок без курсу
+// (AmountUAH нуль) пропускається з того самого доводу.
+func (s *Store) SaveMilestoneETAs(ctx context.Context, date domain.Date, doc *state.Doc) error {
+	if doc.ActualMonthlyUAH.Minor() <= 0 {
+		return nil
+	}
+	for _, m := range doc.CapitalMilestones {
+		if m.AmountUAH.IsZero() {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO milestone_etas
+			(portfolio_id, milestone_id, date, amount, currency, eta_ym) VALUES (?,?,?,?,?,?)
+			ON CONFLICT(milestone_id, date) DO UPDATE SET
+			amount=excluded.amount, currency=excluded.currency, eta_ym=excluded.eta_ym`,
+			s.pid, m.ID, string(date), m.AmountNative.Minor(), m.Currency,
+			GoalYM(date, m.ActualMonths)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ListMilestoneETAs — уся історія дат рубежів, за датою.
+func (s *Store) ListMilestoneETAs(ctx context.Context) ([]MilestoneETA, error) {
+	rows, err := s.reader().QueryContext(ctx, `SELECT milestone_id, date, amount, currency, eta_ym
+		FROM milestone_etas WHERE portfolio_id=? ORDER BY date, milestone_id`, s.pid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MilestoneETA
+	for rows.Next() {
+		var m MilestoneETA
+		var d string
+		if err := rows.Scan(&m.MilestoneID, &d, &m.Amount, &m.Currency, &m.YM); err != nil {
+			return nil, err
+		}
+		m.Date = domain.Date(d)
 		out = append(out, m)
 	}
 	return out, rows.Err()
