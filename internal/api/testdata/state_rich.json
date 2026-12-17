@@ -1838,11 +1838,11 @@
     "reinvest_soon_uah": 230874.63
   },
   "liquidity": {
-    "available_now_uah": 281824.68,
-    "in_30_uah": 283134.62,
-    "in_90_uah": 306434.66,
+    "available_now_uah": 231824.68,
+    "in_30_uah": 233134.62,
+    "in_90_uah": 256434.66,
     "reserve_uah": 30824.68,
-    "goals_uah": 251000,
+    "goals_uah": 201000,
     "locked_uah": 67041.64,
     "breakable_uah": 120000,
     "unlock_date": "2026-10-28",

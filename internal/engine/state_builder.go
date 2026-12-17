@@ -960,7 +960,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		// порахувати їх двічі й назвати негайно доступним те, що лежить у
 		// банку до дати погашення.
 		ReserveUAH: reserveLiquidUAH,
-		GoalsUAH:   goals.UAH,
+		GoalsUAH:   goals.CashUAH,
 		NPFRows:    npf.Rows,
 		Now:        now, Today: today,
 	})

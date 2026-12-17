@@ -122,6 +122,14 @@ func TestRunway(t *testing.T) {
 		t.Fatal(err)
 	}
 	near(t, "готівка", doc.CashUAH.Major(), 30_000+44_123.4)
+	// «Під рукою» в ліквідності — те саме число: вклад цілі готівкою не є.
+	sum, err := e.BuildState(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	near(t, "під рукою", sum.Liquidity.AvailableNowUAH.Major(), doc.CashUAH.Major())
+	near(t, "під цілі", sum.Liquidity.GoalsUAH.Major(), 44_123.4)
+	near(t, "цілі в капіталі — разом із вкладом", sum.GoalsUAH.Major(), 94_123.4)
 
 	// Перший місяць: витрати, вся заборгованість картки й прострочений котел.
 	near(t, "борг картки", doc.CardUAH.Major(), 7_000)
