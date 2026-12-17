@@ -131,6 +131,11 @@ func planFlowFromReq(req planFlowReq) (store.PlanFlow, error) {
 		return out, errors.New("назва потоку не може бути порожньою")
 	}
 	dest := strings.TrimSpace(req.Dest)
+	// Невідоме призначення — не «ліквідний портфель»: такий потік випадає і з
+	// витрат, і з внесків, тобто мовчки не рахується ніде (0077).
+	if _, ok := domain.ParseNPFPlanDest(dest); dest != "" && !ok {
+		return out, fmt.Errorf("невідоме призначення %q: буває порожнє або npf:<id рахунку>", dest)
+	}
 	// ПРИЗНАЧЕННЯ МАЄ ЛИШЕ ВИТРАТА, і відхиляється воно тут, а не ховається
 	// самою формою.
 	//

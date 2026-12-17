@@ -129,8 +129,10 @@ export function check(name, label, {
  *  Для посилання на СУТНІСТЬ це не те: там список приходить із бази й має
  *  вміти «інший…». Такі поля будує refs.js. */
 export function selectOf(name, label, options, selected = "", { title = "" } = {}) {
+  // value пишеться руками, бо attrs викидає порожнє, а <option> без value
+  // віддає замість нього свій ПІДПИС: «не з'ясовано» їхало на сервер словами.
   const opts = options.map(([v, t]) =>
-    `<option${attrs({ value: v, selected: String(v) === String(selected) })}>${esc(t)}</option>`).join("");
+    `<option value="${esc(String(v))}"${attrs({ selected: String(v) === String(selected) })}>${esc(t)}</option>`).join("");
   return `<label${attrs({ title })}>${esc(label)}`
     + `<select${attrs({ name })}>${opts}</select></label>`;
 }
