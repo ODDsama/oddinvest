@@ -116,6 +116,9 @@ func TestFamilySheetDebts(t *testing.T) {
 			PaymentsTotal: 12, FirstPaymentDate: day(5), FeeMonthBp: 100},
 		{Name: "Старий", Kind: domain.DebtInstallment, Currency: money.UAH, Principal: 100_000,
 			PaymentsTotal: 2, FirstPaymentDate: day(5), ClosedDate: day(-1)},
+		// Графік скінчився, а «Погашено» не проставлено.
+		{Name: "Виплачений", Kind: domain.DebtInstallment, Currency: money.UAH, Principal: 100_000,
+			PaymentsTotal: 2, FirstPaymentDate: day(-90)},
 	} {
 		if _, err := st.AddDebt(ctx, d); err != nil {
 			t.Fatal(err)
@@ -127,7 +130,7 @@ func TestFamilySheetDebts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got.Debts) != 2 {
-		t.Fatalf("закритому боргу тут не місце: %s", body)
+		t.Fatalf("закритому й виплаченому боргу тут не місце: %s", body)
 	}
 	by := map[string]engine.FamilyDebt{}
 	for _, d := range got.Debts {
