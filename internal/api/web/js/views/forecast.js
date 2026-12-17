@@ -47,6 +47,10 @@ export function rateSourceLabel(c) {
   }
 }
 
+const goalEta = (r) => (r.goal_months === -1 ? "вже досягнуто"
+  : r.goal_months > 0 ? monthYear(r.goal_date)
+    : "не досягається за 60 років");
+
 export function goalsHTML(ctx) {
   const s = ctx.summary || {};
   const f = s.forecast;
@@ -153,18 +157,30 @@ export function goalsHTML(ctx) {
 
   let actualBlock = "";
   if (actual) {
-    const eta = actual.goal_months === -1 ? "вже досягнуто"
-      : actual.goal_months > 0 ? `${monthYear(actual.goal_date)}`
-      : "не досягається за 60 років";
     actualBlock = coverRow(
       `За фактом ${hist > 0 ? `<span class="muted fine">за ${humanMonths(hist)} історії</span>` : ""}`,
       payOf(actual), "var(--oi-info)",
       `<div class="muted fine-xs mt-xs">на дедлайн ${goalFmt(actual.amount)}${
-        goal > 0 ? ` — ${(actual.goal_pct || 0).toFixed(1)}% мети` : ""} · за цим темпом мета ${eta}</div>`);
+        goal > 0 ? ` — ${(actual.goal_pct || 0).toFixed(1)}% мети` : ""} · за цим темпом мета ${goalEta(actual)}</div>`);
   } else {
     actualBlock = `<div class="muted fine rule-top">
       Прогноз за фактичним темпом зʼявиться після першого поповнення.</div>`;
   }
+
+  // «Якщо дохідність збережеться» — не четвертий ринок, а інше припущення,
+  // тому стоїть під рискою й у вилку не входить. Ставки тут свої, тож
+  // повторюються в рядку цілком: шапка каже про аукціон.
+  const h = f.hold;
+  const holdBlock = h ? `<div class="rule-top">
+      <div class="kv">
+        <span>${esc(h.label)}</span>
+        <span><b>${asPayment ? `${pay(payOf(h))}/міс` : money(h.amount || 0)}</b></span>
+      </div>
+      <div class="muted fine-xs mt-xs">${(h.by_currency || []).map((c) =>
+    `${curSym(c.currency)} ${pct(c.rate_pct)} (${rateSourceLabel(c)})`).join(" · ")} — без сповзання · гривня слабшає ${pct(h.devaluation_pct)}/рік</div>
+      ${asPayment && actual ? `<div class="muted fine-xs mt-xs">за фактичним темпом на дедлайн ${goalFmt(h.amount)} — ${
+    (h.goal_pct || 0).toFixed(1)}% мети · мета ${goalEta(h)}</div>` : ""}
+    </div>` : "";
 
   // Сьогоднішні ставки однакові в усіх рядках — кажемо їх один раз тут.
   const nowRates = (real.by_currency || []).map((c) => {
@@ -180,7 +196,7 @@ export function goalsHTML(ctx) {
       моделі, тож із сьогоднішніми витратами їх можна порівнювати прямо.</div>`;
   return `<div class="card" id="fcCard"><h2 class="h-row">
     <span>${asPayment ? "Скільки треба вносити" : "Скільки буде на дедлайн"} ${infoBtn("forecast")}</span></h2>
-    ${head}${range}${marketRows}${planBlock}${actualBlock}</div>`;
+    ${head}${range}${marketRows}${holdBlock}${planBlock}${actualBlock}</div>`;
 }
 
 // ---------- «Що як»: який важіль наскільки зрушує ціль ----------

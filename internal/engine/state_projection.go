@@ -454,6 +454,28 @@ func (f sleeveFactory) startRate(cur string) (float64, string, domain.Date) {
 	return f.in.AvgRateByCur[cur], rateFromDirectory, ""
 }
 
+// holding — та сама фабрика під припущення «нинішня дохідність портфеля
+// збережеться»: нові гроші й реінвест працюють під дохідність уже куплених
+// паперів, і довгострокова ставка нікуди не сповзає.
+//
+// Аукціон прибирається лише там, де дохідність портфеля ВІДОМА: валюта без
+// паперів «зберігати» не має чого, і для неї startRate лишає ринок.
+//
+// Приймач — значення, але мапи в ньому спільні, тож MarketRateByCur
+// збирається нова, а не чиститься на місці.
+func (f sleeveFactory) holding() sleeveFactory {
+	market := map[string]marketRate{}
+	for cur, r := range f.in.MarketRateByCur {
+		if _, ok := f.in.YieldByCur[cur]; !ok {
+			market[cur] = r
+		}
+	}
+	f.in.MarketRateByCur = market
+	f.terminalUAH, _, _ = f.startRate(money.UAH)
+	f.glideYears = 0
+	return f
+}
+
 func newSleeveFactory(in projectionInput) sleeveFactory {
 	today := in.Today
 	f := sleeveFactory{
@@ -1140,10 +1162,12 @@ func buildProjection(in projectionInput) projectionPhase {
 		Rate0USD:    domain.Round2(rate0USD),
 		GlideYears:  glideYears,
 	}
-	for _, d := range defs {
-		sl := buildSleeves(d.contrib, d.ratePP)
-		if d.key == "actual" {
-			sl = factory.buildPlanFree(d.contrib, d.ratePP) // факт замість плану, див. рядки вище
+	// rowFor — один рядок прогнозу. fact: внесок d.contrib — фактичний темп,
+	// і він ЗАМІНЮЄ план (див. рядки вище), а не додається до нього.
+	rowFor := func(fac sleeveFactory, d scenarioDef, fact bool) state.ForecastRow {
+		sl := fac.build(d.contrib, d.ratePP)
+		if fact {
+			sl = fac.buildPlanFree(d.contrib, d.ratePP)
 		}
 		res := domain.ProjectSleeves(sl, d.deval, deadlineMonths)
 		row := state.ForecastRow{Key: d.key, Label: d.label,
@@ -1154,13 +1178,11 @@ func buildProjection(in projectionInput) projectionPhase {
 		// показує, наскільки ціль посильна, а не лише чи вона досяжна.
 		if goalAmount > 0 && d.key != "actual" {
 			row.RequiredMonthly = state.Major(domain.RequiredMonthlySleeves(
-				buildSleeves(1, d.ratePP), d.deval, goalAmount, deadlineMonths), money.UAH)
+				fac.build(1, d.ratePP), d.deval, goalAmount, deadlineMonths), money.UAH)
 			// Те саме, але з нуля: план ігнорується, тож число стає
 			// порівнянним із «дає план» і «заходить фактично».
-			// factory.buildPlanFree, а не buildSleeves — той псевдонім
-			// прибитий до factory.build і план несе.
 			row.RequiredTotalMonthly = state.Major(domain.RequiredMonthlySleeves(
-				factory.buildPlanFree(1, d.ratePP), d.deval, goalAmount, deadlineMonths), money.UAH)
+				fac.buildPlanFree(1, d.ratePP), d.deval, goalAmount, deadlineMonths), money.UAH)
 		}
 		// Ставку показуємо ту, під яку реально росте основна валюта
 		// портфеля, а не середню по лікарні.
@@ -1169,7 +1191,7 @@ func buildProjection(in projectionInput) projectionPhase {
 				row.RatePct = domain.Round2(s.RatePct)
 				row.RateTerminalPct = domain.Round2(s.RateTerminalPct)
 			}
-			_, src, srcDate := factory.startRate(s.Currency)
+			_, src, srcDate := fac.startRate(s.Currency)
 			row.ByCurrency = append(row.ByCurrency, state.SleeveRow{
 				Currency: s.Currency, RatePct: domain.Round2(s.RatePct),
 				RateTerminalPct: domain.Round2(s.RateTerminalPct),
@@ -1189,6 +1211,10 @@ func buildProjection(in projectionInput) projectionPhase {
 				row.GoalDate = string(today.AddMonthsClamp(hit))
 			}
 		}
+		return row
+	}
+	for _, d := range defs {
+		row := rowFor(factory, d, d.key == "actual")
 		// Скільки з плану доходить до мети — з ТИХ САМИХ двох чисел
 		// реалістичного рядка, з яких плитка складає «бракує … до
 		// потрібних …», щоб третє сходилось із ними до копійки.
@@ -1198,6 +1224,16 @@ func buildProjection(in projectionInput) projectionPhase {
 			}
 		}
 		f.Rows = append(f.Rows, row)
+	}
+	// «Якщо дохідність збережеться» — окремим полем, а не рядком віяла:
+	// віяло розкидає РИНОК навколо одного припущення, а це саме інше
+	// припущення, і у вилку «від — до» воно не входить.
+	//
+	// Без куплених паперів поля немає: зберігати нема чого.
+	if len(in.YieldByCur) > 0 {
+		hold := rowFor(factory.holding(), scenarioDef{"hold", "Якщо дохідність збережеться",
+			contribBase, 0, in.Deval}, baseFrom == "actual")
+		f.Hold = &hold
 	}
 	f.Curve = buildForecastCurve(factory, defs, in.Deval, goalAmount, deadlineMonths)
 	out.Forecast = f

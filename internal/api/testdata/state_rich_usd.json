@@ -1129,6 +1129,46 @@
         ]
       }
     ],
+    "hold": {
+      "key": "hold",
+      "label": "Якщо дохідність збережеться",
+      "amount": 64856.59,
+      "required_monthly": 2236.78,
+      "required_total_monthly": 2331.97,
+      "rate_pct": 6.82,
+      "rate_terminal_pct": 6.82,
+      "contrib_monthly": 1594.93,
+      "devaluation_pct": 7,
+      "goal_pct": 71.5,
+      "goal_months": 61,
+      "goal_date": "2031-08-15",
+      "by_currency": [
+        {
+          "currency": "UAH",
+          "rate_pct": 6.82,
+          "rate_terminal_pct": 6.82,
+          "rate_source": "portfolio",
+          "contrib_monthly": 1036.7,
+          "amount": 2188812.67
+        },
+        {
+          "currency": "USD",
+          "rate_pct": 0.85,
+          "rate_terminal_pct": 0.85,
+          "rate_source": "portfolio",
+          "contrib_monthly": 398.73,
+          "amount": 17208.12
+        },
+        {
+          "currency": "EUR",
+          "rate_pct": 0.54,
+          "rate_terminal_pct": 0.54,
+          "rate_source": "portfolio",
+          "contrib_monthly": 159.49,
+          "amount": 7202.41
+        }
+      ]
+    },
     "curve": {
       "step_months": 3,
       "goal_uah": 90654.85,
