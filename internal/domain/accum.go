@@ -226,10 +226,10 @@ func (p *projState) grow(m int) float64 {
 // вмішати його в загальний потік місяця й забути, звідки воно взялось.
 //
 // Формула тут не дублюється: та сама послідовність, що й у projState.grow
-// (зростання за closeM місяців, далі netAfterExitTax), і тест стереже, що
+// (зростання за closeM місяців, далі NetAfterExitTax), і тест стереже, що
 // обидва шляхи дають те саме число. Інакше це стало б п'ятим означенням
 // однієї арифметики — рівно тим, від чого в цьому файлі вже є
-// netAfterExitTax.
+// NetAfterExitTax.
 func AccumCloseValue(a Accum) float64 {
 	if a.CloseM <= 0 {
 		return 0
@@ -262,7 +262,7 @@ func AccumCloseValue(a Accum) float64 {
 // проєкції й події на осі, — щоб вони не розійшлись.
 func closeNet(value, cost, taxPct float64, onPayout bool) float64 {
 	if !onPayout {
-		return netAfterExitTax(value, cost, taxPct)
+		return NetAfterExitTax(value, cost, taxPct)
 	}
 	return math.Max(0, value*(1-taxPct/100))
 }
@@ -276,7 +276,7 @@ func (p *projState) accumTotal() float64 {
 	return sum
 }
 
-// netAfterExitTax — скільки лишиться з позиції на руки, якщо продати її
+// NetAfterExitTax — скільки лишиться з позиції на руки, якщо продати її
 // зараз: вартість мінус податок із ДОХОДУ, тобто з різниці між продажем і
 // купівлею. Збиткова позиція податку не породжує.
 //
@@ -285,7 +285,7 @@ func (p *projState) accumTotal() float64 {
 // показала: прибрати податок з одного лише підрахунку ліквідності тест
 // не помічав, бо продаж рахував правильно й місяць вичерпання не рухався.
 // Дві копії однієї формули не мусять розходитись мовчки.
-func netAfterExitTax(value, cost, taxPct float64) float64 {
+func NetAfterExitTax(value, cost, taxPct float64) float64 {
 	net := value
 	if gain := value - cost; gain > 0 {
 		net -= gain * taxPct / 100
@@ -307,7 +307,7 @@ func (p *projState) accumNet() float64 {
 		if a.closed || a.locked {
 			continue
 		}
-		sum += netAfterExitTax(a.value, a.cost, a.exitTaxPct)
+		sum += NetAfterExitTax(a.value, a.cost, a.exitTaxPct)
 	}
 	return sum
 }
@@ -326,7 +326,7 @@ func (p *projState) sellAccum(want float64) float64 {
 			continue
 		}
 		// Продавши позицію повністю, отримаєш на руки net, а не value.
-		net := netAfterExitTax(a.value, a.cost, a.exitTaxPct)
+		net := NetAfterExitTax(a.value, a.cost, a.exitTaxPct)
 		if net <= 0 {
 			continue
 		}

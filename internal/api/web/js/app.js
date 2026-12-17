@@ -117,6 +117,7 @@ const VIEWS = {
   "portfolio/all/structure": portfolio.structure,
   "portfolio/all/limits": portfolio.limits,
   "portfolio/all/shock": portfolio.shock,
+  "portfolio/all/runway": portfolio.runway,
   "portfolio/all/compare": portfolio.compare,
   "portfolio/all/statement": portfolio.statement,
   "portfolio/all/record": portfolio.record,

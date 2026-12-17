@@ -1,0 +1,165 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"testing"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/store"
+)
+
+func near(t *testing.T, what string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 0.01 {
+		t.Errorf("%s = %.2f, чекали %.2f", what, got, want)
+	}
+}
+
+// Прохід, порахований руками: подушка, потім вклад ЦІЛКОМ, потім частина
+// фонду — і продане більше не платить.
+func TestRunwayWalk(t *testing.T) {
+	in := runwayInput{matures: map[string]int{"deposit:1": 4}, steps: []RunwayStep{
+		{Kind: "reserve", net: 15_000},
+		{Kind: "deposit", key: "deposit:1", net: 20_000},
+		{Kind: "fund", key: "fund:A", net: 9_000},
+	}}
+	for m := range runwayMonths {
+		in.flows[m] = []runwayFlow{{"fund:A", 100}, {"deposit:1", 200}}
+	}
+	in.flows[1] = append(in.flows[1], runwayFlow{"UA1", 1_000})
+	in.flows[4] = append(in.flows[4], runwayFlow{"deposit:1", 20_000})
+
+	steps, rows, n := in.walk("2026-12-17", 10_000)
+	if n != 4 || len(rows) != 5 {
+		t.Fatalf("покрито %d місяців, рядків %d; чекали 4 і 5", n, len(rows))
+	}
+	for i, w := range []struct{ payouts, taken, left float64 }{
+		{300, 9_700, 34_300}, {1_300, 25_300, 25_600}, {100, 0, 15_700},
+		{100, 3_200, 5_800}, {64.44, 5_800, 0},
+	} {
+		near(t, rows[i].Month+" виплати", rows[i].PayoutsUAH.Major(), w.payouts)
+		near(t, rows[i].Month+" узято", rows[i].TakenUAH.Major(), w.taken)
+		near(t, rows[i].Month+" лишилось", rows[i].LeftUAH.Major(), w.left)
+	}
+	near(t, "не вистачило", rows[4].ShortUAH.Major(), 4_135.56)
+	if steps[1].From != "2027-02" || steps[1].To != "2027-02" || steps[1].Matured {
+		t.Errorf("вклад мав розірватись у лютому: %+v", steps[1])
+	}
+	if steps[2].From != "2027-04" || steps[2].To != "2027-05" {
+		t.Errorf("фонд мав продаватись у квітні — травні: %+v", steps[2])
+	}
+}
+
+// Вклад, до якого черга не дійшла, гаситься сам і повертає тіло потоком —
+// рівно один раз.
+func TestRunwayWalkMatured(t *testing.T) {
+	in := runwayInput{matures: map[string]int{"deposit:1": 1}, steps: []RunwayStep{
+		{Kind: "reserve", net: 25_000}, {Kind: "deposit", key: "deposit:1", net: 20_000},
+	}}
+	in.flows[1] = []runwayFlow{{"deposit:1", 20_000}}
+	steps, rows, n := in.walk("2026-12-17", 10_000)
+	if n != 4 || !steps[1].Matured || steps[1].From != "" {
+		t.Fatalf("покрито %d, вклад %+v", n, steps[1])
+	}
+	near(t, "лишилось по погашенні", rows[1].LeftUAH.Major(), 25_000)
+}
+
+func TestRunway(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	seed(t, st)
+	must := func(_ int64, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	e := New(st, slog.New(slog.DiscardHandler))
+
+	doc, err := e.Runway(ctx, now, 0)
+	if err != nil || doc.Known {
+		t.Fatalf("без місячних витрат рахувати нема від чого: %+v, %v", doc, err)
+	}
+
+	if err := st.SetSetting(ctx, "monthly_expenses", "20000"); err != nil {
+		t.Fatal(err)
+	}
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 3_000_000, Currency: money.UAH}))
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 50_000_000, Currency: money.UAH})
+	must(goal, err)
+	must(st.AddGoalOp(ctx, store.GoalOp{GoalID: goal, Date: "2026-11-01", Amount: 100_000, Currency: money.USD}))
+	dep := domain.Deposit{Bank: "ПУМБ", Currency: money.UAH, Principal: 5_000_000, RateBP: 1500,
+		OpenDate: "2026-11-01", MaturityDate: "2029-11-01", Payout: domain.PayoutEnd}
+	must(st.AddTermDeposit(ctx, dep))
+	dep.Revocable, dep.GoalID = true, goal
+	must(st.AddTermDeposit(ctx, dep))
+	dep.IsReserve, dep.GoalID = true, 0
+	must(st.AddTermDeposit(ctx, dep))
+	must(st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 10,
+		PricePerBond: money.New(99_500, money.UAH), BuyDate: "2026-11-01", Channel: "mono"}))
+	card, err := st.AddDebt(ctx, domain.Debt{Name: "Картка", Kind: domain.DebtCard, Currency: money.UAH,
+		StatementDay: 1, APRBp: 4800, LimitAmount: 10_000_000})
+	must(card, err)
+	must(st.AddDebtMark(ctx, domain.DebtMark{DebtID: card, Date: "2026-12-10", Balance: -700_000}))
+	must(st.AddPlanExpense(ctx, domain.PlanExpense{Name: "Котел", Amount: 400_000, Currency: money.UAH,
+		DueDate: "2026-12-01", PaidFrom: domain.PaidFromCard}))
+	a, err := st.AddPlanFlow(ctx, store.PlanFlow{Name: "Зарплата", Kind: "income", Amount: 5_000_000,
+		Currency: money.UAH, Cadence: "month", FromDate: "2026-01-01", InvestBP: 3000})
+	must(a, err)
+	b, err := st.AddPlanFlow(ctx, store.PlanFlow{Name: "Підробіток", Kind: "income", Amount: 1_500_000,
+		Currency: money.UAH, Cadence: "month", FromDate: "2026-01-01", InvestBP: 3000})
+	must(b, err)
+
+	doc, err = e.Runway(ctx, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	near(t, "готівка", doc.CashUAH.Major(), 30_000+44_123.4)
+
+	// Перший місяць: витрати, вся заборгованість картки й прострочений котел.
+	near(t, "борг картки", doc.CardUAH.Major(), 7_000)
+	near(t, "борг січня", doc.Rows[0].DebtUAH.Major(), 7_000)
+	near(t, "котел", doc.Rows[0].PlannedUAH.Major(), 4_000)
+	near(t, "лютий без боргу", doc.Rows[1].DebtUAH.Major()+doc.Rows[1].PlannedUAH.Major(), 0)
+	near(t, "погашення березня", doc.Rows[2].PayoutsUAH.Major(), 10_827.5)
+
+	kinds := ""
+	for _, s := range doc.Steps {
+		kinds += s.Kind + "/" + s.Goal + " "
+	}
+	if kinds != "reserve/ goals/ deposit/ deposit/Авто " || !doc.Steps[2].Reserve {
+		t.Errorf("черга: %s", kinds)
+	}
+	near(t, "безвідкличний", doc.LockedUAH.Major(), 50_000)
+	// 74 123,40 готівки + 100 000 вкладів + 10 827,50 погашення проти
+	// 31 000 першого місяця й 20 000 кожного наступного.
+	if doc.Months != 8 || doc.Capped || doc.ShortMonth != "2027-09" {
+		t.Errorf("вистачить на %d до %s", doc.Months, doc.ShortMonth)
+	}
+	if doc.BondsUAH.Major() != 0 {
+		t.Errorf("папір погасився в березні, а лишок %v", doc.BondsUAH)
+	}
+	if doc.Tighter[1].Months <= doc.Tighter[0].Months || doc.Tighter[0].Months <= doc.Months {
+		t.Errorf("менші витрати мусять тягнутись довше: %+v", doc.Tighter)
+	}
+
+	// Зник лише підробіток: валова зарплата лишається й покриває все.
+	doc, err = e.Runway(ctx, now, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	near(t, "зарплата лишилась", doc.Rows[0].IncomeUAH.Major(), 50_000)
+	if !doc.Capped || len(doc.Incomes) != 2 {
+		t.Errorf("із зарплатою мало вистачати: %d, %+v", doc.Months, doc.Incomes)
+	}
+	if _, err = e.Runway(ctx, now, a+b+100); !errors.Is(err, ErrRunwayIncome) {
+		t.Errorf("невідоме джерело: %v", err)
+	}
+}

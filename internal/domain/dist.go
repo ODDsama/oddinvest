@@ -71,7 +71,7 @@ func (p *projState) distTotal() float64 {
 func (p *projState) distNet() float64 {
 	sum := 0.0
 	for i := range p.dist {
-		sum += netAfterExitTax(p.dist[i].value, p.dist[i].cost, p.dist[i].exitTaxPct)
+		sum += NetAfterExitTax(p.dist[i].value, p.dist[i].cost, p.dist[i].exitTaxPct)
 	}
 	return sum
 }
@@ -86,7 +86,7 @@ func (p *projState) sellDist(want float64) float64 {
 		if got+1e-9 >= want || d.value <= 0 {
 			continue
 		}
-		net := netAfterExitTax(d.value, d.cost, d.exitTaxPct)
+		net := NetAfterExitTax(d.value, d.cost, d.exitTaxPct)
 		if net <= 0 {
 			continue
 		}
