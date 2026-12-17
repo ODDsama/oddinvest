@@ -256,3 +256,22 @@
      різних полотнах. */
   --oi-pessimistic: #e0a458;
 }
+
+/* Папір. Не друга тема (довід у шапці файла), а рівно те, без чого друк
+   нечитний: світлий текст на білому аркуші. Тло браузер типово не друкує,
+   тож воно біле в обох випадках. Кольори рядів і стану лишаються —
+   у друці вони видимі. */
+@media print {
+  :root, :host {
+    color-scheme: light;
+    --oi-bg: #ffffff;
+    --oi-surface: #ffffff;
+    --oi-surface-2: #ffffff;
+    --oi-text: #000000;
+    --oi-muted: #444444;
+    --oi-text-faint: #555555;
+    --oi-rule-hair: #cccccc;
+    --oi-border: #bbbbbb;
+    --oi-border-strong: #888888;
+  }
+}

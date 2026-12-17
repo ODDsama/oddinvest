@@ -126,9 +126,11 @@ for (const f of files) {
 const cssClasses = new Set();
 for (const f of files.filter((x) => x.endsWith(".css"))) {
   const src = stripComments(readFileSync(f, "utf8"));
-  // Лише селекторна частина: усе до першої `{` кожного правила.
+  // Лише селекторна частина: усе до ОСТАННЬОЇ `{` кожного шматка. До першої
+  // замало: усередині @media перша `{` належить самому @media, і перше
+  // правило в ньому лишалось непоміченим.
   for (const block of src.split("}")) {
-    const sel = block.split("{")[0];
+    const sel = block.split("{").slice(0, -1).join(" ");
     for (const m of sel.matchAll(/\.(-?[A-Za-z_][\w-]*)/g)) cssClasses.add(m[1]);
   }
 }

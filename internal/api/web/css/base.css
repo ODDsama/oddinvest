@@ -1430,7 +1430,7 @@ label { display: flex; flex-direction: column; gap: var(--oi-gap-xs); font-size:
    абсолютно, тож йому потрібен позиціонований предок — саме це, і нічого
    більше, тут і сказано. */
 .has-suggest { position: relative; }
-input, select {
+input, select, textarea {
   padding: var(--oi-gap-sm);
   border-radius: var(--oi-radius-sm);
   border: var(--oi-rule) solid var(--oi-border-strong);
@@ -1450,13 +1450,13 @@ input, select {
   font-size: var(--oi-fs-lg);
 }
 @media (min-width: 640px) {
-  input, select { font-size: var(--oi-fs); }
+  input, select, textarea { font-size: var(--oi-fs); }
 }
 /* Акцентна рамка лишається — але вже НЕ замість кільця фокуса, а разом
    із ним (кільце задане одним правилом угорі файлу). Рамка каже «тут
    пишуть», кільце — «тут зараз клавіатура»; це різні факти, і доти
    другий просто не повідомлявся. */
-input:focus, select:focus { border-color: var(--oi-accent); }
+input:focus, select:focus, textarea:focus { border-color: var(--oi-accent); }
 
 /* Поле правки просто в рядку таблиці — вужче за формове, бо рядок
    продажу читають як число, а не як анкету. */
@@ -2238,4 +2238,30 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
   border: 0;
   border-top: var(--oi-rule) solid var(--oi-border);
   margin: var(--oi-gap-sm) 0;
+}
+
+/* --- аркуш для близьких (views/family.js) і друк --- */
+
+.sheet-part { margin: var(--oi-gap-xl) 0; }
+.sheet-h { display: flex; justify-content: space-between; gap: var(--oi-gap-lg); margin: 0 0 var(--oi-gap-sm); }
+/* Установи читають одну під одною, тож колонки сусідніх таблиць мусять
+   стояти рівно, а не кожна за власним вмістом. */
+.sheet-t { table-layout: fixed; width: 100%; }
+.sheet-t [data-col="what"] { width: 45%; }
+/* pre-line: примітку пишуть рядками — телефон, номер договору, — і злитою в
+   абзац її не прочитати. */
+.sheet-note { white-space: pre-line; max-width: var(--oi-measure); margin-bottom: var(--oi-gap-sm); }
+
+/* Друк будь-якої сторінки — без обрамлення застосунку. Світлі кольори для
+   паперу дає тема (theme-web.css): літералів тут немає. */
+@media print {
+  header, #master, .scrim, .toast, .skip, .tabs, #alert, dialog, .insp-s, .no-print { display: none !important; }
+  body, :host { min-height: 0; }
+  .layout, .col, main { display: block; margin: 0; padding: 0; max-width: none; }
+  .table-scroll { overflow: visible; }
+  /* Лінійка відділяла картку, якої на папері немає. */
+  .no-print + .card { border-top: none; padding-top: 0; }
+  /* Установа не рветься між аркушами, а довша за аркуш — рветься між
+     рядками. */
+  tr, .sheet-part { break-inside: avoid; }
 }
