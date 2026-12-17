@@ -318,6 +318,8 @@ func (s *Server) routes() http.Handler {
 	// Те саме питання «як росло», але про один рядок списку — з журналів, а
 	// не зі знімків (довід — у шапці engine/position_history.go).
 	mux.HandleFunc("GET /api/position-history", s.handlePositionHistory)
+	// Усі записи однією стрічкою, з пошуком (engine/journal.go).
+	mux.HandleFunc("GET /api/journal", s.handleJournal)
 	mux.HandleFunc("GET /api/export/csv", s.handleExportCSV)
 	mux.HandleFunc("GET /api/backup", s.handleBackupExport)
 	mux.HandleFunc("POST /api/restore", s.handleBackupImport)
