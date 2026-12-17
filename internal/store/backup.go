@@ -95,6 +95,9 @@ type Backup struct {
 	GoalOps []BackupGoalOp `json:"goal_ops,omitempty"`
 	// Проміжні цілі капіталу (0074) — введені руками, отже невідновні.
 	CapitalMilestones []BackupCapitalMilestone `json:"capital_milestones,omitempty"`
+	// AddedAt — коли внесено записи (0076): таблиця → id → мить. Старий дамп
+	// його не має, і тоді день лишається невідомим, а не сьогоднішнім.
+	AddedAt map[string]map[int64]string `json:"added_at,omitempty"`
 	// MilestoneETAs — історія їхніх прогнозних дат (0075): невідновна, бо
 	// складу портфеля на минулий день у базі немає.
 	MilestoneETAs []MilestoneETA `json:"milestone_etas,omitempty"`
@@ -1102,6 +1105,9 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 		}, s.pid); err != nil {
 		return nil, err
 	}
+	if b.AddedAt, err = s.AddedAt(ctx); err != nil {
+		return nil, err
+	}
 	hidden, err := s.HiddenRows(ctx)
 	if err != nil {
 		return nil, err
@@ -1886,6 +1892,9 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			append([]any{s.pid}, snapshotArgs(&sn)...)...); err != nil {
 			return fmt.Errorf("знімок %s: %w", sn.Date, err)
 		}
+	}
+	if err := s.restoreAddedAt(ctx, tx, ids, b.AddedAt); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

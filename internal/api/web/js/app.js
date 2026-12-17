@@ -120,6 +120,7 @@ const VIEWS = {
   "portfolio/all/runway": portfolio.runway,
   "portfolio/all/compare": portfolio.compare,
   "portfolio/all/household": portfolio.household,
+  "portfolio/all/journal": portfolio.journal,
   "portfolio/all/statement": portfolio.statement,
   "portfolio/all/record": portfolio.record,
 

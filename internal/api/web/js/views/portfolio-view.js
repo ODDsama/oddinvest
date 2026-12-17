@@ -51,6 +51,7 @@ import { chartBlockHTML, snapshotsTableHTML, wireHistory } from "./history.js";
 import { fxShockCard, wireFXShock, shockPath } from "./fx-shock.js";
 import { runwayCard, wireRunway, loadRunway } from "./runway.js";
 import { householdHTML } from "./household.js";
+import { drawJournal } from "./journal.js";
 
 import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
@@ -171,6 +172,9 @@ export async function runway(ctx, main) {
   wireRunway(ctx, main);
   wireDisclosures(main);
 }
+
+/** Усі записи стрічкою. */
+export const journal = (ctx, main) => drawJournal(ctx, main);
 
 /** Усі портфелі разом. */
 export async function household(ctx, main) {

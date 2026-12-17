@@ -1413,6 +1413,13 @@ form {
 @media (min-width: 640px) {
   form { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
 }
+/* Фільтр стоїть НАД тим, що шукають. Одна колонка на телефоні зсувала б
+   перший знайдений рядок на другий екран; поля тут короткі, тож по двоє
+   вони влазять. */
+@media (max-width: 639px) {
+  form.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  form.filters > label:first-child, form.filters > .row-h { grid-column: 1 / -1; }
+}
 /* Рядок дій форми. Доти кнопка «Зберегти» була просто ще одним елементом
    сітки полів — тобто приземлялась у випадкову комірку останнього ряду,
    і в формі з п'ятьма полями стояла посеред них, а з шістьма — під
@@ -2148,6 +2155,9 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
 .t-info   { color: var(--oi-info); }
 
 .row-h { display: flex; gap: var(--oi-gap-sm); align-items: center; flex-wrap: wrap; }
+/* Підпис ПІСЛЯ галочки (fields.js, check): без цього label лишався
+   стовпчиком, і галочка висіла над власним текстом. */
+label.row-h { flex-direction: row; flex-wrap: nowrap; }
 /* Той самий рядок, але всередині клітинки таблиці, де він мусить стояти
    в потоці поруч із кнопкою, а не займати свою лінію. */
 .row-h.inline { display: inline-flex; gap: var(--oi-gap-xs); flex-wrap: nowrap; }
