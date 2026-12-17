@@ -49,6 +49,7 @@ import { rivalsCard, wireRivals, rivalsPath } from "./rivals.js";
 import { allocationCardHTML } from "./allocation.js";
 import { chartBlockHTML, snapshotsTableHTML, wireHistory } from "./history.js";
 import { fxShockCard, wireFXShock, shockPath } from "./fx-shock.js";
+import { runwayCard, wireRunway, loadRunway } from "./runway.js";
 
 import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
@@ -161,6 +162,13 @@ export async function shock(ctx, main) {
   // стояло біля форми конвертації в «Грошах», яких більше немає.
   main.innerHTML = fxShockCard(ctx, d) + fxWindowHTML(ctx);
   wireFXShock(ctx, main);
+}
+
+/** Аварійний запас: скільки місяців без доходу й у якій черзі що діставати. */
+export async function runway(ctx, main) {
+  main.innerHTML = runwayCard(await loadRunway(ctx));
+  wireRunway(ctx, main);
+  wireDisclosures(main);
 }
 
 /** Скільки з доходу забрала держава — грошима, а не ставкою.
