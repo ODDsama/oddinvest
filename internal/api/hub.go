@@ -25,6 +25,7 @@ package api
 // Заголовок ставить транспорт, а дип-лінк несе ?p=<slug> перед хешем.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +34,10 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -79,6 +83,7 @@ func NewHub(root *store.Store, main *Server, log *slog.Logger, spawn Spawn) *Hub
 	mux.HandleFunc("POST /api/portfolios", h.handleAdd)
 	mux.HandleFunc("PUT /api/portfolios/{slug}", h.handleRename)
 	mux.HandleFunc("DELETE /api/portfolios/{slug}", h.handleDelete)
+	mux.HandleFunc("GET /api/household", h.handleHousehold)
 	h.own = mux
 	return h
 }
@@ -134,7 +139,7 @@ func mainOnly(path string) bool {
 
 func (h *Hub) dispatch(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	if path == "/api/portfolios" || strings.HasPrefix(path, "/api/portfolios/") {
+	if path == "/api/portfolios" || path == "/api/household" || strings.HasPrefix(path, "/api/portfolios/") {
 		h.own.ServeHTTP(w, r)
 		return
 	}
@@ -142,8 +147,8 @@ func (h *Hub) dispatch(w http.ResponseWriter, r *http.Request) {
 		h.mainRoutes.ServeHTTP(w, r)
 		return
 	}
-	slug := strings.TrimSpace(r.Header.Get(portfolioHeader))
-	if slug == "" || slug == store.MainSlug {
+	slug := requestSlug(r)
+	if slug == store.MainSlug {
 		h.mainRoutes.ServeHTTP(w, r)
 		return
 	}
@@ -155,6 +160,68 @@ func (h *Hub) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sat.routes.ServeHTTP(w, r)
+}
+
+// requestSlug — портфель запиту; без заголовка — головний.
+func requestSlug(r *http.Request) string {
+	return cmp.Or(strings.TrimSpace(r.Header.Get(portfolioHeader)), store.MainSlug)
+}
+
+// server — сервер портфеля, або nil, коли такого немає.
+func (h *Hub) server(slug string) *Server {
+	if slug == store.MainSlug {
+		return h.main
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if sat := h.sats[slug]; sat != nil {
+		return sat.srv
+	}
+	return nil
+}
+
+// handleHousehold — GET /api/household, усі портфелі разом
+// (engine/household.go). Живе в хабі, бо лише він бачить більше одного
+// портфеля. Склад від заголовка не залежить; з відкритого портфеля беруться
+// валюта звітності й ліміти — те, що людина щойно бачила на сусідніх
+// сторінках.
+func (h *Hub) handleHousehold(w http.ResponseWriter, r *http.Request) {
+	ctx, now := r.Context(), time.Now()
+	slug := requestSlug(r)
+	open := h.server(slug)
+	if open == nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("портфеля %q немає", slug))
+		return
+	}
+	list, err := h.root.ListPortfolios(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	var parts []engine.HouseholdPart
+	var limits state.SettingsDoc
+	for _, p := range list {
+		srv := h.server(p.Slug)
+		if srv == nil {
+			continue // саме стирається: сателіт знімають раніше за рядок у базі
+		}
+		part, err := srv.HouseholdPart(ctx, now)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, fmt.Errorf("портфель «%s»: %w", p.Name, err))
+			return
+		}
+		part.Slug, part.Name = p.Slug, p.Name
+		if srv == open && part.Doc.Settings != nil {
+			limits = *part.Doc.Settings
+		}
+		parts = append(parts, part)
+	}
+	doc := engine.BuildHousehold(parts, limits)
+	if err := open.Present(ctx, &doc); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // --- /api/portfolios ---
