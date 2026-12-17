@@ -642,6 +642,13 @@ func TestPlanFlowMonthlyIgnoresClosedFlows(t *testing.T) {
 func TestPlanFlowDestOnlyForExpense(t *testing.T) {
 	srv, _ := testServer(t)
 
+	// Підпис випадайки замість значення (0077): такий потік не рахувався ніде.
+	if resp, body := do(t, "POST", srv.URL+"/api/plan/flows",
+		`{"name":"Оренда","kind":"expense","amount":"1000.00","cadence":"month",`+
+			`"from_date":"2026-09-01","dest":"ліквідний портфель"}`); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("невідоме призначення мало дати 400, дало %d %s", resp.StatusCode, body)
+	}
+
 	if resp, body := do(t, "POST", srv.URL+"/api/plan/flows",
 		`{"name":"Бонус","kind":"income","amount":"250.00","currency":"USD","cadence":"once",`+
 			`"from_date":"2026-09-01","dest":"npf:1"}`); resp.StatusCode != http.StatusBadRequest {
