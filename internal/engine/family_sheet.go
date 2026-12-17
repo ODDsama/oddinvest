@@ -260,6 +260,13 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		}
 		row := FamilyDebt{Name: d.Name, Kind: d.Kind, Place: d.Place, Note: d.Note}
 		owed := money.New(debtOwed(src, d, today), d.Currency)
+		if !d.IsCard() && owed.IsZero() {
+			// Графік вичерпано, а дату «Погашено» ніхто не проставив. Решті
+			// екранів байдуже — нуль у них ні на що не впливає, — а тут
+			// рядок «0,00 ₴» питав би близьких про борг, якого немає. Картка
+			// з нулем лишається: нею ще можуть прийти списання.
+			continue
+		}
 		known := true
 		if d.IsCard() {
 			st := domain.CardState(d, src.debtMarks, src.debtOps, src.debts, today)
