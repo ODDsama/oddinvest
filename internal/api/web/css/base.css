@@ -1830,6 +1830,61 @@ td.num .sale-f { text-align: right; }
 .heat-c[data-lvl="3"] { background: color-mix(in srgb, var(--oi-ok) 75%, transparent); }
 .heat-c[data-lvl="4"] { background: var(--oi-ok); border-color: var(--oi-ok); }
 
+/* «Зарплата з портфеля»: місяці — кнопки, а не стовпчики SVG, бо по них
+   клацають і ходять клавіатурою. Висоти приходять із JS відсотком у
+   --oi-fill, лінія потреби — часткою в --oi-goal-share; обидві міряються від однієї
+   ділянки (.salary-plot), тож підпис місяця живе під нею окремим рядком
+   сталої висоти.
+
+   Прилипає до верху: повзунки паперів стоять нижче, і без цього стовпчики
+   росли б за краєм екрана — саме тоді, коли на них дивляться. Відступ
+   ставить JS: висота шапки й рейки панелей залежить від ширини. */
+.salary-chart {
+  --oi-label: 24px;
+  --oi-goal-share: 0;
+  --oi-stick: 0px;
+  position: sticky;
+  top: var(--oi-stick);
+  z-index: 1;
+  background: var(--oi-bg);
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--oi-gap-xs);
+  height: 200px;
+  margin-top: var(--oi-gap);
+}
+.salary-m {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: var(--oi-radius-sm);
+  background: none;
+  color: var(--oi-muted);
+}
+.salary-m[aria-pressed="true"] { background: var(--oi-master-on); color: var(--oi-text); }
+.salary-plot { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.salary-plot i { display: block; width: 60%; max-width: 32px; height: var(--oi-fill, 0%); transition: height var(--oi-dur) var(--oi-ease); }
+.salary-plot .have { background: var(--oi-series-nominal); }
+.salary-plot .add { background: var(--oi-series-plan); }
+.salary-l { flex: 0 0 var(--oi-label); line-height: var(--oi-label); font-size: var(--oi-fs-xs); text-align: center; white-space: nowrap; }
+.salary-goal {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--oi-label) + (100% - var(--oi-label)) * var(--oi-goal-share));
+  border-top: var(--oi-rule-strong) dashed var(--oi-muted);
+  pointer-events: none;
+}
+.salary-need { display: flex; align-items: center; gap: var(--oi-gap); }
+.salary-need .range-row { flex: 1 1 auto; }
+.salary-items { list-style: none; margin: 0; padding: 0; font-size: var(--oi-fs); }
+.salary-items li { display: flex; justify-content: space-between; gap: var(--oi-gap); padding: var(--oi-gap-xs) 0; }
+.salary-paper { padding: var(--oi-gap) 0; border-top: var(--oi-rule) solid var(--oi-border); }
+.salary-head { display: flex; justify-content: space-between; gap: var(--oi-gap); }
+.salary-paper .range-row { margin: var(--oi-gap-sm) 0 0; }
+
 /* --- пояснення «як це читати» --- */
 
 /* Кружечок «i». Лишається дрібним на око — поруч із заголовком картки
