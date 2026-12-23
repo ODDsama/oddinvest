@@ -1,0 +1,392 @@
+// «Машина часу»: одна стрічка від першого запису до дати мети — що було, що
+// є і що буде.
+//
+// МИНУЛЕ — З ЖУРНАЛІВ, А НЕ ЗІ ЗНІМКІВ. Знімки починаються з дня
+// встановлення, а журнал — з першої покупки, хай і внесеної заднім числом.
+// Рухи й вартість по днях уже вміє історія позиції (position_history.go);
+// тут вона складена по всіх позиціях на кінець кожного місяця. Тому крива
+// може не збігтися зі знімком того дня: виправлена операція виправляє й
+// минуле, а знімок лишається тим, що було записано.
+//
+// МАЙБУТНЄ — ТА САМА ЛІНІЯ, ЩО В «ПРОГНОЗІ КАПІТАЛУ» (outlook.go, обсяг «усі
+// гроші»). Другої моделі тут немає, і дати рубежів, мети й фінансової
+// незалежності беруться звідти ж, звідки їх бере прогноз.
+//
+// НА СТИКУ — дві відомі нерівності. Модель стартує без накопиченого купона,
+// тож перший місяць може вийти нижчим за сьогодні; і минуле стоїть у грошах
+// свого дня, а майбутнє — у сьогоднішніх. Обидві названо в поясненні на
+// сторінці.
+//
+// ВНЕСЕНЕ Й НАРОСЛЕ. Внесене — гроші, що перейшли межу портфеля, нетто:
+// куплене мінус усе, що повернулось, разом із виплатами. Наросле — решта
+// вартості, тож купон, забраний у життя, лишається заробленим. У майбутньому
+// до сьогоднішнього внесеного додаються внески темпу, а наросле — знову
+// решта. Не «сьогоднішнє наросле плюс приріст прогнозу»: купон, накопичений
+// до сьогодні, у ньому вже є, і прогноз, виплативши його, порахував би вдруге.
+//
+// ВАЛЮТА — одразу валюта звітності, без презентера, з доводу в шапці
+// position_history.go: внесок мусить іти курсом свого дня, а не дня точки.
+package engine
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
+)
+
+const (
+	timelineMinMonths = 60
+	// timelineTail — скільки показувати після останньої події: мета впритул
+	// до краю читалась би як кінець прогнозу.
+	timelineTail = 12
+)
+
+// Події майбутнього; у минулому — види руху з position_history.go.
+const (
+	eventMatures   = "matures"   // повернеться тіло паперу чи вкладу
+	eventDebt      = "debt"      // останній платіж розстрочки
+	eventMilestone = "milestone" // проміжна ціль капіталу
+	eventGoal      = "goal"      // мета капіталу
+	eventFreedom   = "freedom"   // дохід покриває цільовий
+)
+
+// timelineBands — порядок смуг: що працює → що ні. Ключі ті самі, що в
+// розрізі прогнозу за видами.
+var timelineBands = []string{kindBonds, kindFunds, kindNPF, kindDeposits, bandNew, bandOutside}
+
+// TimeEvent — що сталося чи станеться того місяця. Amount додатна,
+// напрямок каже Kind.
+type TimeEvent struct {
+	Kind   string      `json:"kind"`
+	Label  string      `json:"label"`
+	Amount state.Money `json:"amount,omitzero"`
+}
+
+// TimePoint — кінець місяця в минулому, сьогодні або день через N місяців.
+type TimePoint struct {
+	Date  domain.Date `json:"date"`
+	Value state.Money `json:"value"`
+	// Put / Grown у майбутньому є лише за темпом: внесків на лінії плану
+	// прогноз окремо не рахує.
+	Put   state.Money `json:"put"`
+	Grown state.Money `json:"grown"`
+	// Income — у минулому: скільки виплачено за місяць; у майбутньому:
+	// скільки можна буде забирати щомісяця, не проїдаючи тіла.
+	Income state.Money `json:"income"`
+	// Low / High — гірший і кращий ринок, лише в майбутньому й лише за темпом.
+	Low    state.Money `json:"low,omitzero"`
+	High   state.Money `json:"high,omitzero"`
+	Events []TimeEvent `json:"events"`
+}
+
+// TimeBand — смуга складу, індекси ті самі, що в Points.
+type TimeBand struct {
+	Key    string        `json:"key"`
+	Values []state.Money `json:"values"`
+}
+
+// TimelineDoc — відповідь GET /api/timeline.
+type TimelineDoc struct {
+	// Points порожні, коли в портфелі ще нічого не сталося.
+	Points []TimePoint `json:"points"`
+	// Today — індекс сьогоднішньої точки: до неї минуле, після — прогноз.
+	Today int        `json:"today"`
+	Bands []TimeBand `json:"bands"`
+	// Pace — прогноз іде за виміряним темпом; false — темпу немає, і лінія
+	// стоїть на плані.
+	Pace bool `json:"pace"`
+	// Missing — папери, яких немає в довіднику: їхньої вартості по днях не
+	// порахувати, тож у минулому їх немає зовсім.
+	Missing []string `json:"missing"`
+}
+
+// timelineItem — одна позиція: чия вона смуга і як її назвати в події.
+type timelineItem struct {
+	item, band, label string
+	hs                historySource
+}
+
+// timelineItems — усе, що в портфелі є чи колись було.
+func timelineItems(src *sources, today domain.Date) (items []timelineItem, missing []string, err error) {
+	seen := map[string]bool{}
+	add := func(item, band, label string) {
+		if err != nil || seen[item] {
+			return
+		}
+		seen[item] = true
+		hs, herr := historyOf(src, item, today)
+		switch {
+		case herr != nil:
+			err = herr
+		case hs.note != "":
+			missing = append(missing, label)
+		case len(hs.moves) > 0:
+			items = append(items, timelineItem{item, band, label, hs})
+		}
+	}
+	for _, l := range src.lots {
+		add("bond:"+l.ISIN, kindBonds, l.ISIN)
+	}
+	for _, op := range src.fundOps {
+		add("fund:"+op.Fund, kindFunds, op.Fund)
+	}
+	for _, a := range src.npfAccounts {
+		add("npf:"+a.Name, kindNPF, a.Name)
+	}
+	for _, d := range src.termDeposits {
+		// Вклад резерву чи цілі вже сидить у їхній історії.
+		if !d.Earmarked() {
+			add("deposit:"+strconv.FormatInt(d.ID, 10), kindDeposits, depositLabel(d))
+		}
+	}
+	add("reserve", bandOutside, "резерв")
+	for _, g := range src.goals {
+		add("goal:"+strconv.FormatInt(g.ID, 10), bandOutside, "ціль «"+g.Name+"»")
+	}
+	return items, missing, err
+}
+
+func depositLabel(d domain.Deposit) string {
+	if d.Bank == "" {
+		return "вклад"
+	}
+	return "вклад " + d.Bank
+}
+
+// timelineRow — точка до перетворення на гроші, мінорні у валюті звітності.
+type timelineRow struct {
+	date               domain.Date
+	value, put, income int64
+	low, high          int64
+	bands              map[string]int64
+	events             []TimeEvent
+	eventMinor         map[[2]string]int64
+}
+
+// timelinePast — кінець кожного місяця від першого руху й сьогодні.
+func timelinePast(items []timelineItem, conv historyConv, today domain.Date) []timelineRow {
+	first := today
+	for _, it := range items {
+		for _, mv := range it.hs.moves {
+			if mv.day.Before(first) {
+				first = mv.day
+			}
+		}
+	}
+	var rows []timelineRow
+	for m := MonthOffsetRaw(today, first); m < 0; m++ {
+		// Нульовий день місяця — останній день попереднього.
+		end := time.Date(today.Year(), today.Month()+time.Month(m)+1, 0, 0, 0, 0, 0, time.UTC)
+		rows = append(rows, timelineRow{date: domain.NewDate(end)})
+	}
+	rows = append(rows, timelineRow{date: today})
+
+	for i := range rows {
+		rows[i].bands, rows[i].eventMinor = map[string]int64{}, map[[2]string]int64{}
+	}
+	for _, it := range items {
+		for i := range rows {
+			for cur, v := range it.hs.value(rows[i].date) {
+				u := conv(v, cur, rows[i].date)
+				rows[i].value += u
+				rows[i].bands[it.band] += u
+			}
+		}
+		for _, mv := range it.hs.moves {
+			i := len(rows) - 1 + MonthOffsetRaw(today, mv.day)
+			if mv.day.After(today) || i < 0 {
+				continue
+			}
+			v := conv(mv.minor, mv.Currency, mv.day)
+			switch mv.Kind {
+			case moveAdded:
+				rows[i].put += v
+			case moveRemoved:
+				rows[i].put -= v
+			case movePayout:
+				rows[i].put -= v
+				rows[i].income += v
+			case moveEarned:
+				rows[i].income += v
+			}
+			if mv.Kind != moveEarned {
+				rows[i].eventMinor[[2]string{mv.Kind, it.label}] += v
+			}
+		}
+	}
+	for i := 1; i < len(rows); i++ {
+		rows[i].put += rows[i-1].put
+	}
+	return rows
+}
+
+// timelineLandmarks — рубежі на лінії прогнозу: місяць від сьогодні → подія.
+// Суми — у гривні, перекладає їх Timeline. Досягнуте вже (−1) і недосяжне (0) рубежем на дорозі не є.
+func timelineLandmarks(tap projectionTap) map[int][]TimeEvent {
+	in := tap.in
+	pace := in.ActualMonthly > 0
+	out := map[int][]TimeEvent{}
+	add := func(months int, kind, label string, sum state.Money) {
+		if months > 0 && months <= OutlookMonths {
+			out[months] = append(out[months], TimeEvent{Kind: kind, Label: label, Amount: sum})
+		}
+	}
+	lead := func(actual, plan int) int {
+		if pace {
+			return actual
+		}
+		return plan
+	}
+	prj := buildProjection(in)
+	for _, m := range prj.Milestones {
+		add(lead(m.ActualMonths, m.PlanMonths), eventMilestone, m.Name, m.AmountUAH)
+	}
+	if g := in.Settings.GoalAmountUAH; g != nil && *g > 0 {
+		f := newSleeveFactory(in)
+		sl := f.build(tap.contribM, 0)
+		if pace {
+			sl = f.buildPlanFree(in.ActualMonthly, 0)
+		}
+		add(domain.MonthsToReachSleeves(sl, in.Deval, *g, goalHorizonMonths), eventGoal, "",
+			state.Major(*g, money.UAH))
+	}
+	if ind := prj.Independence; ind != nil {
+		add(lead(ind.ActualMonths, ind.PlanMonths), eventFreedom, "", ind.TargetUAH)
+	}
+	return out
+}
+
+// Timeline складає стрічку.
+func (e *Engine) Timeline(ctx context.Context, now time.Time) (*TimelineDoc, error) {
+	today := domain.NewDate(now)
+	out := &TimelineDoc{Points: []TimePoint{}, Bands: []TimeBand{}, Missing: []string{}}
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, err
+	}
+	items, missing, err := timelineItems(src, today)
+	if err != nil {
+		return nil, err
+	}
+	out.Missing = append(out.Missing, missing...)
+	if len(items) == 0 {
+		return out, nil
+	}
+	conv, err := e.historyRates(ctx, src.report, today)
+	if err != nil {
+		return nil, err
+	}
+	tap, err := e.realProjectionTap(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+
+	rows := timelinePast(items, conv, today)
+	out.Today, out.Pace = len(rows)-1, tap.in.ActualMonthly > 0
+	marks := timelineLandmarks(tap)
+	// Дохід, що покриває життя, стрічки не подовжує: він буває на десятки
+	// років далі за мету, і минуле поруч із ним стискалось би в риску.
+	horizon := timelineMinMonths
+	for m, events := range marks {
+		if events[0].Kind != eventFreedom {
+			horizon = max(horizon, m+timelineTail)
+		}
+		for i := range events {
+			events[i].Amount = state.Minor(conv(events[i].Amount.Minor(), money.UAH, today), src.report)
+		}
+	}
+	horizon = min(horizon, OutlookMonths)
+
+	// Прогноз — у гривні; у валюту звітності йде сьогоднішнім курсом.
+	uah := func(v state.Money) int64 { return conv(v.Minor(), money.UAH, today) }
+	look := buildOutlook(tap, horizon, OutlookAll)
+	putNow := rows[out.Today].put
+	for m := 1; m < len(look.Points); m++ {
+		p := look.Points[m]
+		r := timelineRow{date: p.Date, value: uah(p.Amount), income: uah(p.Income),
+			low: uah(p.Low), high: uah(p.High), bands: map[string]int64{},
+			events: marks[m], eventMinor: map[[2]string]int64{}}
+		if out.Pace {
+			// Самі внески, без старту: у Contributed прогнозу сидить ще й
+			// резерв, що знецінюється, — і внесене падало б щомісяця.
+			r.put = putNow + uah(state.Major(domain.RealContributed(
+				0, tap.in.ActualMonthly, tap.in.Deval, p.Month), money.UAH))
+		} else {
+			r.value, r.income = uah(p.Plan), uah(p.IncomePlan)
+		}
+		for _, b := range look.ByKind {
+			r.bands[b.Key] = uah(b.Values[m])
+		}
+		rows = append(rows, r)
+	}
+
+	ahead, err := futureIncome(src, today)
+	if err != nil {
+		return nil, err
+	}
+	at := func(on domain.Date) *timelineRow {
+		if i := out.Today + MonthOffsetRaw(today, on); !on.Before(today) && i < len(rows) {
+			return &rows[i]
+		}
+		return nil
+	}
+	for k, flows := range ahead {
+		for _, f := range flows {
+			if r := at(f.Date); r != nil && f.Principal > 0 {
+				r.eventMinor[[2]string{eventMatures, f.Label}] += conv(f.Principal, k.Currency, today)
+			}
+		}
+	}
+	for _, d := range src.debts {
+		if s := domain.InstallmentSchedule(d); !d.Closed() && !d.IsCard() && len(s) > 0 {
+			if r := at(s[len(s)-1].Date); r != nil {
+				r.events = append(r.events, TimeEvent{Kind: eventDebt, Label: d.Name})
+			}
+		}
+	}
+	out.fill(rows, src.report)
+	return out, nil
+}
+
+// fill — рядки в гроші валюти звітності.
+func (d *TimelineDoc) fill(rows []timelineRow, report string) {
+	m := func(v int64) state.Money { return state.Minor(v, report) }
+	for i := range rows {
+		r := &rows[i]
+		p := TimePoint{Date: r.date, Value: m(r.value), Put: m(r.put),
+			Income: m(r.income), Low: m(r.low), High: m(r.high),
+			Events: append([]TimeEvent{}, r.events...)}
+		if i <= d.Today || d.Pace {
+			p.Grown = m(r.value - r.put)
+		}
+		var dated []TimeEvent
+		for id, v := range r.eventMinor {
+			if v != 0 {
+				dated = append(dated, TimeEvent{Kind: id[0], Label: id[1], Amount: m(v)})
+			}
+		}
+		slices.SortFunc(dated, func(a, b TimeEvent) int {
+			return cmp.Or(b.Amount.Cmp(a.Amount), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Label, b.Label))
+		})
+		p.Events = append(p.Events, dated...)
+		d.Points = append(d.Points, p)
+	}
+	for _, key := range timelineBands {
+		b, any := TimeBand{Key: key, Values: make([]state.Money, len(rows))}, false
+		for i := range rows {
+			v := rows[i].bands[key]
+			b.Values[i] = m(v)
+			any = any || v != 0
+		}
+		if any {
+			d.Bands = append(d.Bands, b)
+		}
+	}
+}

@@ -292,7 +292,7 @@ export function svgLine(xlabels, series, {
  *  непрохідною. З клавіатури той самий місяць вибирає повзунок поруч —
  *  він і є доступний шлях до чисел. */
 export function svgBandLine(xlabels, bands, lines, goal, {
-  W = W0, H = H0, hits = false, mark = -1, areas = [], dots = [],
+  W = W0, H = H0, hits = false, mark = -1, areas = [], dots = [], split = -1,
 } = {}) {
   const n = Math.max(1, xlabels.length);
   // Складені смуги: кожна лягає на суму попередніх. Верх стосу — це
@@ -344,6 +344,12 @@ export function svgBandLine(xlabels, bands, lines, goal, {
 
   out += dots.map((d) => `<circle cx="${X(d.i).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="4"`
     + ` fill="var(--oi-accent)" stroke="var(--oi-surface)" stroke-width="1.5"/>`).join("");
+
+  // split — межа між тим, що було, і прогнозом.
+  if (split >= 0 && split < n) {
+    const sx = X(split).toFixed(1);
+    out += `<line x1="${sx}" y1="${Pt}" x2="${sx}" y2="${Pt + ih}" stroke="${AXIS}" stroke-width="1" stroke-dasharray="3 3"/>`;
+  }
 
   const lead = lines[0];
   if (lead && mark >= 0 && mark < n) {

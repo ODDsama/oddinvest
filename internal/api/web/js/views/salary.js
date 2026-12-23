@@ -89,7 +89,7 @@ function monthHTML() {
   const gap = goal - total(month);
   return `<h3>${esc(monthYear(m.month))}: ${uah0(total(month))}${
     gap > 0 ? ` <span class="muted">· бракує ${uah0(gap)}</span>` : ""}</h3>
-    ${rows.length ? `<ul class="salary-items">${rows.join("")}</ul>`
+    ${rows.length ? `<ul class="sum-list">${rows.join("")}</ul>`
     : `<div class="note">Цього місяця портфель не платить нічого.</div>`}
     ${m.principal_uah > 0 ? `<div class="sub">Ще повернеться ${uah0(m.principal_uah)} тіла — це твої
       гроші, а не дохід, тож у стовпчик вони не входять.</div>` : ""}`;
