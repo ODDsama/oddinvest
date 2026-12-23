@@ -1879,11 +1879,26 @@ td.num .sale-f { text-align: right; }
 }
 .salary-need { display: flex; align-items: center; gap: var(--oi-gap); }
 .salary-need .range-row { flex: 1 1 auto; }
-.salary-items { list-style: none; margin: 0; padding: 0; font-size: var(--oi-fs); }
-.salary-items li { display: flex; justify-content: space-between; gap: var(--oi-gap); padding: var(--oi-gap-xs) 0; }
+/* Перелік «назва — сума»: місяць «Зарплати», склад і події «Машини часу». */
+.sum-list { list-style: none; margin: 0; padding: 0; font-size: var(--oi-fs); }
+.sum-list li { display: flex; justify-content: space-between; gap: var(--oi-gap); padding: var(--oi-gap-xs) 0; }
 .salary-paper { padding: var(--oi-gap) 0; border-top: var(--oi-rule) solid var(--oi-border); }
 .salary-head { display: flex; justify-content: space-between; gap: var(--oi-gap); }
 .salary-paper .range-row { margin: var(--oi-gap-sm) 0 0; }
+
+/* «Машина часу». По графіку їздять пальцем: горизонтальний рух — його,
+   вертикальний лишається прокруткою сторінки. */
+.time-chart { touch-action: pan-y; user-select: none; }
+.time-ctl { display: flex; align-items: center; gap: var(--oi-gap); }
+.time-ctl > button { flex: 0 0 auto; }
+.time-ctl .range-row { flex: 1 1 auto; margin: 0; }
+/* На телефоні повзунок — окремим рядком на всю ширину, одразу під графіком. */
+@media (max-width: 639px) {
+  .time-ctl { flex-wrap: wrap; justify-content: space-between; }
+  .time-ctl .range-row { flex-basis: 100%; order: -1; }
+}
+.time-jumps { display: flex; flex-wrap: wrap; margin: var(--oi-gap) 0; }
+.time-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--oi-gap-xl); }
 
 /* --- пояснення «як це читати» --- */
 

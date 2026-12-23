@@ -37,7 +37,7 @@ export default [
         alert: "readonly",
         matchMedia: "readonly",
         getComputedStyle: "readonly",
-        requestAnimationFrame: "readonly",
+        requestAnimationFrame: "readonly", cancelAnimationFrame: "readonly",
         HTMLElement: "readonly",
         customElements: "readonly",
         CSSStyleSheet: "readonly",

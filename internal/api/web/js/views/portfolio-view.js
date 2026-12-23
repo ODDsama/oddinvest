@@ -53,6 +53,7 @@ import { runwayCard, wireRunway, loadRunway } from "./runway.js";
 import { householdHTML } from "./household.js";
 import { drawJournal } from "./journal.js";
 import { drawSalary } from "./salary.js";
+import { drawTimeline } from "./timeline.js";
 
 import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
@@ -173,6 +174,9 @@ export async function runway(ctx, main) {
   wireRunway(ctx, main);
   wireDisclosures(main);
 }
+
+/** Одна стрічка від першої покупки до мети. */
+export const time = (ctx, main) => drawTimeline(ctx, main);
 
 /** Дохід по місяцях і папери, якими його вирівняти. */
 export const salary = (ctx, main) => drawSalary(ctx, main);
