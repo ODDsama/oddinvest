@@ -36,9 +36,9 @@ function rowsFor(isin) {
  *  <button> у views/ дозволений (Makefile: ui-kit-boundary). Заводити
  *  функцію кита заради однієї кнопки означало б абстракцію з одним
  *  користувачем. */
-export function quotesBarHTML() {
-  const when = DOC.fetched_at
-    ? `оновлено ${esc(dayMonth(DOC.fetched_at.slice(0, 10)))}`
+export function quotesBarHTML(at = DOC.fetched_at) {
+  const when = at
+    ? `оновлено ${esc(dayMonth(at.slice(0, 10)))}`
     : "ще жодного разу не оновлювались";
   return `<div class="row-h mb-sm">
     <span class="fine-xs muted">Ціни брокерів: ${when}</span>
