@@ -121,7 +121,7 @@ func TestOutlookScopeAllAddsOnlyOutside(t *testing.T) {
 	}
 }
 
-// Нові гроші за видами — за частками стратегії, і лише за ними. Без
+// Повзунок на «пропорція»: нові гроші — рівно за частками стратегії. Без
 // часток вони стоять окремою смугою «new»; із частками 60 / 20 ця смуга
 // зникає, а її гроші лягають у ОВДП і фонди як 75 / 25.
 func TestOutlookKindSplitFollowsStrategy(t *testing.T) {
@@ -132,8 +132,9 @@ func TestOutlookKindSplitFollowsStrategy(t *testing.T) {
 		t.Fatalf("без часток нові гроші мусять стояти окремо: %+v", bare.Strategy)
 	}
 
-	bonds, funds := 60.0, 20.0
+	bonds, funds, level := 60.0, 20.0, 0.0
 	in.Settings.TargetBondsPct, in.Settings.TargetFundsPct = &bonds, &funds
+	in.Settings.SplitLevelPct = &level
 	doc := buildOutlook(projectionTap{in: in}, OutlookMonths, OutlookPortfolio)
 	if bandOf(doc.ByKind, bandNew) != nil {
 		t.Error("частки задано, а смуга «new» лишилась")

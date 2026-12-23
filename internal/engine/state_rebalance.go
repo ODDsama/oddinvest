@@ -214,6 +214,32 @@ func spreadMonth(rows []state.RebalanceRow, avail, kindMajor float64) []float64 
 	return need
 }
 
+// splitLevel — наскільки нові гроші ведуть портфель до цілей: 1 — лише
+// туди, де бракує, 0 — рівно за частками. Не задано — 1: так розкладка
+// ділила завжди, до появи налаштування.
+func splitLevel(set *state.SettingsDoc) float64 {
+	if set == nil || set.SplitLevelPct == nil {
+		return 1
+	}
+	return math.Max(0, math.Min(1, *set.SplitLevelPct/100))
+}
+
+// splitBudgets — скільки з грошей дістається кожному рядку, у копійках:
+// суміш двох колонок, які щойно порахував spreadMonth.
+//
+// СУМІШ, А НЕ ВИБІР ОДНІЄЇ З ДВОХ. Обидві колонки в сумі дають те саме —
+// названу частину грошей, — тож проміжне значення так само роздає рівно
+// стільки, скільки прийшло, і повзунок не має стрибка посередині.
+func splitBudgets(rows []state.RebalanceRow, level float64) []int64 {
+	w := make([]float64, len(rows))
+	sum := 0.0
+	for i, r := range rows {
+		w[i] = (1-level)*float64(r.MonthShareUAH.Minor()) + level*float64(r.MonthBalanceUAH.Minor())
+		sum += w[i]
+	}
+	return splitByWeights(int64(math.Round(sum)), w)
+}
+
 // rebalancePhase — рядки обох карток.
 //
 // KindMajorUAH віддається назовні тому, що поділ грошей місяця по видах

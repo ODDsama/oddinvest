@@ -718,7 +718,9 @@ function niceScale(values, { zero = false } = {}) {
   if (zero && lo >= 0) {
     // Рівно те, що робила niceMax: нуль унизу, «приємний» максимум угорі,
     // чотири однакові проміжки між ними.
-    hi = niceStep(Math.max(hi, 0));
+    // Частки в сумі дають 100.00000001, і без цієї крихти шкала стрибала
+    // на 200.
+    hi = niceStep(Math.max(hi, 0) * (1 - 1e-9));
     const s = hi / 4;
     return { lo: 0, hi, ticks: [0, s, s * 2, s * 3, hi] };
   }

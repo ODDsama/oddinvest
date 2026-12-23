@@ -125,10 +125,13 @@ type OutlookDoc struct {
 	ByCurrency []OutlookBand `json:"by_currency"`
 	ByOrigin   []OutlookBand `json:"by_origin"`
 	ByKind     []OutlookBand `json:"by_kind"`
-	// Strategy — цільові частки видів, за якими в ByKind розкладено НОВІ
-	// гроші, нормовані до 100. Порожньо — часток не задано, і нові гроші
-	// стоять у ByKind окремою смугою.
+	// Strategy — цільові частки видів, до яких у ByKind ведуть НОВІ гроші,
+	// нормовані до 100. Порожньо — часток не задано, і нові гроші стоять у
+	// ByKind окремою смугою.
 	Strategy []OutlookShare `json:"strategy"`
+	// SplitLevelPct — як саме ведуть: 100 — туди, де бракує, 0 — рівно за
+	// частками (splitLevel).
+	SplitLevelPct float64 `json:"split_level_pct"`
 	// Why непорожнє ⇒ темпу немає, і в точках є лише Plan.
 	Why string `json:"why,omitempty"`
 }
@@ -303,7 +306,9 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		lead = actual
 	}
 	out.Strategy = kindShares(in.Settings)
-	out.ByCurrency, out.ByOrigin, out.ByKind = outlookBands(lead, in, out.Strategy, outside)
+	level := splitLevel(in.Settings)
+	out.SplitLevelPct = level * 100
+	out.ByCurrency, out.ByOrigin, out.ByKind = outlookBands(lead, in, out.Strategy, level, outside)
 
 	// Скільки місяців історії стоїть за числом темпу — те саме, що
 	// actual_months документа стану; тут рахується з тих самих рухів.
@@ -325,8 +330,7 @@ const (
 )
 
 // kindShares — цільові частки видів зі стратегії, нормовані до 100 по
-// тих, що задані. Те саме правило, яким розкладка ділить місяць
-// (MonthShareUAH у spreadMonth): вид без цілі нових грошей не дістає.
+// тих, що задані. Вид без цілі нових грошей не дістає, як і в розкладці.
 func kindShares(set *state.SettingsDoc) []OutlookShare {
 	raw := []struct {
 		key string
@@ -396,8 +400,10 @@ func (b *bandSet) bands() []OutlookBand {
 // переїзд у сусідню смугу.
 //
 // ЗА ВИДАМИ — точне лише для наявного. Нові гроші модель тримає ОДНИМ пулом
-// під ставку валюти й не знає, чим їх куплять; тут вони розкладені за
-// цільовими частками стратегії. Це атрибуція, а не окремий розрахунок:
+// під ставку валюти й не знає, чим їх куплять; тут вони розкладені тим
+// самим правилом, що й у розкладці надходження (kindPath). Доти стояло
+// чисте «за частками», і прогноз малював не той шлях, яким розкладка веде
+// гроші насправді. Це атрибуція, а не окремий розрахунок:
 // фонд у цій смузі росте під ту саму ставку, що й ОВДП. Справжні підпули з
 // власними ставками змінили б самі числа прогнозу — і розвели б його з
 // таблицею projection.
@@ -407,17 +413,18 @@ func (b *bandSet) bands() []OutlookBand {
 // пропорцією номіналу до тіла вкладів своєї валюти. Якщо вклади
 // погашаються раніше за папери, їхня смуга насправді тане швидше.
 func outlookBands(lead []domain.SeriesPoint, in projectionInput, strategy []OutlookShare,
-	outside outsideMoney) (byCur, byOrigin, byKind []OutlookBand) {
+	level float64, outside outsideMoney) (byCur, byOrigin, byKind []OutlookBand) {
 	n := len(lead)
 	cur, origin, kind := newBandSet(n), newBandSet(n), newBandSet(n)
 	native := map[string][]state.Money{}
 
-	bondShare := func(c string) float64 {
-		bonds, deps := float64(in.NominalByCur[c])/100, in.DepositBodyByCur[c]
-		if bonds+deps <= 0 {
-			return 1
+	for i, m := range kindPath(lead, in, strategy, level) {
+		// Порядок ключів, а не мапи: смуги складаються в порядку появи.
+		for _, k := range []string{kindBonds, kindDeposits, kindFunds, kindNPF, bandNew} {
+			if v, ok := m[k]; ok {
+				kind.add(k, i, v)
+			}
 		}
-		return bonds / (bonds + deps)
 	}
 	for i, p := range lead {
 		for _, s := range p.BySleeve {
@@ -430,18 +437,6 @@ func outlookBands(lead []domain.SeriesPoint, in projectionInput, strategy []Outl
 
 			origin.add(bandHeld, i, held)
 			origin.add(bandNew, i, s.NewUAH)
-
-			bs := bondShare(s.Currency)
-			kind.add(kindBonds, i, s.LockedUAH*bs)
-			kind.add(kindDeposits, i, s.LockedUAH*(1-bs))
-			kind.add(kindFunds, i, s.FundsUAH)
-			kind.add(kindNPF, i, s.NPFUAH)
-			if len(strategy) == 0 {
-				kind.add(bandNew, i, s.NewUAH)
-			}
-			for _, sh := range strategy {
-				kind.add(sh.Key, i, s.NewUAH*sh.Pct/100)
-			}
 		}
 		if extra, _ := outside.at(in.Deval, p.Month); extra > 0 {
 			cur.add(bandOutside, i, extra)
@@ -454,6 +449,79 @@ func outlookBands(lead []domain.SeriesPoint, in projectionInput, strategy []Outl
 		byCur[i].Native = native[byCur[i].Key]
 	}
 	return byCur, origin.bands(), kind.bands()
+}
+
+// kindPath — скільки грошей у кожному виді на кожен місяць лінії: наявне
+// плюс нове, розкладене правилом «Балансира».
+//
+// ДІЛИТЬСЯ ПРИРІСТ НОВОГО, а не весь пул щомісяця наново: гроші, що вже
+// стали паперами одного виду, в інший не переїжджають, бо продажів модель
+// не робить. Коли пул меншає (гривня знецінилась більше, ніж прийшло), усі
+// види втрачають однаково. При level = 0 виходить рівно пул × частка.
+//
+// Без часток нове лишається окремим ключем bandNew.
+func kindPath(lead []domain.SeriesPoint, in projectionInput, strategy []OutlookShare,
+	level float64) []map[string]float64 {
+	bondShare := func(c string) float64 {
+		bonds, deps := float64(in.NominalByCur[c])/100, in.DepositBodyByCur[c]
+		if bonds+deps <= 0 {
+			return 1
+		}
+		return bonds / (bonds + deps)
+	}
+	out := make([]map[string]float64, len(lead))
+	fresh := make([]float64, len(strategy)) // нове по видах, накопичено
+	pool := 0.0
+	for i, p := range lead {
+		m := map[string]float64{}
+		now, held := 0.0, 0.0
+		for _, s := range p.BySleeve {
+			bs := bondShare(s.Currency)
+			m[kindBonds] += s.LockedUAH * bs
+			m[kindDeposits] += s.LockedUAH * (1 - bs)
+			m[kindFunds] += s.FundsUAH
+			m[kindNPF] += s.NPFUAH
+			held += s.LockedUAH + s.FundsUAH + s.NPFUAH
+			now += s.NewUAH
+		}
+		out[i] = m
+		if len(strategy) == 0 {
+			m[bandNew] = now
+			continue
+		}
+		if add := now - pool; add <= 0 && pool > 0 {
+			for j := range fresh {
+				fresh[j] *= now / pool
+			}
+		} else if add < 0 {
+			// Нового ще немає, а гроші вже вийшли (місяць у мінусі): видів,
+			// з яких вони взяті, модель не знає — за частками.
+			for j, sh := range strategy {
+				fresh[j] += add * sh.Pct / 100
+			}
+		} else if add > 0 {
+			need, needSum := make([]float64, len(strategy)), 0.0
+			for j, sh := range strategy {
+				need[j] = math.Max(0, (held+now)*sh.Pct/100-m[sh.Key]-fresh[j])
+				needSum += need[j]
+			}
+			// Потреб більше, ніж грошей, — ділимо пропорційно потребам;
+			// менше — закриваємо всі, а решту за частками (spreadMonth).
+			fill := 1.0
+			if needSum > add {
+				fill = add / needSum
+			}
+			rest := add - needSum*fill
+			for j, sh := range strategy {
+				fresh[j] += (1-level)*add*sh.Pct/100 + level*(need[j]*fill+rest*sh.Pct/100)
+			}
+		}
+		pool = now
+		for j, sh := range strategy {
+			m[sh.Key] += fresh[j]
+		}
+	}
+	return out
 }
 
 // paceSpanMonths — на скільки місяців поділено суму у вікні темпу.

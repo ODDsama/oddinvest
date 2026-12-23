@@ -258,7 +258,7 @@ function basisHTML(ctx) {
   }
   rows.push(kv("Нові гроші за видами", (data.strategy || []).length
     ? (data.strategy.map((s) => `${esc((BAND[s.key] || {}).label || s.key)} ${pct(s.pct)}`).join(" · ")
-      + " — за стратегією")
+      + (data.split_level_pct > 0 ? " — до цих часток їх веде «Балансир»" : " — за стратегією"))
     : "частки видів у стратегії не задано"));
   return `<div class="rule-top">
     <div class="sub-xs mb-xs">На чому засновано</div>

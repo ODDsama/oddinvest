@@ -13,7 +13,7 @@
 //
 //	частка подушки — doc.Reserve.FillNowUAH, готове число картки резерву;
 //	бюджет виду    — spreadMonth (state_rebalance.go), той самий поділ, що
-//	                 малює картка «Куди йдуть гроші місяця», лише
+//	                 показує «Балансир» (balancer.go), лише
 //	                 прикладений до цієї суми замість плану місяця;
 //	порядок і ціна — ReinvestSuggestions, тобто рейтинг, упорядкований
 //	                 налаштуванням reinvest_rank, яке вибрав користувач.
@@ -719,15 +719,16 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 		need float64
 	}
 	var budgets []kindBudget
+	parts := splitBudgets(rows, splitLevel(doc.Settings))
 	for i, r := range rows {
-		if r.Dimension != "kind" || r.TargetPct <= 0 || r.MonthBalanceUAH.Major() <= 0 {
+		if r.Dimension != "kind" || r.TargetPct <= 0 || parts[i] <= 0 {
 			continue
 		}
 		n := 0.0
 		if i < len(needs) {
 			n = needs[i]
 		}
-		budgets = append(budgets, kindBudget{key: r.Key, uah: r.MonthBalanceUAH.Major(), need: n})
+		budgets = append(budgets, kindBudget{key: r.Key, uah: float64(parts[i]) / 100, need: n})
 	}
 	// ПОРОЖНІЙ ПЕРЕЛІК БЮДЖЕТІВ БІЛЬШЕ НЕ Є РАННІМ ВИХОДОМ.
 	//

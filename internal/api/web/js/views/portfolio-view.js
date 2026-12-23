@@ -37,12 +37,13 @@ import {
 } from "./positions.js";
 import {
   yieldTilesHTML, yieldMixCard,
-  rebalanceCard, kindMixCard, concentrationCard, ladderTableHTML,
+  concentrationCard, ladderTableHTML,
   liquidityCard, rateRiskCard, decisionsCard, marketCurveCard,
 } from "./risk.js";
 import { rivalsCard, wireRivals, rivalsPath } from "./rivals.js";
-import { allocationCardHTML } from "./allocation.js";
-import { chartBlockHTML, snapshotsTableHTML, wireHistory } from "./history.js";
+import { balancerCard, drawBalancer } from "./balancer.js";
+import { loadSnaps, chartBlockHTML, snapshotsTableHTML, wireHistory } from "./history.js";
+import { drawGrowth } from "./growth.js";
 import { fxShockCard, wireFXShock, shockPath } from "./fx-shock.js";
 import { runwayCard, wireRunway, loadRunway } from "./runway.js";
 import { householdHTML } from "./household.js";
@@ -85,16 +86,14 @@ export async function positions(ctx, main) {
   wireDisclosures(main);
 }
 
-/** Де лежать гроші: карта, валюти, види — і куди за стратегією підуть гроші
- *  цього місяця. */
+/** Де лежать гроші — карта, і куди вести наступні — «Балансир». */
 export async function structure(ctx, main) {
   const map = await ctx.soft("money-map", null);
   main.innerHTML = `
     ${moneyMapCard()}
-    ${rebalanceCard(ctx)}
-    ${kindMixCard(ctx)}
-    ${allocationCardHTML(ctx)}`;
+    ${balancerCard()}`;
   drawMoneyMap(main, map);
+  await drawBalancer(ctx, main);
   wireDisclosures(main);
 }
 
@@ -134,17 +133,18 @@ export async function runway(ctx, main) {
   wireDisclosures(main);
 }
 
-/** Одна стрічка від першої покупки до мети, а під нею — чи встигаю за
- *  планом і добові знімки. Послідовно, а не разом: стрічка домальовує свої
- *  графіки сама (fitCharts), і чужа ще не вставлена рамка загубилась би. */
-export async function time(ctx, main) {
+/** Одна стрічка від першої покупки до мети. */
+export const time = (ctx, main) => drawTimeline(ctx, main);
+
+/** Як росте: крива капіталу по днях, факт проти плану й таблиця знімків. */
+export async function growth(ctx, main) {
+  const snaps = await loadSnaps(ctx);
   main.innerHTML = `<div></div><div></div>`;
-  const [strip, plan] = main.children;
-  await drawTimeline(ctx, strip);
-  const chart = await chartBlockHTML(ctx);
-  plan.innerHTML = `${chart}${snapshotsTableHTML(ctx)}`;
-  wireHistory(ctx, plan);
-  wireDisclosures(plan);
+  const [curve, rest] = main.children;
+  drawGrowth(ctx, curve, snaps);
+  rest.innerHTML = `${chartBlockHTML(ctx, snaps)}${snapshotsTableHTML(ctx)}`;
+  wireHistory(ctx, rest);
+  wireDisclosures(rest);
 }
 
 /** Дохід по місяцях і папери, якими його вирівняти. */

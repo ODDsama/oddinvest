@@ -113,6 +113,7 @@ const VIEWS = {
 
   "portfolio/all/positions": portfolio.positions,
   "portfolio/all/time": portfolio.time,
+  "portfolio/all/growth": portfolio.growth,
   "portfolio/all/salary": portfolio.salary,
   "portfolio/all/period": portfolio.period,
   "portfolio/all/month": portfolio.month,

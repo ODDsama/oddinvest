@@ -178,6 +178,8 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 			row[c] = state.UAH(v)
 		}
 		row["external_uah"] = state.UAH(snaps[i].ExternalUAH)
+		// Уже у валюті звітності, тож презентер її не чіпає.
+		row["put"] = snaps[i].Put
 		if snaps[i].Live {
 			row["live"] = true
 		}

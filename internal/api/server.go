@@ -310,6 +310,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/fx-shock", s.handleFXShock)
 	mux.HandleFunc("GET /api/runway", s.handleRunway)
 	mux.HandleFunc("GET /api/salary", s.handleSalary)
+	mux.HandleFunc("GET /api/balancer", s.handleBalancer)
+	mux.HandleFunc("GET /api/month-split", s.handleMonthSplit)
 	mux.HandleFunc("GET /api/timeline", s.handleTimeline)
 	mux.HandleFunc("GET /api/money-map", s.handleMoneyMap)
 	// Прогноз за нинішнім темпом на довільний місяць (engine/outlook.go).
