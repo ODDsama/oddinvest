@@ -17,6 +17,7 @@
 package engine
 
 import (
+	"fmt"
 	"math"
 	"time"
 
@@ -418,107 +419,36 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	if len(src.planFlows) == 0 && len(src.planReceipts) == 0 {
 		return nil // плану доходу немає — це не «план обіцяє нуль»
 	}
-	month := MonthKeyAt(today, m)
-	marks := NewPlanMarks(src.planReceipts)
-	out := &state.MonthPlan{Month: month}
+	out := &state.MonthPlan{Month: MonthKeyAt(today, m)}
 
 	// Дозволені суми накопичуються ОКРЕМИМИ лічильниками в тому самому
 	// циклі: другий прохід по тих самих потоках був би другим означенням
 	// «скільки цей потік платить у серпні».
 	incReserve, incGoals := 0.0, 0.0
-	// ПОТОЧНИЙ місяць читає потоки через planFlowsOfMonth: надходження, що
-	// вже прийшло, тримається частки й дозволу, які діяли на мить приходу.
-	// Спіймано власником 25 листопада: перерозподіл надходжень по кошиках
-	// перерахував ціль місяця, усі надходження якого вже були.
-	//
-	// Лише m == 0, і це межа джерел, а не правила: planRevs завантажені від
-	// початку поточного місяця, тож минулий місяць із них не відновити.
-	// Викликачі з m < 0 (середнє валове, звірка картки) і далі читають
-	// теперішню таблицю, як читали; історію з журналу веде стрічка плану.
-	flows := src.planFlows
-	if m == 0 {
-		flows = planFlowsOfMonth(flows, src.planRevs, marks, today, 0)
-	}
-	for _, f := range flows {
-		// Валова копія — з часткою в портфель 100%. Той самий фокус, що в
-		// PlanFlowGrossUAH, і потрібен він тут ДВІЧІ: для самого валового
-		// числа й для охорони нижче.
-		gross := f
-		gross.InvestBP = 10000
-
-		// Чи платить потік цього місяця, вирішує ЧИСТИЙ план (marks = nil), а
-		// не сума з відмітками. Різниця видна на відмітці «не прийшло»: вона
-		// робить суму нулем, і за нею рядок зник би зі списку джерел — тобто
-		// «зарплати цього місяця не було» перестало б відрізнятись від
-		// «зарплати тут ніколи й не планувалось».
-		//
-		// І рахується вона на ВАЛОВІЙ копії, а не на самому потоці. Питання
-		// тут КАЛЕНДАРНЕ — «чи є виплата в цьому місяці», — а сума потоку
-		// множиться на частку в портфель, тож нульова частка давала нуль і
-		// читалась як «не платить». Потік зникав цілком: не лише з
-		// income_uah (де його справді немає), а й із валового доходу та зі
-		// списку джерел.
-		//
-		// Спіймано на бойових даних. Власник свідомо виставив 0% двом
-		// найбільшим потокам («поки виходжу з ліміту, у портфель не йде
-		// нічого»), і застосунок оголосив його дохід 48 970 ₴/міс замість
-		// 191 500, а стелю витрат — відʼємною. Нульова частка означає
-		// «нічого не інвестую», а не «нічого не отримую».
-		if planFlowAtMonth(gross, today, m, nil) == 0 {
-			continue
-		}
-		// Платіжний день — день from_date (єдине означення, receiptDueDate).
-		// Спіймано власником 1 вересня: звірка того ж дня робила прожитим
-		// увесь вересень, хоч три зарплати місяця ще були попереду.
-		if after != "" && !domain.Date(receiptDueDate(month, f.FromDate.Day())).After(after) {
-			continue
-		}
-		amt := PlanFlowUAH(planFlowAtMonth(f, today, m, marks), f.Currency, rates)
-		if f.Kind == "expense" {
+	for _, it := range monthItems(src, rates, today, m, after) {
+		uah := state.Major(it.UAH, money.UAH)
+		if it.Expense {
 			// У потоках витрата від'ємна; у контракті вона додатна, бо поле
 			// зветься «витрати», і знак у ньому читався б як помилка.
-			out.ExpenseUAH = out.ExpenseUAH.Add(state.Major(-amt, money.UAH))
+			out.ExpenseUAH = out.ExpenseUAH.Add(state.Major(-it.UAH, money.UAH))
 			continue
 		}
-		out.IncomeUAH = out.IncomeUAH.Add(state.Major(amt, money.UAH))
-		out.GrossUAH = out.GrossUAH.Add(state.Major(PlanFlowUAH(planFlowAtMonth(gross, today, m, marks), f.Currency, rates), money.UAH))
-		if domain.PlanUseAllowed(f.Uses, domain.UsePlanReserve) {
-			incReserve += amt
+		out.GrossUAH = out.GrossUAH.Add(state.Major(it.GrossUAH, money.UAH))
+		if domain.PlanUseAllowed(it.Uses, domain.UsePlanReserve) {
+			incReserve += it.UAH
 		}
-		if domain.PlanUseAllowed(f.Uses, domain.UsePlanGoals) {
-			incGoals += amt
+		if domain.PlanUseAllowed(it.Uses, domain.UsePlanGoals) {
+			incGoals += it.UAH
 		}
+		if it.Extra {
+			out.ExtraUAH = out.ExtraUAH.Add(uah)
+			continue
+		}
+		out.IncomeUAH = out.IncomeUAH.Add(uah)
 		out.Sources++
-		if _, ok := marks.at(f.ID, today, m); ok {
-			out.ReceivedUAH = out.ReceivedUAH.Add(state.Major(amt, money.UAH))
+		if it.Marked {
+			out.ReceivedUAH = out.ReceivedUAH.Add(uah)
 			out.Marked++
-		}
-	}
-
-	// Позапланове — окремо, і не з примхи: у PlanMarks воно не входить
-	// навмисно (немає потоку, який можна замістити), тож без цього циклу
-	// премія просто зникла б із місяця, у якому вона прийшла.
-	for _, r := range src.planReceipts {
-		if r.FlowID != 0 || r.Month != month {
-			continue
-		}
-		// Після звірки позапланове не рахується: записане надходження — це
-		// гроші, які ВЖЕ прийшли, тобто вони в балансі звірки, а дати, за
-		// якою можна було б відрізнити «до» від «після», у нього немає.
-		if after != "" {
-			continue
-		}
-		share := float64(r.Amount) / 100 * float64(r.InvestBP) / 10000
-		v := PlanFlowUAH(share, r.Currency, rates)
-		out.ExtraUAH = out.ExtraUAH.Add(state.Major(v, money.UAH))
-		out.GrossUAH = out.GrossUAH.Add(state.Major(PlanFlowUAH(float64(r.Amount)/100, r.Currency, rates), money.UAH))
-		// Позапланове читає ВЛАСНИЙ дозвіл, і лише воно: потоку за ним
-		// немає, тож успадкувати нема від кого (та сама межа, що з InvestBP).
-		if domain.PlanUseAllowed(r.Uses, domain.UsePlanReserve) {
-			incReserve += v
-		}
-		if domain.PlanUseAllowed(r.Uses, domain.UsePlanGoals) {
-			incGoals += v
 		}
 	}
 
@@ -604,6 +534,108 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	// на життя» ставлять щомісяця, і два доданки поруч без різниці між ними
 	// змушують рахувати очима.
 
+	return out
+}
+
+// monthItem — один рядок грошей місяця: потік плану або позапланове
+// надходження, вже в гривні.
+type monthItem struct {
+	Ref  string // flow:<id> або receipt:<id> — той самий ключ, що в розкладці
+	Name string
+	Uses string
+	// UAH — скільки доходить до портфеля (витрата — від'ємна); GrossUAH —
+	// уся сума.
+	UAH, GrossUAH float64
+	Expense       bool
+	Extra         bool // позапланове
+	Marked        bool // потік уже відмічено
+}
+
+// monthItems — з чого складається місяць m. Читачів двоє: план місяця
+// (buildMonthPlan) і поділ по надходженнях (MonthSplit), — і другий перелік
+// означав би, що смуги під рядками й план місяця рахують різні гроші.
+func monthItems(src *sources, rates fx.Rates, today domain.Date, m int, after domain.Date) []monthItem {
+	month := MonthKeyAt(today, m)
+	marks := NewPlanMarks(src.planReceipts)
+	var out []monthItem
+	// ПОТОЧНИЙ місяць читає потоки через planFlowsOfMonth: надходження, що
+	// вже прийшло, тримається частки й дозволу, які діяли на мить приходу.
+	// Спіймано власником 25 листопада: перерозподіл надходжень по кошиках
+	// перерахував ціль місяця, усі надходження якого вже були.
+	//
+	// Лише m == 0, і це межа джерел, а не правила: planRevs завантажені від
+	// початку поточного місяця, тож минулий місяць із них не відновити.
+	// Викликачі з m < 0 (середнє валове, звірка картки) і далі читають
+	// теперішню таблицю, як читали; історію з журналу веде стрічка плану.
+	flows := src.planFlows
+	if m == 0 {
+		flows = planFlowsOfMonth(flows, src.planRevs, marks, today, 0)
+	}
+	for _, f := range flows {
+		// Валова копія — з часткою в портфель 100%. Той самий фокус, що в
+		// PlanFlowGrossUAH, і потрібен він тут ДВІЧІ: для самого валового
+		// числа й для охорони нижче.
+		gross := f
+		gross.InvestBP = 10000
+
+		// Чи платить потік цього місяця, вирішує ЧИСТИЙ план (marks = nil), а
+		// не сума з відмітками. Різниця видна на відмітці «не прийшло»: вона
+		// робить суму нулем, і за нею рядок зник би зі списку джерел — тобто
+		// «зарплати цього місяця не було» перестало б відрізнятись від
+		// «зарплати тут ніколи й не планувалось».
+		//
+		// І рахується вона на ВАЛОВІЙ копії, а не на самому потоці. Питання
+		// тут КАЛЕНДАРНЕ — «чи є виплата в цьому місяці», — а сума потоку
+		// множиться на частку в портфель, тож нульова частка давала нуль і
+		// читалась як «не платить». Потік зникав цілком: не лише з
+		// income_uah (де його справді немає), а й із валового доходу та зі
+		// списку джерел.
+		//
+		// Спіймано на бойових даних. Власник свідомо виставив 0% двом
+		// найбільшим потокам («поки виходжу з ліміту, у портфель не йде
+		// нічого»), і застосунок оголосив його дохід 48 970 ₴/міс замість
+		// 191 500, а стелю витрат — відʼємною. Нульова частка означає
+		// «нічого не інвестую», а не «нічого не отримую».
+		if planFlowAtMonth(gross, today, m, nil) == 0 {
+			continue
+		}
+		// Платіжний день — день from_date (єдине означення, receiptDueDate).
+		// Спіймано власником 1 вересня: звірка того ж дня робила прожитим
+		// увесь вересень, хоч три зарплати місяця ще були попереду.
+		if after != "" && !domain.Date(receiptDueDate(month, f.FromDate.Day())).After(after) {
+			continue
+		}
+		_, marked := marks.at(f.ID, today, m)
+		out = append(out, monthItem{
+			Ref: fmt.Sprintf("%s%d", allocRefFlow, f.ID), Name: f.Name, Uses: f.Uses,
+			Expense: f.Kind == "expense", Marked: marked,
+			UAH:      PlanFlowUAH(planFlowAtMonth(f, today, m, marks), f.Currency, rates),
+			GrossUAH: PlanFlowUAH(planFlowAtMonth(gross, today, m, marks), f.Currency, rates),
+		})
+	}
+
+	// Позапланове — окремо, і не з примхи: у PlanMarks воно не входить
+	// навмисно (немає потоку, який можна замістити), тож без цього циклу
+	// премія просто зникла б із місяця, у якому вона прийшла.
+	for _, r := range src.planReceipts {
+		if r.FlowID != 0 || r.Month != month {
+			continue
+		}
+		// Після звірки позапланове не рахується: записане надходження — це
+		// гроші, які ВЖЕ прийшли, тобто вони в балансі звірки, а дати, за
+		// якою можна було б відрізнити «до» від «після», у нього немає.
+		if after != "" {
+			continue
+		}
+		// Дозвіл і частка тут ВЛАСНІ: потоку за позаплановим немає, тож
+		// успадкувати нема від кого.
+		amount := float64(r.Amount) / 100
+		out = append(out, monthItem{
+			Ref: fmt.Sprintf("%s%d", allocRefReceipt, r.ID), Name: r.Name, Uses: r.Uses, Extra: true,
+			UAH:      PlanFlowUAH(amount*float64(r.InvestBP)/10000, r.Currency, rates),
+			GrossUAH: PlanFlowUAH(amount, r.Currency, rates),
+		})
+	}
 	return out
 }
 

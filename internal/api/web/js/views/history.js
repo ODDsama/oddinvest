@@ -1,6 +1,5 @@
-// Добові знімки: факт проти плану й таблиця-архів. Стоять під «Машиною
-// часу»; крива капіталу по днях звідси пішла (2026-12-23) — стрічка показує
-// те саме минуле.
+// Добові знімки: факт проти плану й таблиця-архів. Стоять під кривою
+// «Як росте» (growth.js), і знімки в них спільні.
 
 import { esc, curSym, plural, pct, uah2 as fmtUAH, cur2 as fmtCur } from "../format.js";
 import { infoBtn } from "../info.js";
@@ -201,12 +200,16 @@ function planCardHTML(ctx, allSnaps) {
 
 // Блок історії — угорі «Портфеля», одразу під плитками дохідностей:
 // дивишся часто, окрема вкладка була б зайвою.
-export async function chartBlockHTML(ctx) {
+/** Знімки з живою точкою, без порожніх днів на початку. */
+export async function loadSnaps(ctx) {
+  return usableSnaps(await ctx.soft("snapshots?live=1", []));
+}
+
+export function chartBlockHTML(ctx, snaps) {
   // live=1 — остання точка зі стану на зараз, а не ранковий знімок:
   // інакше внесене вдень лягало на криву аж завтра. Кеш сторінки
   // скидається будь-яким записом, тож після нової операції крива
   // перечитується сама.
-  const snaps = usableSnaps(await ctx.soft("snapshots?live=1", []));
   snapsCache = snaps;
   planTip = null;
   if (snaps.length < 2) return tooShortHTML("Факт vs план", "plan", snaps.length);

@@ -120,8 +120,13 @@ type projectionTap struct {
 // називає той, кому це дозволено.
 func (e *Engine) realProjectionTap(ctx context.Context, now time.Time) (projectionTap, error) {
 	var tap projectionTap
-	_, err := e.buildState(ctx, now, Hypothetical{}, &tap)
+	_, err := e.buildReal(ctx, now, &tap)
 	return tap, err
+}
+
+// buildReal — те саме, коли потрібні і вхід проєкції, і документ.
+func (e *Engine) buildReal(ctx context.Context, now time.Time, tap *projectionTap) (*state.Doc, error) {
+	return e.buildState(ctx, now, Hypothetical{}, tap)
 }
 
 // buildState — тіло BuildStateWith. tap == nil для всіх, кому потрібен
@@ -1088,7 +1093,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// БАЗА — ГРОШІ ПІСЛЯ ПОДУШКИ Й ПІСЛЯ ЦІЛЕЙ, тим самим порядком, яким
 	// їх ріже розкладка надходження (allocate.go) і маршрут:
 	// подушка → цілі → види. Доти цілі з бази не віднімались, і карта
-	// «Скільки чого за стратегією» обіцяла на вирізку цілей більше, ніж
+	// «Скільки чого за стратегією» (тепер «Балансир») обіцяла на вирізку цілей більше, ніж
 	// показувала модалка розкладки, яку сама ж і відкриває.
 	if mth.Plan != nil {
 		avail := mth.Plan.PlanUAH.Major() - mth.ReserveMonthUAH - goalsMonthUAH(doc.Goals)

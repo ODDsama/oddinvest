@@ -10,10 +10,10 @@
 // рахує з тих самих відміток і мусить читати їх однаково.
 
 import {
-  esc, money as fmtMoney, uah0 as fmtUAH, cur2, dayMonth, monthYear,
+  esc, money as fmtMoney, uah0 as fmtUAH, cur2, dayMonth, monthYear, pct,
 } from "../format.js";
 import { infoBtn } from "../info.js";
-import { empty } from "../components.js";
+import { empty, legend } from "../components.js";
 import { apply, onSubmit, onDelete, openEdit } from "../forms.js";
 import { disclosure } from "../disclosure.js";
 import {
@@ -26,7 +26,9 @@ import { openAllocate } from "./allocate.js";
 // бути тими самими, інакше на новому кошику вони розійдуться (той самий
 // довід, з якого plan-cards.js бере amtOf саме звідси).
 import { usesFields, usesPillsHTML } from "./plan-flows.js";
-import { PLAN_USES } from "../constants.js";
+import { PLAN_USES, KIND_GROUP } from "../constants.js";
+import { routeFor } from "../routes.js";
+import { splitStrip, groupColor, SPENT, RESERVE, GOALS } from "./balancer.js";
 
 // ---------- надходження місяця ----------
 //
@@ -136,6 +138,31 @@ function allocBtn(name, m, ref) {
     aria-label="Розкласти «${esc(name)}»">⤵</button>`;
 }
 
+/** Куди розійдеться саме це надходження (GET /api/month-split): та сама
+ *  смуга й ті самі кольори, що в «Балансирі», — і в сумі рівно він. */
+function splitHTML(s) {
+  if (!s || !(s.uah > 0)) return "";
+  const top = [...s.kinds].sort((a, b) => b.uah - a.uah)[0];
+  return `${splitStrip([
+    { ...SPENT, uah: s.spent_uah || 0 }, { ...RESERVE, uah: s.reserve_uah || 0 },
+    { ...GOALS, uah: s.goals_uah || 0 },
+    ...s.kinds.map((k) => ({ label: KIND_GROUP[k.key], color: groupColor(k.key), uah: k.uah })),
+    { label: "Не розписано", color: "var(--oi-border-strong)", uah: s.free_uah || 0 },
+  ], `Куди піде ${fmtUAH(s.uah)}`)}${top ? `<div class="sub-xs">${KIND_GROUP[top.key]} ${pct(top.from_pct)} → ${
+    pct(top.to_pct)}, ціль ${pct(top.target_pct, 0)}</div>` : ""}`;
+}
+
+/** Один підпис кольорів на всю таблицю: під кожною смугою він читався б
+ *  як ще один рядок даних. */
+function splitLegend(split) {
+  const all = [...split.values()].filter((s) => s.uah > 0);
+  if (!all.length) return "";
+  const kinds = [...new Set(all.flatMap((s) => s.kinds.map((k) => k.key)))];
+  const any = (k) => all.some((s) => s[k] > 0);
+  return legend([any("spent_uah") && SPENT, any("reserve_uah") && RESERVE, any("goals_uah") && GOALS,
+    ...kinds.map((k) => ({ label: KIND_GROUP[k], color: groupColor(k) }))]);
+}
+
 // Рядок таблиці. Кнопки правки й зняття стоять лише там, де є що правити:
 // «скасувати відмітку» для невідміченого рядка означало б нічого.
 // Очікуване й позапланове — ОДНА таблиця з одним набором колонок.
@@ -147,7 +174,7 @@ function allocBtn(name, m, ref) {
 //
 // У позапланового немає ні дати, ні планової суми — і прочерк каже про це
 // чесніше, ніж підставлений нуль.
-function receiptCols() {
+function receiptCols(split) {
   return [
     { key: "name", label: "Джерело", cell: (r) => esc(r.name)
       + (r.planned ? "" : ` <span class="fine muted">позапланово</span>`)
@@ -156,7 +183,8 @@ function receiptCols() {
       // не піде в подушку, мусить казати це там, де його відмічають, а не
       // лише в сусідньому розділі. kind підставляємо, бо чеклист і так
       // показує САМІ надходження.
-      + usesPillsHTML({ kind: "income", uses: r.uses }) },
+      + usesPillsHTML({ kind: "income", uses: r.uses })
+      + splitHTML(split.get(r.planned ? `flow:${r.flow_id}` : `receipt:${r.id}`)) },
     { key: "due", label: "Коли", num: true,
       cell: (r) => (r.planned && r.due_date ? esc(dayMonth(r.due_date)) : DASH) },
     { key: "plan", label: "План", num: true,
@@ -217,7 +245,7 @@ const otherBody = (f, month) => ({
   note: f.note.value.trim(),
 });
 
-export function receiptsHTML(doc) {
+export function receiptsHTML(doc, monthSplit = null) {
   const expected = doc.expected || [];
   const all = doc.receipts || [];
   if (!expected.length && !all.length) return ""; // плану доходу ще немає
@@ -226,6 +254,8 @@ export function receiptsHTML(doc) {
   const rows = expected.filter((e) => e.month === key);
   const others = all.filter((r) => r.flow_id === 0 && r.month === key);
   const future = monthSel > 0;
+  // Поділ — лише для поточного місяця: частки минулого й майбутнього інші.
+  const split = new Map((monthSel === 0 && monthSplit ? monthSplit.sources : []).map((s) => [s.ref, s]));
 
   const nav = `<div class="row-actions">
     <button type="button" class="sm quiet" data-monthstep="-1"
@@ -271,14 +301,17 @@ export function receiptsHTML(doc) {
 
   return `<div class="card">${head}
     ${opsGrid({
-    cols: receiptCols(),
+    cols: receiptCols(split),
     rows: [
       ...rows.map((e) => ({ ...e, planned: true })),
       ...others.map((r) => ({ ...r, planned: false })),
     ],
     caption: "Надходження місяця: джерело, дата, планова сума, факт",
   })}
-    ${summary}${futureNote}
+    ${splitLegend(split)}${summary}${futureNote}
+    ${split.size ? `<div class="sub-xs">Смуга — куди піде те, що з надходження доходить до портфеля.
+      ${monthSplit.differs ? "Дозволи окремих надходжень змінюють поділ, тож у сумі він трохи інший, ніж у «Балансирі»."
+    : "У сумі це рівно «Балансир»."} <a class="lnk" href="${routeFor("portfolio/all/structure")}">Змінити поділ</a></div>` : ""}
     ${future ? "" : otherFormHTML(key)}</div>`;
 }
 

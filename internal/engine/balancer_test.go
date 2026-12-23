@@ -1,0 +1,174 @@
+package engine
+
+import (
+	"math"
+	"testing"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
+)
+
+func uahOf(v float64) state.Money { return state.Major(v, money.UAH) }
+
+// balancerDoc — 100 000 ₴ у видах (ОВДП 40, фонди 60) з ціллю 60/40, план
+// місяця 30 000 ₴, з яких 3 000 — витрати, 5 000 — резерв, 2 000 — ціль.
+func balancerDoc(level *float64) *state.Doc {
+	d := &state.Doc{
+		CapitalUAH: uahOf(100_000),
+		Settings:   &state.SettingsDoc{SplitLevelPct: level},
+		MonthPlan: &state.MonthPlan{Month: "2026-12", IncomeUAH: uahOf(25_000), ExtraUAH: uahOf(5_000),
+			ExpenseUAH: uahOf(3_000), PlanUAH: uahOf(27_000)},
+		Reserve: &state.Reserve{FillMonthUAH: uahOf(5_000)},
+		Goals: []state.Goal{
+			{Name: "Авто", FillMonthUAH: uahOf(2_000), ShortMonthUAH: uahOf(700)},
+			{Name: "Закрита", DoneDate: "2026-01-01", FillMonthUAH: uahOf(9_000)},
+		},
+		Rebalance: []state.RebalanceRow{
+			{Dimension: "kind", Key: "bonds", TargetPct: 60, CurrentPct: 40, CurrentUAH: uahOf(40_000), Feasible: true},
+			{Dimension: "kind", Key: "funds", TargetPct: 40, CurrentPct: 60, CurrentUAH: uahOf(60_000), Feasible: true},
+		},
+	}
+	return d
+}
+
+func splitItems() []monthItem {
+	return []monthItem{
+		{Ref: "flow:1", Name: "Зарплата", UAH: 25_000, GrossUAH: 50_000},
+		{Ref: "receipt:2", Name: "Премія", UAH: 5_000, GrossUAH: 5_000, Extra: true},
+		{Ref: "flow:3", Name: "Оренда", UAH: -3_000, Expense: true},
+	}
+}
+
+// Повзунок: на краях — рівно одна з двох колонок, посередині — рівно
+// стільки грошей, скільки було.
+func TestSplitLevel(t *testing.T) {
+	doc := balancerDoc(nil)
+	for _, c := range []struct{ level, bonds float64 }{{0, 12_000}, {0.5, 16_000}, {1, 20_000}} {
+		got := splitKinds(doc, 20_000, c.level, "")
+		if got[0] != int64(c.bonds*100) || got[0]+got[1] != 2_000_000 {
+			t.Errorf("рівень %v: %v, чекали в ОВДП %.0f із 20 000", c.level, got, c.bonds)
+		}
+	}
+	if doc.Rebalance[0].MonthBalanceUAH.Minor() != 0 {
+		t.Error("запитання «а якщо» змінило сам документ")
+	}
+}
+
+// ГОЛОВНЕ: смуги під надходженнями в сумі дають рівно «Балансир» — і
+// кожна смуга рівно своє надходження.
+func TestMonthSplitSumsToBalancer(t *testing.T) {
+	half := 50.0
+	for _, level := range []*float64{nil, &half} {
+		doc := balancerDoc(level)
+		m := balancerMonth(doc)
+		if m.AvailUAH.Major() != 20_000 || len(m.Goals) != 1 {
+			t.Fatalf("водоспад: лишається %v, цілей %d", m.AvailUAH.Major(), len(m.Goals))
+		}
+		want := splitKinds(doc, m.AvailUAH.Major(), splitLevel(doc.Settings), "")
+		sp := monthSplit(doc, splitItems())
+		if len(sp.Sources) != 2 || sp.Differs {
+			t.Fatalf("джерел %d, розбіжність %v", len(sp.Sources), sp.Differs)
+		}
+		got, spent, reserve, goals := map[string]int64{}, int64(0), int64(0), int64(0)
+		for _, s := range sp.Sources {
+			sum := s.SpentUAH.Minor() + s.ReserveUAH.Minor() + s.GoalsUAH.Minor() + s.FreeUAH.Minor()
+			for _, k := range s.Kinds {
+				got[k.Key] += k.UAH.Minor()
+				sum += k.UAH.Minor()
+			}
+			if sum != s.UAH.Minor() {
+				t.Errorf("%s: смуга %d, а надходження %d", s.Name, sum, s.UAH.Minor())
+			}
+			spent += s.SpentUAH.Minor()
+			reserve += s.ReserveUAH.Minor()
+			goals += s.GoalsUAH.Minor()
+		}
+		if spent != 300_000 || reserve != 500_000 || goals != 200_000 {
+			t.Errorf("витрати %d, резерв %d, цілі %d", spent, reserve, goals)
+		}
+		for i, key := range []string{"bonds", "funds"} {
+			if d := got[key] - want[i]; d < -2 || d > 2 {
+				t.Errorf("%s: у смугах %d, у «Балансирі» %d", key, got[key], want[i])
+			}
+		}
+	}
+}
+
+// Заборона надходження: гроші лише на інвестиції резерву не дають, а
+// заборона виду чесно позначає розбіжність.
+func TestMonthSplitRespectsUses(t *testing.T) {
+	doc := balancerDoc(nil)
+	items := splitItems()
+	items[1].Uses = "invest"
+	sp := monthSplit(doc, items)
+	if s := sp.Sources[1]; s.ReserveUAH.Minor() != 0 || s.GoalsUAH.Minor() != 0 {
+		t.Errorf("премія лише на інвестиції, а дала резерву %v і цілям %v", s.ReserveUAH, s.GoalsUAH)
+	}
+	if sp.Sources[0].ReserveUAH.Minor() != 500_000 {
+		t.Errorf("увесь резерв мала дати зарплата: %v", sp.Sources[0].ReserveUAH)
+	}
+
+	doc.Rebalance[1].Key = "npf"
+	sp = monthSplit(doc, []monthItem{
+		{Ref: "flow:1", UAH: 1_000, Uses: "invest"}, {Ref: "flow:2", UAH: 29_000, Uses: "npf"}})
+	for _, k := range sp.Sources[0].Kinds {
+		if k.Key == "npf" {
+			t.Error("гроші лише на інвестиції пішли в НПФ")
+		}
+	}
+	if !sp.Differs {
+		t.Error("заборони змінили поділ, а позначки немає")
+	}
+}
+
+// Шлях: нульова точка — справжні частки, вирівнювання швидше за
+// пропорцію, а «вирівнялось» означає менше ніж п.п. до цілі.
+func TestBalancerPath(t *testing.T) {
+	in := mixedInput(t)
+	bonds, funds, deps := 60.0, 20.0, 20.0
+	in.Settings.TargetBondsPct, in.Settings.TargetFundsPct = &bonds, &funds
+	in.Settings.TargetDepositsPct = &deps
+	strategy := kindShares(in.Settings)
+	kinds := []BalancerRow{{Key: kindBonds, NowPct: 10}, {Key: kindFunds, NowPct: 60}, {Key: kindDeposits, NowPct: 30}}
+	path, hit := balancerPath(in, kinds, strategy, 20_000, 1)
+	if path[0].Values[0] != 10-strategy[0].Pct {
+		t.Errorf("старт %v — не з документа", path[0].Values[0])
+	}
+	if hit == nil {
+		t.Fatal("вирівнювання за 20 років не настало")
+	}
+	for _, p := range path {
+		if math.Abs(p.Values[hit.Months]) > balancerNearPP {
+			t.Errorf("%s: «вирівнялось» на %.2f п.п. від цілі", p.Key, p.Values[hit.Months])
+		}
+	}
+	if _, slow := balancerPath(in, kinds, strategy, 20_000, 0); slow != nil && slow.Months < hit.Months {
+		t.Errorf("пропорція швидша (%d) за вирівнювання (%d)", slow.Months, hit.Months)
+	}
+	if p, h := balancerPath(in, kinds, nil, 20_000, 1); len(p) != 0 || h != nil {
+		t.Error("без цілей шляху бути не може")
+	}
+}
+
+// Місяць у мінусі (витрати більші за дохід) не губить грошей: види в сумі
+// — завжди вся лінія. Спіймала це «Машина часу».
+func TestKindPathKeepsNegativeMonth(t *testing.T) {
+	in := mixedInput(t)
+	lead := []domain.SeriesPoint{}
+	for i, fresh := range []float64{0, -500, -200, 300, 100} {
+		lead = append(lead, domain.SeriesPoint{Month: i,
+			BySleeve: []domain.SleeveSlice{{Currency: money.UAH, LockedUAH: 1_000, NewUAH: fresh}}})
+	}
+	strategy := []OutlookShare{{Key: kindBonds, Pct: 60}, {Key: kindFunds, Pct: 40}}
+	for i, m := range kindPath(lead, in, strategy, 1) {
+		sum := 0.0
+		for _, v := range m {
+			sum += v
+		}
+		if want := 1_000 + lead[i].BySleeve[0].NewUAH; math.Abs(sum-want) > 0.001 {
+			t.Errorf("міс %d: види %.2f, лінія %.2f", i, sum, want)
+		}
+	}
+}

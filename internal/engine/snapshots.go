@@ -25,6 +25,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
@@ -39,6 +40,11 @@ type SnapshotRow struct {
 	// ExternalUAH — зовнішні гроші, що зайшли до кінця дня Date включно,
 	// нето, копійки гривні.
 	ExternalUAH int64
+	// Put — ті самі гроші у валюті звітності, але кожен рух КУРСОМ СВОГО
+	// ДНЯ, як у «Як росло» позиції. Потрібне порівнянню двох днів на «Як
+	// росте»: капітал кожного дня стоїть за тодішнім курсом, і внесок,
+	// переоцінений сьогоднішнім, сховав би зміну курсу в «Внесено».
+	Put state.Money
 }
 
 // SnapshotSeries — знімки за [from, to] (порожня межа — без межі), а з
@@ -74,12 +80,8 @@ func (e *Engine) SnapshotSeries(ctx context.Context, from, to domain.Date, now t
 		}
 	}
 
-	ext, err := e.externalByDay(ctx, rows)
-	if err != nil {
+	if err := e.externalByDay(ctx, rows, today); err != nil {
 		return nil, err
-	}
-	for i := range rows {
-		rows[i].ExternalUAH = ext[i]
 	}
 	return rows, nil
 }
@@ -95,36 +97,39 @@ func (e *Engine) SnapshotSeries(ctx context.Context, from, to domain.Date, now t
 // важить на ній як сьогоднішній.
 //
 // Рух без курсу пропускається мовчки — так само, як у плитці місяця.
-func (e *Engine) externalByDay(ctx context.Context, rows []SnapshotRow) ([]int64, error) {
-	out := make([]int64, len(rows))
+func (e *Engine) externalByDay(ctx context.Context, rows []SnapshotRow, today domain.Date) error {
 	if len(rows) == 0 {
-		return out, nil
+		return nil
 	}
 	// loadSources цілком: рух на межі інструментів (externalMoves) потребує
 	// лотів, виплат, фондів, вкладів і НПФ — тобто портфеля, а не трьох
 	// журналів, як доти, коли зовнішніми грошима був рахунок.
-	today := domain.NewDate(time.Now())
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	moves, err := externalMoves(src, today)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	conv, err := e.historyRates(ctx, src.report, today)
+	if err != nil {
+		return err
 	}
 	rates := src.rates
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].Date.Before(moves[j].Date) })
 
-	var acc int64
+	var acc, put int64
 	mi := 0
 	for i := range rows {
 		for mi < len(moves) && !rows[i].Date.Before(moves[mi].Date) {
 			if u, cerr := fx.ToUAH(money.New(moves[mi].Amount, moves[mi].Currency), rates); cerr == nil {
 				acc += u.Amount()
 			}
+			put += conv(moves[mi].Amount, moves[mi].Currency, moves[mi].Date)
 			mi++
 		}
-		out[i] = acc
+		rows[i].ExternalUAH, rows[i].Put = acc, state.Minor(put, src.report)
 	}
-	return out, nil
+	return nil
 }

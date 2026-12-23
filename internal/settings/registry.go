@@ -221,6 +221,9 @@ var Registry = []Def{
 	{Key: "target_funds_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetFundsPct }},
 	{Key: "target_deposits_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetDepositsPct }},
 	{Key: "target_npf_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetNPFPct }},
+	{Key: "split_level_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.SplitLevelPct },
+		Why: "як ділити нові гроші між видами: 100 — вести до цілей, 0 — тримати пропорцію, " +
+			"між ними — суміш; порожньо = 100. Задається повзунком «Балансира»"},
 
 	{Key: "limit_isin_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitISINPct },
 		Why: "стеля концентрації; дефолту немає навмисно — це була б порада"},

@@ -2199,40 +2199,27 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
 
 /* Підсумковий рядок під переліком. Той самий набір із трьох
    властивостей писався інлайном п'ять разів. */
-/* Дві половини одного рядка, розділені вертикаллю: ліворуч стан
-   накопичувально, праворуч — гроші цього місяця.
+/* «Балансир»: смуга «куди йдуть гроші» (вона ж під надходженнями) і рядок
+   «зараз → після → ціль». */
+.split-strip { display: flex; gap: 2px; height: var(--oi-gap); margin-top: var(--oi-gap-xs); border-radius: var(--oi-radius-sm); overflow: hidden; }
+.split-strip > i { flex: 0 1 var(--oi-fill); min-width: 2px; background: var(--oi-c); }
+.bal-row { padding: var(--oi-gap-sm) 0; }
+.bal-head { display: flex; justify-content: space-between; gap: var(--oi-gap); }
+.bal-bar { position: relative; height: var(--oi-gap-lg); margin: var(--oi-gap-xs) 0; border-radius: var(--oi-radius-sm); background: var(--oi-border); }
+.bal-bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: var(--oi-radius-sm); }
+.bal-bar > .now { width: var(--oi-fill); background: var(--oi-c); }
+.bal-bar > .after { width: var(--oi-fill); background: var(--oi-c); opacity: .45; }
+.bal-bar > .goal { inset-block: -3px; inset-inline-start: var(--oi-x); border-radius: 0; border-inline-start: var(--oi-rule-strong) solid var(--oi-text); }
+.bal-verdict { margin: var(--oi-gap-xs) 0 var(--oi-gap); }
 
-   Вертикаль тут несе зміст, а не оформлення. Обидві половини говорять про
-   ОДИН вид інструмента, і саме тому вони мусять стояти на одній лінії:
-   пара «фонди вчетверо понад ціль → цього місяця їм нуль» читається лише
-   так. Дві окремі картки поруч цього не дають — висоти рядків у них
-   розходяться, і пара, заради якої їх ставлять поруч, лягає навскіс.
-
-   Під 720px колонки стають одна під одною, а вертикаль перетворюється на
-   горизонтальну лінійку: вузький екран не має де тримати два стовпці
-   чисел, а зв'язок між половинами лишається потрібним. Літерал у @media
-   неминучий — var() там не працює (див. пояснення при перших
-   брейкпойнтах). */
-.duo { display: grid; grid-template-columns: 1fr; gap: var(--oi-gap-sm); }
-.duo > .duo-b {
-  border-top: var(--oi-rule) solid var(--oi-rule-hair);
-  padding-top: var(--oi-gap-sm);
-  min-width: 0;
-}
-.duo > .duo-a { min-width: 0; }
-@media (min-width: 720px) {
-  .duo { grid-template-columns: 1.6fr 1fr; gap: var(--oi-gap-lg); align-items: start; }
-  .duo > .duo-b {
-    border-top: none;
-    border-inline-start: var(--oi-rule) solid var(--oi-rule-hair);
-    padding-top: 0;
-    padding-inline-start: var(--oi-gap-lg);
-  }
-}
-/* Підписи колонок. Стоять один раз, над першим рядком, і саме тому не
-   всередині .duo: повторені над кожним видом вони перетворили б картку на
-   таблицю з шапкою на кожному рядку. */
-.duo-h { color: var(--oi-muted); font-size: var(--oi-fs-xs); }
+/* «Як росте»: день, з яким порівнюємо, — рискою поверх кривої. */
+.chart-cut { position: absolute; inset-block: var(--oi-gap) 40px; inset-inline-start: var(--oi-x, 0); border-inline-start: var(--oi-rule-strong) dashed var(--oi-text); pointer-events: none; }
+.growth-flow li { align-items: center; }
+.growth-flow li > :first-child { flex: 0 0 5ch; }
+.growth-bars { flex: 1 1 auto; display: grid; gap: 3px; }
+.growth-bar { height: var(--oi-gap-sm); width: var(--oi-fill); min-width: 2px; border-radius: 2px; background: var(--oi-c); }
+/* Мінус — штриховкою: колір уже зайнятий відповіддю «внесено чи наросло». */
+.growth-bar.neg { background: repeating-linear-gradient(135deg, var(--oi-c) 0 3px, transparent 3px 6px); }
 
 .rule-top {
   border-top: var(--oi-rule) solid var(--oi-rule-hair);

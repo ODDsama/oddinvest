@@ -608,6 +608,11 @@ type SettingsDoc struct {
 	// ReinvestRank — критерій ранжування помічника:
 	// plan (за замовчуванням) | rate | short | ladder.
 	ReinvestRank string `json:"reinvest_rank,omitempty"`
+	// SplitLevelPct — як ділити нові гроші між видами: 100 — туди, де
+	// бракує, 0 — рівно за цільовими частками, між ними — суміш. nil = 100.
+	// Одне правило на розкладку, маршрут, прогноз і «Балансир» (splitLevel
+	// у engine/state_rebalance.go).
+	SplitLevelPct *float64 `json:"split_level_pct,omitempty"`
 	// Вклад як інструмент реінвесту. DepositMin* — мінімальне вкладення у
 	// валюті (мажорні одиниці): нижче цієї суми простій валюти «до реінвесту»
 	// не готовий, і саме ця сума — крок поради «відкрити новий вклад».
