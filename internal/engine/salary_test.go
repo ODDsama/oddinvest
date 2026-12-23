@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -150,12 +151,14 @@ func TestSalaryOnlyMyBrokers(t *testing.T) {
 	if err := st.ReplaceDirectory(ctx, secs, now); err != nil {
 		t.Fatal(err)
 	}
-	id, err := st.AddBroker(ctx, "inzhur")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetBrokerQuoteSource(ctx, id, "Inzhur"); err != nil {
-		t.Fatal(err)
+	for name, source := range map[string]string{"inzhur": "Inzhur", "privat24": "Privat24"} {
+		id, err := st.AddBroker(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetBrokerQuoteSource(ctx, id, source); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e := New(st, slog.New(slog.DiscardHandler))
 	check := func(name string, stale bool, want ...string) {
@@ -190,7 +193,9 @@ func TestSalaryOnlyMyBrokers(t *testing.T) {
 			return store.Quote{ISIN: isin, Source: source, Date: date, PriceMinor: 101_000,
 				Currency: money.UAH, Origin: store.QuoteOriginFinomo}
 		}
-		if err := st.SaveQuotes(ctx, []store.Quote{q(mine, "Inzhur", c.quoted),
+		cheap := q(mine, "Privat24", c.quoted)
+		cheap.PriceMinor = 100_500
+		if err := st.SaveQuotes(ctx, []store.Quote{q(mine, "Inzhur", c.quoted), cheap, q(mine, "BtcBroker", c.quoted),
 			q(other, "BtcBroker", c.quoted),
 			q(gone, "Inzhur", "2026-08-01")}); err != nil { // продавали, та вже ні
 			t.Fatal(err)
@@ -199,5 +204,21 @@ func TestSalaryOnlyMyBrokers(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(c.name, c.stale, mine)
+		doc, err := e.Salary(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Чужий BtcBroker не названий; дешевший свій — перший; давня ціна
+		// ціною не стає.
+		var names []string
+		for _, s := range doc.Papers[0].Sellers {
+			names = append(names, s.Name)
+			if s.CostUAH.IsZero() != c.stale {
+				t.Errorf("%s: ціна в %s — %v", c.name, s.Name, s.CostUAH)
+			}
+		}
+		if !slices.Equal(names, []string{"privat24", "inzhur"}) {
+			t.Errorf("%s: продавці %v", c.name, names)
+		}
 	}
 }
