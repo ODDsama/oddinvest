@@ -13,7 +13,7 @@
 // повертаються: набране зникало б від погляду в інше вікно.
 
 import {
-  esc, uah0, pct, monthYear, monthYearGen, monthShort, plural,
+  esc, uah0, uah2, pct, monthYear, monthYearGen, monthShort, plural,
 } from "../format.js";
 import { tile, empty, legend } from "../components.js";
 import { range } from "../fields.js";
@@ -122,6 +122,15 @@ const qtyText = (p) => {
   return q ? `${q.toLocaleString("uk")} шт · ${uah0(cost(p, q))}` : `${uah0(cost(p, 1))} за шт`;
 };
 
+/** Усі свої брокери з цим папером: купувати можна там, де вже є гроші, а не
+ *  лише там, де найдешевше. */
+function sellersHTML(p) {
+  if (!p.sellers) return "";
+  const list = p.sellers.map((s) => esc(s.name)
+    + (s.cost_uah ? ` <b>${uah2(s.cost_uah / data.batch)}</b>` : "")).join(" · ");
+  return `<div class="sub">${data.quotes_stale ? "Продавали" : "Продають"}: ${list}</div>`;
+}
+
 function paperHTML(p) {
   const i = data.papers.indexOf(p);
   const facts = [
@@ -130,12 +139,13 @@ function paperHTML(p) {
     (p.nominal_pct !== p.real_pct ? `${pct(p.nominal_pct)} номінальних, ` : "") + `${pct(p.real_pct)} реальних`,
     `платить: ${payMonths(p)}`,
     p.maturity && `до ${monthYearGen(p.maturity)}`,
-    p.where || (p.kind === "bond" && "ціна наближена: номінал і НКД"),
+    p.kind === "bond" && !(p.sellers || []).some((s) => s.cost_uah) && "ціна наближена: номінал і НКД",
   ].filter(Boolean).map(esc).join(" · ");
   return `<div class="salary-paper" data-paper="${i}">
     <div class="salary-head"><b>${esc(p.label)}</b><span data-qty>${qtyText(p)}</span></div>
     <div class="sub">${facts}${p.over_limit
     ? ` · <span class="t-warn">понад твій ліміт</span>` : ""}</div>
+    ${sellersHTML(p)}
     ${range("salary_qty", "Штук", { max: maxQty(p), value: picks.get(p.label) || 0 })}</div>`;
 }
 

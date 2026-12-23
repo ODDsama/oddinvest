@@ -66,15 +66,23 @@ type SalaryPaper struct {
 	Label    string `json:"label"`
 	Currency string `json:"currency"`
 	Maturity string `json:"maturity,omitempty"`
-	// Where — у кого ця ціна; порожньо, коли ціна наближена (номінал + НКД).
-	Where      string  `json:"where,omitempty"`
-	NominalPct float64 `json:"nominal_pct" money:"ruler=real_pct"`
-	RealPct    float64 `json:"real_pct"`
+	// Sellers — свої брокери, що продають папір, дешевші першими. Ціни
+	// немає в жодного — отже, CostUAH наближена (номінал + НКД).
+	Sellers    []SalarySeller `json:"sellers,omitempty"`
+	NominalPct float64        `json:"nominal_pct" money:"ruler=real_pct"`
+	RealPct    float64        `json:"real_pct"`
 	// OverLimit — папір чи його рік уже понад ліміт концентрації.
 	OverLimit bool        `json:"over_limit,omitempty"`
 	CostUAH   state.Money `json:"cost_uah"`
 	// PaysUAH — дохід по місяцях, індекси ті самі, що в SalaryDoc.Months.
 	PaysUAH []state.Money `json:"pays_uah"`
+}
+
+// SalarySeller — брокер і його ціна за Batch штук. Без ціни — продавав під
+// час останнього обходу, а той уже задавній.
+type SalarySeller struct {
+	Name    string      `json:"name"`
+	CostUAH state.Money `json:"cost_uah,omitzero"`
 }
 
 // SalaryDoc — відповідь GET /api/salary.
@@ -126,11 +134,11 @@ func (e *Engine) Salary(ctx context.Context, now time.Time) (*SalaryDoc, error) 
 	// Зі свіжим обходом поради вже без недоступних паперів. З давнім вони
 	// вертають увесь довідник, і тут це означало б повзунки для паперів,
 	// яких у жодного свого брокера не було.
-	if out.QuotesStale {
-		sold := quotes.soldAtSweep()
-		out.AnyBond = sold == nil
+	sellers := quotes.sellers(today)
+	out.AnyBond = out.QuotesStale && (quotes.sweptOn == "" || len(quotes.Mine) == 0)
+	if out.QuotesStale && !out.AnyBond {
 		sug = slices.DeleteFunc(sug, func(s suggestion) bool {
-			return s.Kind == "bond" && sold != nil && !sold[s.ISIN]
+			return s.Kind == "bond" && len(sellers[s.ISIN]) == 0
 		})
 	}
 	isins := []string{}
@@ -174,13 +182,21 @@ func (e *Engine) Salary(ctx context.Context, now time.Time) (*SalaryDoc, error) 
 			return nil, err
 		}
 		p := SalaryPaper{Kind: s.Kind, Label: s.Label, Currency: s.Currency, Maturity: s.Maturity,
-			Where:      cmp.Or(s.CostWhereLabel, s.CostWhere),
 			NominalPct: s.NominalPct, RealPct: s.RealPct, OverLimit: s.overLimit,
 			CostUAH: state.Major(runwayUAH(src.rates, cost.Amount()*salaryBatch, s.Currency), money.UAH),
 			PaysUAH: make([]state.Money, salaryMonths)}
 		// Без курсу валюти папір коштував би нуль.
 		if p.CostUAH.IsZero() {
 			continue
+		}
+		if s.Kind == "bond" {
+			for _, q := range sellers[s.ISIN] {
+				sl := SalarySeller{Name: quotes.Mine[q.Source]}
+				if quoteFresh(q, today) {
+					sl.CostUAH = state.Major(runwayUAH(src.rates, q.PriceMinor*salaryBatch, q.Currency), money.UAH)
+				}
+				p.Sellers = append(p.Sellers, sl)
+			}
 		}
 		for m, v := range minor {
 			p.PaysUAH[m] = state.Major(runwayUAH(src.rates, v, s.Currency), money.UAH)

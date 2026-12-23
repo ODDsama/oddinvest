@@ -75,24 +75,23 @@ type quoteBook struct {
 	sweptOn domain.Date
 }
 
-// soldAtSweep — папери, які продавав хтось зі СВОЇХ під час останнього
-// повного обходу. nil — обходу не було або не зіставлено жодного брокера,
-// тож сказати нема чого.
+// sellers — хто зі СВОЇХ продає кожен папір, дешевші першими.
 //
-// Це слабше за hideUnpriced: давній обхід не доводить, що папір купиш
-// сьогодні, і ціни з нього не беруться. Але де вибір лише між «тоді
-// продавали» і «весь довідник НБУ», перше ближче до правди, — за умови, що
-// екран каже, від якого це дня. Ціна, вписана руками після обходу, теж
-// рахується.
-func (b quoteBook) soldAtSweep() map[string]bool {
-	if b.sweptOn == "" || len(b.Mine) == 0 {
-		return nil
-	}
-	since := b.sweptOn.AddDays(-QuoteFreshDays)
-	out := map[string]bool{}
-	for _, q := range b.All {
-		if _, ok := b.Mine[q.Source]; ok && !q.Date.Before(since) {
-			out[q.ISIN] = true
+// Доки обхід свіжий — лише свіжі ціни. Далі ще й ті, хто продавав під час
+// останнього повного обходу. Це слабше за hideUnpriced: давній обхід не
+// доводить, що папір купиш сьогодні, і ціни з нього не беруться. Але де
+// вибір лише між «тоді продавали» і «весь довідник НБУ», перше ближче до
+// правди, — за умови, що екран каже, від якого це дня.
+func (b quoteBook) sellers(on domain.Date) map[string][]*store.Quote {
+	out := map[string][]*store.Quote{}
+	for i := range b.All {
+		q := &b.All[i]
+		if _, ok := b.Mine[q.Source]; !ok {
+			continue
+		}
+		atSweep := !b.sweptFresh && b.sweptOn != "" && !q.Date.Before(b.sweptOn.AddDays(-QuoteFreshDays))
+		if quoteFresh(q, on) || atSweep {
+			out[q.ISIN] = append(out[q.ISIN], q)
 		}
 	}
 	return out
