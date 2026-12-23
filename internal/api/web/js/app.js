@@ -112,10 +112,12 @@ const VIEWS = {
 
 
   "portfolio/all/positions": portfolio.positions,
-  "portfolio/all/growth": portfolio.growth,
   "portfolio/all/time": portfolio.time,
   "portfolio/all/salary": portfolio.salary,
   "portfolio/all/period": portfolio.period,
+  "portfolio/all/month": portfolio.month,
+  "portfolio/all/year": portfolio.year,
+  "portfolio/all/tax": portfolio.tax,
   "portfolio/all/structure": portfolio.structure,
   "portfolio/all/limits": portfolio.limits,
   "portfolio/all/shock": portfolio.shock,
@@ -1463,11 +1465,17 @@ export class OddInvestApp extends HTMLElement {
     // Рейка з одного елемента показувала б вибір там, де вибору немає, —
     // лишається сама лінійка.
     const solo = panes.length < 2;
+    const link = (cls, p, label, on) =>
+      `<a class="${cls}" href="#/${this._tab}/${seg(this._item)}/${p.key}"${
+        on ? ` aria-current="true"` : ""}>${esc(label)}</a>`;
+    // Сторінки однієї групи — другим рядком (довід при PANE_SETS у nav.js).
+    const head = (panes.find((p) => p.key === this._pane) || {}).of || this._pane;
+    const views = panes.filter((p) => p.key === head || p.of === head);
     const rail = `<nav class="panes${solo ? " solo" : ""}" aria-label="Панелі">${
-      solo ? "" : panes.map((p) =>
-        `<a class="pane-l" href="#/${this._tab}/${seg(this._item)}/${p.key}"${
-          p.key === this._pane ? ` aria-current="true"` : ""}>${esc(p.label)}</a>`).join("")
-    }</nav>`;
+      solo ? "" : panes.filter((p) => !p.of && !p.off)
+        .map((p) => link("pane-l", p, p.label, p.key === head)).join("")
+    }</nav>${views.length < 2 ? "" : `<nav class="views" aria-label="Види">${
+      views.map((p) => link("view-l", p, p.view || p.label, p.key === this._pane)).join("")}</nav>`}`;
     return `<div class="insp-h">
       ${pill}
       <h1 class="insp-t">${esc(row ? row.name : "")}</h1>
@@ -1481,7 +1489,7 @@ export class OddInvestApp extends HTMLElement {
     this._wireRail(main);
   }
 
-  // Рейка панелей ширша за вузький екран — у «Портфеля цілком» їх десять.
+  // Рейка панелей буває ширша за вузький екран.
   // Прокрутка по горизонталі лишається (довід у base.css при .panes), але
   // доти ніщо не казало, що праворуч є ще: людина бачила пʼять панелей і
   // вважала, що це всі. Тепер активна панель прокручується у видиме, а край,

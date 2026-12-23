@@ -1,4 +1,6 @@
-// Як росте: крива з добових знімків і таблиця-архів під нею.
+// Добові знімки: факт проти плану й таблиця-архів. Стоять під «Машиною
+// часу»; крива капіталу по днях звідси пішла (2026-12-23) — стрічка показує
+// те саме минуле.
 
 import { esc, curSym, plural, pct, uah2 as fmtUAH, cur2 as fmtCur } from "../format.js";
 import { infoBtn } from "../info.js";
@@ -30,9 +32,6 @@ function tipRows(tip, i, extra) {
   return `<div><b>${esc(when)}</b></div>${list}${extra || ""}`;
 }
 
-const capTipHTML = (i) => tipRows(capTip, i, capTip
-  ? `<div class="r tot"><span>Разом</span><b>${tipMoney(capTip.total[i])}</b></div>` : "");
-
 const planTipHTML = (i) => tipRows(planTip, i);
 
 // ---------- склад і структура ----------
@@ -50,52 +49,10 @@ export function snapNonZero(s) {
     (s.goals_uah || 0) > 0 || (s.npf_uah || 0) > 0;
 }
 
-// Собівартість дня зі ЗНІМКА: облігації + фонди + вклади + резерв.
-//
-// invested_uah — це ЛИШЕ облігації (рахується циклом по позиціях ОВДП),
-// тож саме по собі воно не «скільки я вклав». deposits_uah — внесені
-// гроші, тобто водночас і вартість, і собівартість. Бракувало фондів, і
-// саме заради цього зʼявилась колонка funds_cost_uah (міграція 0018).
-// Резерв — той самий випадок, що й вклад: скільки поклав, стільки й
-// коштує, тож у собівартість він входить сам собою і розриву не додає.
-//
-// Це НЕ те саме, що marketCostUAH у format.js, і різниця тут навмисна за
-// двома вимірами одразу. Знаменник: там лише те, що переоцінюється
-// (ОВДП + фонди), бо там питання — «наскільки вартість розійшлась із
-// ціною купівлі». Джерело: там документ стану на сьогодні, тут рядок
-// знімка за кожен день, тобто те, що було записане тоді. Доти обидві
-// формули стояли безіменні на сусідніх вкладках, і будь-яка розбіжність
-// їхніх чисел читалась як поломка, а не як два різні питання.
-//
-// null, якщо фонди є, а їхньої собівартості в знімку ще не писали: без
-// неї сума занижена рівно на вартість фондів, і різниця з капіталом
-// прочиталась би як прибуток, якого не було.
-// НПФ — рівно той самий випадок, що фонди, і найдорожчий із усіх: внески
-// відрізняються від вартості, тож без npf_cost_uah у цій сумі прибуток на
-// кривій завищився б на ВЕСЬ пенсійний баланс. Охорона на рядок нижче
-// дзеркалить фондову: якщо пенсійні активи в знімку є, а їхньої
-// собівартості тоді не писали, чесніше не малювати прибуток зовсім, ніж
-// намалювати завищений.
-//
-// «Внесено» на картці «Факт vs план» звідси БІЛЬШЕ НЕ рахується: там
-// external_uah — зовнішні гроші від сервера (engine/snapshots.go), що
-// міряються на межі інструмента. Ця сума лишилась тим, чим була від
-// початку: пунктиром собівартості на «Капіталі».
-function snapCostUAH(s) {
-  if ((s.funds_uah || 0) > 0 && !(s.funds_cost_uah > 0)) return null;
-  if ((s.npf_uah || 0) > 0 && !(s.npf_cost_uah > 0)) return null;
-  return (s.invested_uah || 0) + (s.funds_cost_uah || 0) + (s.deposits_uah || 0) +
-    (s.reserve_uah || 0) + (s.goals_uah || 0) + (s.npf_cost_uah || 0);
-}
-
 const RANGE_KEY = "oddinvest.planRange";
 const planRange = () => pref(RANGE_KEY, ["month", "all"], "month");
 
-// Вікно «Капіталу». За замовчуванням — уся історія: крива відповідає на
-// «як росте», і першим має бути видно весь шлях, а не останній місяць.
-// Ключ окремий від планового: це два різні питання, і перемикання одного
-// не має тягнути за собою другий.
-const CAP_KEY = "oi.capital.range";
+// Вікна кривої «Як росло» позиції (rangeCut). За замовчуванням — уся історія.
 const CAP_RANGES = [
   { v: 1, t: "місяць" },
   { v: 3, t: "квартал" },
@@ -136,7 +93,7 @@ export function rangeCut(all, key) {
 const daysInMonth = (ds) => { const p = ds.split("-"); return new Date(+p[0], +p[1], 0).getDate(); };
 
 // Дані для підказок: будуються разом із графіками, читаються проводкою.
-let capTip = null, planTip = null;
+let planTip = null;
 
 // Порожні знімки до появи портфеля (зроблені автоматично о 06:10 ще без
 // даних) не малюємо — інакше вони «якорять» графік у нулі й лінія
@@ -152,82 +109,6 @@ function tooShortHTML(title, key, n) {
     ${empty("", `Крива будується з добових знімків (пишуться щодня о 06:10), а остання точка —
       стан на зараз. Потрібно ≥2 точки з даними — наразі ${n}. Порожні знімки до появи
       портфеля не рахуються.`)}</div>`;
-}
-
-// ---------- картка 1: з чого складається капітал ----------
-
-// Смугами, а не лініями: верхня межа стосу — увесь капітал, число, якого
-// на лініях від нуля не прочитати. І новий інструмент більше не «зʼявляється
-// в повітрі» — його смуга просто починає рости від нуля.
-function capitalCardHTML(ctx, allSnaps) {
-  const { points: snaps, seg } = rangeCut(allSnaps, CAP_KEY);
-  const head = `<h2 class="card-head">
-    <span>Капітал ${infoBtn("capital")}</span>
-    ${seg}</h2>`;
-  if (snaps.length < 2) {
-    return `<div class="card">${head}${empty("",
-      `Для цього вікна замало точок — наразі ${snaps.length}. Візьми ширше.`)}</div>`;
-  }
-
-  const dates = snaps.map((s) => s.date);
-  const areas = [
-    // Номінал + накопичений купон — той самий склад, що в капіталі. У знімках,
-    // старших за колонку купона (0063), він −1 і додає нуль: смуга там
-    // просто номінальна, і сходинка на даті міграції — чесна.
-    { name: "ОВДП (номінал + купон)", color: "var(--oi-series-nominal)", area: true,
-      values: snaps.map((s) => (s.nominal_uah_eq || 0) + Math.max(0, s.accrued_uah || 0)) },
-    { name: "Фонди", color: "var(--oi-series-funds)", area: true, values: snaps.map((s) => s.funds_uah || 0) },
-    // НПФ — серед працюючих, а не поруч із резервом: він компаундиться, він
-    // просто неліквідний. Порядок стосу читається як «що працює → що ні».
-    { name: "НПФ", color: "var(--oi-series-npf)", area: true, values: snaps.map((s) => s.npf_uah || 0) },
-    { name: "Вклади", color: "var(--oi-series-deposits)", area: true, values: snaps.map((s) => s.deposits_uah || 0) },
-    // Резерв — верхньою смугою: він не працює, тож логічно лежить над
-    // тим, що працює, і його внесок у стос видно окремо.
-    { name: "Резерв", color: "var(--oi-series-reserve)", area: true, values: snaps.map((s) => s.reserve_uah || 0) },
-    // Цілі накопичення — поруч із резервом і з того самого доводу: вони теж
-    // не працюють. Окремою смугою, а не разом із ним: подушку тримають, ЩОБ
-    // не витратити, а ціль — щоб витратити у названу дату, і спільна смуга
-    // сховала б, скільки з відкладеного піде назад у життя.
-    { name: "Цілі", color: "var(--oi-series-goals)", area: true, values: snaps.map((s) => s.goals_uah || 0) },
-  ].filter((s) => s.values.some((v) => v > 0));
-
-  const cost = snaps.map(snapCostUAH);
-  // Чистий капітал — ЛІНІЯ поверх стосу, а не смуга в ньому: борг має
-  // протилежний знак, і смугою його намалювати не можна взагалі. Лінія
-  // йде НИЖЧЕ верхньої межі стосу рівно на те, що винен, і саме ця
-  // відстань — головне, що тут видно.
-  //
-  // Мовчить, доки боргів не було: нуль у старих рядках означає «тоді не
-  // рахували», а не «тоді не було», і намальований від нуля він читався б
-  // як обвал капіталу в день, коли просто зʼявилась колонка.
-  const net = snaps.map((s) => (s.net_worth_uah > 0 ? s.net_worth_uah : null));
-  const series = areas
-    .concat(cost.some((v) => v != null)
-      ? [{ name: "Собівартість", color: "var(--oi-series-neutral)", values: cost, dash: true }] : [])
-    .concat(net.some((v) => v != null)
-      ? [{ name: "Чистий капітал", color: "var(--oi-series-networth)", values: net }] : []);
-
-  capTip = {
-    dates, series, live: snaps.map((s) => !!s.live),
-    total: snaps.map((_, i) => areas.reduce((sum, a) => sum + a.values[i], 0)), cost,
-  };
-  const frame = fluid(
-    (w, h) => seriesChart(dates, series, { width: w, height: h, label: "Структура капіталу по днях" }).svg,
-    { cls: "tall", onMount: (box) => wireChartTips(box.closest(".chart-wrap"), capTipHTML) });
-  const legend = seriesLegend(series);
-  const gain = cost[cost.length - 1] != null
-    ? capTip.total[capTip.total.length - 1] - cost[cost.length - 1] : null;
-  // Розрив може бути й відʼємним — тоді це збиток, і називати його
-  // «заробітком зі знаком мінус» означало б змусити читати мінус двічі.
-  const gainLine = gain == null
-    ? `Лінія собівартості починається там, звідки її записують у знімок: домальовувати минуле заднім числом означало б вигадати історію.`
-    : gain >= 0
-      ? `Розрив між верхом смуг і пунктиром — заробіток: зараз <b>${fmtUAH(gain)}</b>.`
-      : `Зараз капітал НИЖЧЕ за вкладене на <b>${fmtUAH(-gain)}</b> — пунктир іде поверх смуг.`;
-  return `<div class="card">${head}
-    <div class="chart-wrap">${frame}<div class="chart-tip" data-tip="cap"></div></div>
-    <div class="lg">${legend}</div>
-    <div class="sub">Смуги складаються одна на одну, тож верхня межа — увесь капітал. ${gainLine}</div></div>`;
 }
 
 // ---------- картка 2: чи встигаю за планом ----------
@@ -327,8 +208,8 @@ export async function chartBlockHTML(ctx) {
   // перечитується сама.
   const snaps = usableSnaps(await ctx.soft("snapshots?live=1", []));
   snapsCache = snaps;
-  capTip = planTip = null;
-  if (snaps.length < 2) return tooShortHTML("Капітал", "capital", snaps.length);
+  planTip = null;
+  if (snaps.length < 2) return tooShortHTML("Факт vs план", "plan", snaps.length);
 
   const sum = ctx.summary || {};
   const x = sum.xirr || {}, rz = sum.realized || {};
@@ -346,7 +227,7 @@ export async function chartBlockHTML(ctx) {
       ? `Результат за фактом: <b>${gp.join(" · ")}</b>. Річна ставка (XIRR) зʼявиться, коли
          вкладені гроші попрацюють досить довго: ${age.join(" · ")} днів`
       : `Фактична дохідність (XIRR) зʼявиться, коли буде що міряти`;
-  return `${capitalCardHTML(ctx, snaps)}${planCardHTML(ctx, snaps)}
+  return `${planCardHTML(ctx, snaps)}
     <div class="card"><div class="sub">${xirrLine}</div></div>`;
 }
 
@@ -359,7 +240,6 @@ export async function chartBlockHTML(ctx) {
 // коли смуги влучання з'явились.
 export function wireHistory(ctx, main) {
   wirePrefs(main, ctx, RANGE_KEY);
-  wirePrefs(main, ctx, CAP_KEY);
 }
 
 export function snapshotsTableHTML(ctx) {

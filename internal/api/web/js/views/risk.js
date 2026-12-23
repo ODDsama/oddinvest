@@ -1,39 +1,19 @@
-// Чим ризикую: розклад по брокерах і валютах, ребалансування,
+// Чим ризикую: ребалансування, концентрація,
 // ліквідність, процентний ризик, бенчмарк і драбина.
 
 import {
   esc, curSym, dayMonth, pct, pp, uah2 as fmtUAH, cur2 as fmtCur,
-  fundsCost, marketCostUAH, uahSharePct, uahTargetPct,
+  fundsCost, marketCostUAH,
 } from "../format.js";
 import { eq } from "../currency.js";
 import { infoBtn } from "../info.js";
 import { opsGrid } from "../grid.js";
-import { svgBars, svgGrouped, svgDonut, fluid } from "../charts.js";
+import { svgBars, svgGrouped, fluid } from "../charts.js";
 import { tile, yieldNote, yieldPair, needsSetting, empty, legend, kindPill } from "../components.js";
 import { routeFor } from "../routes.js";
 import { disclosure } from "../disclosure.js";
 import { KIND_GROUP, kindMoneyUAH } from "../constants.js";
 
-
-// Кільце часток вкладеного капіталу по брокерах. Малюємо SVG-donut
-// руками (без зовнішніх бібліотек): кожен сегмент — коло зі stroke-
-// dasharray, зсунуте на суму попередніх. Група повернута на -90°, щоб
-// старт був угорі.
-export function brokerDonutHTML(ctx) {
-  const ibb = (ctx.summary || {}).invested_by_broker || {};
-  const names = Object.keys(ibb).filter((n) => ibb[n] > 0).sort((a, b) => ibb[b] - ibb[a]);
-  if (names.length < 2) return "";
-  const total = names.reduce((s, n) => s + ibb[n], 0);
-  const { svg, colors } = svgDonut(names.map((n) => ({ label: n, value: ibb[n] })));
-  const legend = names.map((n, i) => {
-    const pct = (ibb[n] / total) * 100;
-    return `<div class="pv-row"><span><i class="swatch" style="--oi-c:${colors[i]}"></i>${esc(n)}</span>
-      <span>${pct.toFixed(0)}% · ${fmtUAH(ibb[n])}</span></div>`;
-  }).join("");
-  return `<div class="card wide"><h4>Частки по брокерах ${infoBtn("broker")}</h4>
-    <div class="donut-row">${svg}<div class="donut-legend">${legend}</div></div>
-    <div class="sub">За вкладеним капіталом (вартість входу залишків).</div></div>`;
-}
 
 // Стовпчики драбини — форма повернень у часі. Живуть усередині картки
 // драбини, а не окремою: два блоки з однаковим заголовком «Драбина
@@ -44,29 +24,6 @@ function ladderBarsHTML(ctx) {
   return fluid((w, h) => svgBars(
     lad.map((r) => ({ label: String(r.year), value: r.uah })), { showVals: true, W: w, H: h }));
 }
-
-// Валютні частки проти цільових.
-export function currencyChartHTML(ctx) {
-  const s = ctx.summary || {}, st = s.settings || {};
-  const usdT = Number(st.usd_target_share_pct || 0), eurT = Number(st.eur_target_share_pct || 0);
-  if (!(usdT > 0 || eurT > 0)) return "";
-  // Гривня — залишок від валютних цілей, і виводить його format.js. Та сама
-  // формула знадобилась картці «Валюта за стратегією» на «Що купити», а
-  // третя копія віднімання розійшлася б із двома першими мовчки.
-  const groups = [
-    { label: "UAH", a: uahSharePct(s), b: uahTargetPct(s) },
-    { label: "USD", a: s.usd_share_pct || 0, b: usdT },
-    { label: "EUR", a: s.eur_share_pct || 0, b: eurT },
-  ];
-  return `<div class="card"><h4>Валюта: факт vs ціль ${infoBtn("currency")}</h4>${
-    fluid((w, h) => svgGrouped(groups, { W: w, H: h }))}
-    ${legend([
-      { color: "var(--oi-series-invested)", label: "факт" },
-      { color: "var(--oi-series-neutral)", label: "ціль" },
-    ])}</div>`;
-}
-
-
 
 /** Картка «з чого складається дохідність портфеля».
  *
@@ -271,19 +228,6 @@ export function yieldTilesHTML(ctx) {
   </div>`;
 }
 
-// Валютні частки й цілі — тут, а не окремою вкладкою «План»: це
-// характеристика того, ЩО ВЖЕ КУПЛЕНО, і читається вона поруч із
-// рештою складу, а не через клік.
-export function shareTilesHTML(ctx) {
-  const s0 = ctx.summary || {}, st = s0.settings || {};
-  const shareTile = (lbl, cur, tgt) => tile(lbl, (cur || 0).toFixed(1) + "%",
-    tgt ? `<div class="sub">ціль ${tgt}%</div>` : "");
-  return `<div class="tiles flush">
-    ${shareTile("Частка USD", s0.usd_share_pct, st.usd_target_share_pct)}
-    ${shareTile("Частка EUR", s0.eur_share_pct, st.eur_target_share_pct)}
-  </div>`;
-}
-
 // ---------- структура й ризик ----------
 // Валютне ребалансування: скільки бракує до цільових часток і чи це
 // взагалі досяжно (найдешевший папір може бути більший за цільову суму).
@@ -338,8 +282,7 @@ export function rebalanceCard(ctx) {
   }).join("");
   return `<div class="card"><h2>Валютне ребалансування</h2>
     <div class="note">Частки рахуються від УСЬОГО капіталу — папери,
-      фонди, вклади, резерв і НПФ, — тож це те саме число, що в плитці «Частка USD» вище.
-      Доти тут був інший знаменник, і два числа на одному екрані не сходились.</div>
+      фонди, вклади, резерв і НПФ, — тож це ті самі числа, що на карті вище «За валютою».</div>
     ${body}</div>`;
 }
 

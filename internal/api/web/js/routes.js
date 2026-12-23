@@ -52,6 +52,9 @@ export const markerKind = (item) =>
 // рядок, решта — на головну. Зациклитись це не може: HOME існує завжди.
 function fallback(parts) {
   const [a = ""] = parts;
+  // «Як росте» влилась у «Час» (2026-12-23) — єдина адреса, яку та
+  // перебудова прибрала.
+  if (parts.join("/") === "portfolio/all/growth") return "portfolio/all/time";
   if (FIRST.has(a)) return `${a}/${FIRST.get(a)}`;
   return HOME;
 }

@@ -610,29 +610,6 @@ export function svgInflowProfile(profile, actions = [], milestones = [], { W = W
     + `${yTicks}${xlabels}${areas}${incomeArea}${net}${total}${marks}${acts}${events}${hits}</svg>`;
 }
 
-/** Кільце часток. parts: [{label, value}] — уже відсортовані.
- *  Повертає {svg, colors}: легенду малює той, хто кличе, бо підпис
- *  частки в різних місцях різний (сума, відсоток, і те й те). */
-export function svgDonut(parts) {
-  // Тонше кільце: доти товщина штриха (22) майже дорівнювала радіусу (60),
-  // і форма читалась ближче до товстого бублика, ніж до лінії частки.
-  // Ширший радіус (64) заразом лишає більше повітря всередині — там, де
-  // в редизайні стоїть легенда.
-  const R = 64, WIDTH = 12, C = 2 * Math.PI * R;
-  const total = parts.reduce((s, p) => s + p.value, 0) || 1;
-  const colors = parts.map((_, i) => CAT_COLORS[i % CAT_COLORS.length]);
-  let acc = 0;
-  const arcs = parts.map((p, i) => {
-    const len = (p.value / total) * C;
-    const arc = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${colors[i]}" stroke-width="${WIDTH}"`
-      + ` stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-acc).toFixed(2)}"/>`;
-    acc += len;
-    return arc;
-  }).join("");
-  const svg = `<svg class="donut" viewBox="0 0 160 160" width="140" height="140">${arcs}</svg>`;
-  return { svg, colors };
-}
-
 /** Підказка під курсором для графіків, намальованих seriesChart.
  *
  *  wrap — контейнер, у якому лежать <svg> і <div class="chart-tip">.

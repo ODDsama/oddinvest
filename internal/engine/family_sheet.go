@@ -22,6 +22,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,6 +54,11 @@ type FamilyItem struct {
 	Revocable bool `json:"revocable,omitempty"`
 
 	uah int64
+	// Далі — для карти грошей (money_map.go); на аркуш не йде. id — рядок
+	// списку «Портфеля», accrued — накопичений купон чи відсотки, грн-екв.:
+	// у виписці установи їх немає, а в капіталі вони є.
+	id, cur string
+	accrued int64
 }
 
 // FamilyPlace — установа з усім, що в ній лежить.
@@ -100,6 +106,8 @@ func (e *Engine) FamilySheet(ctx context.Context, now time.Time) (*FamilySheet, 
 	return &out, nil
 }
 
+func goalItem(id int64) string { return "goal:" + strconv.FormatInt(id, 10) }
+
 func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 	arrived := domain.Arrived(src.statuses, today)
 	pools := buildEarmarkPools(src.termDeposits, arrived, today)
@@ -110,6 +118,13 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		goalName[g.ID] = g.Name
 	}
 
+	inUAH := func(minor int64, cur string) int64 {
+		u, err := fx.ToUAH(money.New(minor, cur), src.rates)
+		if err != nil {
+			return 0
+		}
+		return u.Amount()
+	}
 	places := map[string][]FamilyItem{}
 	// minor < 0 буває в журналі подушки чи цілі: зняли не звідти, куди
 	// клали. Рядок лишається від'ємним, бо інакше підсумок завищено.
@@ -117,9 +132,8 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		m := money.New(minor, cur)
 		j := ToMoneyJSON(m)
 		it.Amount = &j
-		if u, err := fx.ToUAH(m, src.rates); err == nil {
-			it.uah = u.Amount()
-		}
+		it.uah = inUAH(minor, cur)
+		it.cur = cur
 		places[place] = append(places[place], it)
 	}
 
@@ -137,12 +151,15 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 	}
 	for k, n := range qty {
 		l := byISIN[k.isin]
-		it := FamilyItem{Kind: "bond", Name: k.isin, Qty: n}
+		it := FamilyItem{Kind: "bond", Name: k.isin, Qty: n, id: "bond:" + k.isin}
 		if !l.Known {
 			places[k.place] = append(places[k.place], it)
 			continue
 		}
 		it.Until = l.Bond.Maturity
+		if acc, err := domain.EstimateAccrued(src.pays, k.isin, today); err == nil && acc != nil {
+			it.accrued = inUAH(acc.Amount()*n, acc.Currency().Code)
+		}
 		add(k.place, it, l.Bond.Nominal.Amount()*n, l.Bond.Nominal.Currency().Code)
 	}
 
@@ -156,7 +173,7 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 			continue
 		}
 		for b, v := range bought[f.Fund] {
-			it := FamilyItem{Kind: "fund", Name: f.Fund}
+			it := FamilyItem{Kind: "fund", Name: f.Fund, id: "fund:" + f.Fund}
 			// Сертифікати між двома брокерами діляться лише приблизно, за
 			// вкладеним, тож штук тоді не називаємо.
 			if len(bought[f.Fund]) == 1 {
@@ -172,7 +189,7 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		if p == nil || p.Units <= 0 {
 			continue
 		}
-		it := FamilyItem{Kind: "npf", Name: a.Name, Until: a.AccessDate}
+		it := FamilyItem{Kind: "npf", Name: a.Name, Until: a.AccessDate, id: "npf:" + a.Name}
 		place := cmp.Or(a.Administrator, "—")
 		if v := p.Value(); v > 0 {
 			add(place, it, v, cmp.Or(p.Currency, money.UAH))
@@ -185,9 +202,19 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		if !d.Active(today) || arrived(d.SyntheticISIN(), d.MaturityDate) {
 			continue
 		}
-		add(cmp.Or(d.Bank, "—"), FamilyItem{Kind: "deposit", Until: d.MaturityDate,
-			Reserve: d.IsReserve, Goal: goalName[d.GoalID], Revocable: d.Revocable},
-			d.BalanceAt(today), d.Currency)
+		it := FamilyItem{Kind: "deposit", Until: d.MaturityDate,
+			Reserve: d.IsReserve, Goal: goalName[d.GoalID], Revocable: d.Revocable}
+		switch {
+		case d.GoalID != 0:
+			it.id = goalItem(d.GoalID)
+		case d.IsReserve:
+			it.id = "reserve"
+		default:
+			// Вклади подушки й цілі стоять у капіталі лише тілом.
+			it.id = "deposit:" + strconv.FormatInt(d.ID, 10)
+			it.accrued = inUAH(d.AccruedNet(today), d.Currency)
+		}
+		add(cmp.Or(d.Bank, "—"), it, d.BalanceAt(today), d.Currency)
 	}
 
 	// Гроші подушки й цілей — нетто: поклав і зняв звідти ж дає нуль, а не
@@ -218,9 +245,9 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		if v == 0 {
 			continue
 		}
-		it := FamilyItem{Kind: "reserve", Place: k.where}
+		it := FamilyItem{Kind: "reserve", Place: k.where, id: "reserve"}
 		if k.goal != 0 {
-			it.Kind, it.Name = "goal", goalName[k.goal]
+			it.Kind, it.Name, it.id = "goal", goalName[k.goal], goalItem(k.goal)
 		}
 		add(k.bank, it, v, k.cur)
 	}
