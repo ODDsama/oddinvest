@@ -14,11 +14,6 @@
 // наборами колонок сюди НЕ повертаються — і сторінки виду тепер теж не
 // таблиці, а воронки.
 //
-// Плитки часток стоять лише на «Структурі». Повторити їх на всіх трьох
-// «ризикових» сторінках було б спокусливо — вони дешеві й доречні скрізь, —
-// але тоді «чим ризикую» починалося б із того самого, чим і «як
-// розкладене», і різниця між сторінками зникла б з першого екрана.
-//
 // «Скільки платить ринок» лишається в «Порівнянні», а не в складі: вона
 // відповідає рівно на «з чим порівняти», і в таблиці позицій була б блоком
 // не про її питання.
@@ -35,13 +30,13 @@ import {
   fxWindowHTML,
 } from "./money-cards.js";
 import { setFundOps, wireFundOps, fundStatementHTML, fundOpFormHTML } from "../fund-ops.js";
-import { setPref, pref, wirePrefs } from "../uistate.js";
+import { setPref } from "../uistate.js";
 import { goalCreateFormHTML, goalFields, goalBody } from "./goals.js";
 import {
   positionsTableHTML, loadPositionsData, wirePositionRows,
 } from "./positions.js";
 import {
-  yieldTilesHTML, yieldMixCard, shareTilesHTML, brokerDonutHTML, currencyChartHTML,
+  yieldTilesHTML, yieldMixCard,
   rebalanceCard, kindMixCard, concentrationCard, ladderTableHTML,
   liquidityCard, rateRiskCard, decisionsCard, marketCurveCard,
 } from "./risk.js";
@@ -54,39 +49,17 @@ import { householdHTML } from "./household.js";
 import { drawJournal } from "./journal.js";
 import { drawSalary } from "./salary.js";
 import { drawTimeline } from "./timeline.js";
+import { moneyMapCard, drawMoneyMap } from "./money-map.js";
 
 import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
 import { year as yearView } from "./year.js";
 
-// «ПЕРІОД» — ОДНА ПАНЕЛЬ ЗАМІСТЬ ЧОТИРЬОХ (ревізія 2026-10-03).
-//
-// «Що змінилось», «Підсумок місяця», «Рік у цифрах» і «Податки» стояли
-// чотирма сусідніми панелями й відповідали на одне питання — «що було за
-// період» — різними вікнами. У рейці з дванадцяти пунктів це читалось як
-// чотири різні розділи, і шукати «а скільки я вніс у березні» доводилось
-// навмання. Тепер вікно — перемикач усередині панелі, а вибір
-// запам'ятовується.
-//
-// Самі модулі не змінились: кожен малює себе у свій контейнер, як і
-// доти малював у панель. Перемикач лише вирішує, який із них.
-const PERIOD_KEY = "oddinvest.periodView";
-const PERIOD_VIEWS = [
-  { v: "changed", t: "Що змінилось", draw: changedView },
-  { v: "month", t: "Місяць", draw: monthView },
-  { v: "year", t: "Рік", draw: yearView },
-  { v: "tax", t: "Податки", draw: (ctx, el) => tax(ctx, el) },
-];
-
-export async function period(ctx, main) {
-  const cur = pref(PERIOD_KEY, PERIOD_VIEWS.map((w) => w.v), "changed");
-  const view = PERIOD_VIEWS.find((w) => w.v === cur);
-  main.innerHTML = `<div class="card"><span class="seg">${PERIOD_VIEWS.map((w) =>
-    `<button data-pref="${PERIOD_KEY}" value="${w.v}" aria-pressed="${w.v === cur}">${w.t}</button>`).join("")}
-    </span></div><div data-periodbody></div>`;
-  wirePrefs(main, ctx, PERIOD_KEY);
-  await view.draw(ctx, main.querySelector("[data-periodbody]"));
-}
+/** Що було за період: три вікна різної довжини. Вибирає їх другий рядок
+ *  рейки (nav.js), а не перемикач усередині. */
+export const period = changedView;
+export const month = monthView;
+export const year = yearView;
 
 /** Усе разом: та сама таблиця, що й була, з плитками дохідностей над нею.
  *  Єдина панель, де види стоять поруч і порівнюються.
@@ -112,30 +85,16 @@ export async function positions(ctx, main) {
   wireDisclosures(main);
 }
 
-/** Як росте: крива капіталу й таблиця знімків. Відповідає не «що я маю», а
- *  «звідки це взялось». */
-export async function growth(ctx, main) {
-  const chart = await chartBlockHTML(ctx);
-  main.innerHTML = `${chart}${snapshotsTableHTML(ctx)}`;
-  wireHistory(ctx, main);
-  wireDisclosures(main);
-}
-
-/** Як розкладене: брокери, валюти, види інструментів — і куди за
- *  стратегією підуть гроші цього місяця. Остання картка («Скільки чого за
- *  стратегією») стояла кроком «1 · Скільки й куди» на вкладці «Робота»;
- *  вкладку прибрано (ревізія 2026-10-03), а відповідь — про ту саму
- *  структуру, тож вона тут. */
+/** Де лежать гроші: карта, валюти, види — і куди за стратегією підуть гроші
+ *  цього місяця. */
 export async function structure(ctx, main) {
+  const map = await ctx.soft("money-map", null);
   main.innerHTML = `
-    ${shareTilesHTML(ctx)}
-    <div class="chart-grid">
-      ${brokerDonutHTML(ctx)}
-      ${currencyChartHTML(ctx)}
-    </div>
+    ${moneyMapCard()}
     ${rebalanceCard(ctx)}
     ${kindMixCard(ctx)}
     ${allocationCardHTML(ctx)}`;
+  drawMoneyMap(main, map);
   wireDisclosures(main);
 }
 
@@ -175,8 +134,18 @@ export async function runway(ctx, main) {
   wireDisclosures(main);
 }
 
-/** Одна стрічка від першої покупки до мети. */
-export const time = (ctx, main) => drawTimeline(ctx, main);
+/** Одна стрічка від першої покупки до мети, а під нею — чи встигаю за
+ *  планом і добові знімки. Послідовно, а не разом: стрічка домальовує свої
+ *  графіки сама (fitCharts), і чужа ще не вставлена рамка загубилась би. */
+export async function time(ctx, main) {
+  main.innerHTML = `<div></div><div></div>`;
+  const [strip, plan] = main.children;
+  await drawTimeline(ctx, strip);
+  const chart = await chartBlockHTML(ctx);
+  plan.innerHTML = `${chart}${snapshotsTableHTML(ctx)}`;
+  wireHistory(ctx, plan);
+  wireDisclosures(plan);
+}
 
 /** Дохід по місяцях і папери, якими його вирівняти. */
 export const salary = (ctx, main) => drawSalary(ctx, main);
@@ -193,10 +162,10 @@ export async function household(ctx, main) {
 /** Скільки з доходу забрала держава — грошима, а не ставкою.
  *
  *  Переїхала з «Грошей» (вкладку прибрано разом із рахунками, ревізія
- *  2026-10-03), тепер — вікно «Податки» панелі «Період»: власне вікно, а
- *  не картка в хвості місяця, бо сюди приходять раз на рік і
+ *  2026-10-03): власна сторінка серед «Записів», а не картка в хвості
+ *  місяця, бо сюди приходять раз на рік і
  *  цілеспрямовано, з декларацією перед очима. */
-async function tax(ctx, main) {
+export async function tax(ctx, main) {
   const x = await ctx.soft("tax?year=" + taxYear(), null);
   main.innerHTML = taxHTML(x);
 

@@ -59,7 +59,7 @@ async function entries(ctx, posData) {
       for (const p of panes) {
         const name = r.id === "all" ? t.label : r.name;
         out.push({
-          label: panes.length > 1 ? `${name} · ${p.label}` : name,
+          label: panes.length > 1 ? `${name} · ${p.off || !p.view ? p.label : `${p.label}: ${p.view}`}` : name,
           sub: r.id === "all" ? "" : t.label,
           href: `#/${t.key}/${seg(r.id)}/${p.key}`,
         });

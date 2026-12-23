@@ -138,6 +138,7 @@ const FALLBACK = {
   nope: HOME,
   "assets/bonds": HOME,
   "portfolio/nope/x": "portfolio/all/positions",
+  "portfolio/all/growth": "portfolio/all/time",
 };
 for (const [from, want] of Object.entries(FALLBACK)) {
   const got = land(from).addr;

@@ -29,7 +29,7 @@ export const KIND_ONE = {
   bond: "ОВДП", fund: "Фонд", npf: "НПФ", deposit: "Вклад", reserve: "Резерв",
   goal: "Ціль",
 };
-const KIND_MANY = {
+export const KIND_MANY = {
   bond: "ОВДП", fund: "Фонди", npf: "НПФ", deposit: "Вклади", reserve: "Резерв",
   goal: "Цілі",
 };
@@ -93,7 +93,7 @@ const row = (id, name, sub, value, meta, kind, metaTone = "") => ({
 export function portfolioRows(ctx, d) {
   const s = ctx.summary || {};
   const out = [row(
-    "all", "Портфель цілком", "як росте · період · структура · ризики",
+    "all", "Портфель цілком", "час · дохід · структура · ризики",
     uah0(capitalUAH(s)),
     s.blended_yield_real_pct ? pct(s.blended_yield_real_pct) : "—",
     "all", s.blended_yield_real_pct > 0 ? "ok" : "",
