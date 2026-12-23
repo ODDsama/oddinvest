@@ -1937,10 +1937,9 @@ td.num .sale-f { text-align: right; }
   font-size: var(--oi-fs-sm);
   text-align: left;
 }
-.map-tile.leaf { padding: var(--oi-gap-xs) var(--oi-gap-sm); background: var(--oi-c); color: var(--oi-on-accent); text-decoration: none; }
-.map-bit { background: var(--oi-c); }
-.map-tile > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-tile > .map-name { font-weight: var(--oi-fw-medium); }
+.map-tile.leaf, .map-bit { overflow: hidden; padding: var(--oi-gap-xs) var(--oi-gap-sm); background: var(--oi-c); color: var(--oi-on-accent); font-style: normal; text-decoration: none; }
+.map-tile > span, .map-bit > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-tile > .map-name, .map-bit > .map-name { font-weight: var(--oi-fw-medium); }
 /* Кнопка центрує вміст по вертикалі, тож назва стоїть абсолютно — інакше
    вона опинялась посередині, під плитками. */
 button.map-tile > .map-name { position: absolute; top: 0; left: 0; right: 0; padding: 0 var(--oi-gap-sm); line-height: 22px; }

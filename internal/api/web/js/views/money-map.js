@@ -89,6 +89,20 @@ const spot = (r, kind = "") => `style="--oi-x:${r.x.toFixed(1)}px;--oi-y:${r.y.t
   KIND_COLOR[kind] || "transparent"}"`;
 const share = (it) => pct(it.share_pct, 1);
 
+/** Підпис на плитці — скільки влізе: назва, під нею сума. ISIN на вузькій
+ *  плитці стоїть хвостом: початок у всіх паперів однаковий, і обрізаний
+ *  «UA40002…» не відрізняв би їх одне від одного. */
+function tileText(r, name, sum) {
+  if (r.w < 56 || r.h < 24) return "";
+  const text = r.it.kind === "bond" && r.w < 116 ? `…${name.slice(-4)}` : name;
+  return `<span class="map-name">${esc(text)}</span>${
+    r.w >= 76 && r.h >= 44 ? `<span>${sum}</span>` : ""}`;
+}
+
+/** Назва речі на загальній карті. Безіменний резерв під заголовком «Резерв»
+ *  зветься місцем, де лежить, — інакше плитка повторювала б заголовок. */
+const bitName = (it) => (axis() === "kind" && !it.name ? leafSub(it) : leafName(it));
+
 /** Уся карта: частина — кнопка, речі в ній — кольорові клаптики. */
 function groupsHTML(w, h) {
   return layout(data[axis()], 0, 0, w, h).map((r) => {
@@ -96,7 +110,9 @@ function groupsHTML(w, h) {
     const label = r.w > 70 && r.h > HEAD + 12;
     const top = label ? HEAD : 0;
     const bits = layout(r.it.items, 0, top, r.w - GAP, r.h - GAP - top).map((b) =>
-      `<i class="map-bit${b.it.over ? " over" : ""}" ${spot(b, b.it.kind)}></i>`).join("");
+      `<i class="map-bit${b.it.over ? " over" : ""}" ${spot(b, b.it.kind)}
+      title="${esc(`${leafName(b.it)} · ${leafSub(b.it)} · ${uah0(b.it.amount)}`)}">${
+  tileText(b, bitName(b.it), uah0(b.it.amount))}</i>`).join("");
     return `<button type="button" class="map-tile${r.it.over ? " over" : ""}" data-map-in="${esc(r.it.key)}"
       ${spot(r)} aria-label="${esc(`${name}: ${uah0(r.it.amount)}, ${share(r.it)}`)}"
       title="${esc(`${name} · ${uah0(r.it.amount)} · ${share(r.it)}`)}">${
@@ -110,8 +126,7 @@ function leavesHTML(w, h) {
     href="${href(r.it)}" ${spot(r, r.it.kind)}
     title="${esc(`${leafName(r.it)} · ${leafSub(r.it)} · ${uah0(r.it.amount)}`)}"
     aria-label="${esc(`${leafName(r.it)}: ${uah0(r.it.amount)}, ${share(r.it)}`)}">${
-  r.w > 70 && r.h > 28 ? `<span class="map-name">${esc(leafName(r.it))}</span>` : ""}${
-  r.w > 70 && r.h > 50 ? `<span>${uah0(r.it.amount)} · ${share(r.it)}</span>` : ""}</a>`).join("");
+  tileText(r, leafName(r.it), `${uah0(r.it.amount)} · ${share(r.it)}`)}</a>`).join("");
 }
 
 const overHTML = (it) => (it.over
