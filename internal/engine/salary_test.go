@@ -129,3 +129,75 @@ func TestSalaryFunds(t *testing.T) {
 		}
 	}
 }
+
+// Папір, якого не продає жоден свій брокер, повзунка не має — і за свіжих
+// цін, і за давніх. Фільтр порад за давніх цін вимикається, і сторінка
+// показувала весь довідник.
+func TestSalaryOnlyMyBrokers(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	const mine, other, gone = "UA4000000001", "UA4000000002", "UA4000000003"
+	var secs []nbu.Security
+	for _, isin := range []string{mine, other, gone} {
+		secs = append(secs, nbu.Security{
+			Bond: domain.Bond{ISIN: isin, Nominal: money.New(100_000, money.UAH), RateBP: 1600, Maturity: "2028-06-07"},
+			Payments: []domain.Payment{
+				{ISIN: isin, PayDate: "2027-06-09", Type: domain.PayCoupon, PerBond: money.New(8_000, money.UAH)},
+				{ISIN: isin, PayDate: "2028-06-07", Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
+			}})
+	}
+	if err := st.ReplaceDirectory(ctx, secs, now); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.AddBroker(ctx, "inzhur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetBrokerQuoteSource(ctx, id, "Inzhur"); err != nil {
+		t.Fatal(err)
+	}
+	e := New(st, slog.New(slog.DiscardHandler))
+	check := func(name string, stale bool, want ...string) {
+		t.Helper()
+		doc, err := e.Salary(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, p := range doc.Papers {
+			got[p.Label] = true
+		}
+		ok := len(got) == len(want) && doc.QuotesStale == stale
+		for _, w := range want {
+			ok = ok && got[w]
+		}
+		if !ok {
+			t.Errorf("%s: папери %v (застарілі: %v), чекали %v", name, got, doc.QuotesStale, want)
+		}
+	}
+	check("обходу не було", true, mine, other, gone)
+
+	for _, c := range []struct {
+		name, swept string
+		quoted      domain.Date
+		stale       bool
+	}{
+		{"давній обхід", "2026-11-23T20:57:49Z", "2026-11-23", true},
+		{"свіжий обхід", "2026-12-22T20:57:49Z", "2026-12-22", false},
+	} {
+		q := func(isin, source string, date domain.Date) store.Quote {
+			return store.Quote{ISIN: isin, Source: source, Date: date, PriceMinor: 101_000,
+				Currency: money.UAH, Origin: store.QuoteOriginFinomo}
+		}
+		if err := st.SaveQuotes(ctx, []store.Quote{q(mine, "Inzhur", c.quoted),
+			q(other, "BtcBroker", c.quoted),
+			q(gone, "Inzhur", "2026-08-01")}); err != nil { // продавали, та вже ні
+			t.Fatal(err)
+		}
+		if err := st.SetAppState(ctx, store.QuotesSweptAtKey, c.swept); err != nil {
+			t.Fatal(err)
+		}
+		check(c.name, c.stale, mine)
+	}
+}

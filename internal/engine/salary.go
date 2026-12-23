@@ -83,6 +83,14 @@ type SalaryDoc struct {
 	// ExpensesUAH — місячні витрати з «Політики»; немає — не задані.
 	ExpensesUAH state.Money `json:"expenses_uah,omitzero"`
 	Batch       int         `json:"batch"`
+	// QuotesOn — день останнього повного обходу цін брокерів; немає — ще не
+	// питали. QuotesStale — він задавній, тож ціни паперів наближені, а
+	// перелік — те, що свої брокери продавали того дня.
+	QuotesOn    string `json:"quotes_on,omitempty"`
+	QuotesStale bool   `json:"quotes_stale,omitempty"`
+	// AnyBond — обходу не було або брокерів не зіставлено з продавцями, тож
+	// відсіяти нема за чим і в переліку весь довідник.
+	AnyBond bool `json:"any_bond,omitempty"`
 	// Papers — у порядку порад «Що купити».
 	Papers []SalaryPaper `json:"papers"`
 }
@@ -109,6 +117,21 @@ func (e *Engine) Salary(ctx context.Context, now time.Time) (*SalaryDoc, error) 
 	sug, err := e.ReinvestSuggestions(ctx, now, doc)
 	if err != nil {
 		return nil, err
+	}
+	quotes, err := e.QuotesFor(ctx, nil, today)
+	if err != nil {
+		return nil, err
+	}
+	out.QuotesOn, out.QuotesStale = string(quotes.sweptOn), !quotes.sweptFresh
+	// Зі свіжим обходом поради вже без недоступних паперів. З давнім вони
+	// вертають увесь довідник, і тут це означало б повзунки для паперів,
+	// яких у жодного свого брокера не було.
+	if out.QuotesStale {
+		sold := quotes.soldAtSweep()
+		out.AnyBond = sold == nil
+		sug = slices.DeleteFunc(sug, func(s suggestion) bool {
+			return s.Kind == "bond" && sold != nil && !sold[s.ISIN]
+		})
 	}
 	isins := []string{}
 	for _, s := range sug {

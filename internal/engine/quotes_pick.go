@@ -70,6 +70,32 @@ type quoteBook struct {
 	// означає «ніхто зі своїх не продає», а не «ми не питали». Лише за
 	// цієї умови можна ховати папери без ціни; довід — при hideUnpriced.
 	sweptFresh bool
+	// sweptOn — день останнього повного обходу, хай який давній; порожньо,
+	// коли його ще не було.
+	sweptOn domain.Date
+}
+
+// soldAtSweep — папери, які продавав хтось зі СВОЇХ під час останнього
+// повного обходу. nil — обходу не було або не зіставлено жодного брокера,
+// тож сказати нема чого.
+//
+// Це слабше за hideUnpriced: давній обхід не доводить, що папір купиш
+// сьогодні, і ціни з нього не беруться. Але де вибір лише між «тоді
+// продавали» і «весь довідник НБУ», перше ближче до правди, — за умови, що
+// екран каже, від якого це дня. Ціна, вписана руками після обходу, теж
+// рахується.
+func (b quoteBook) soldAtSweep() map[string]bool {
+	if b.sweptOn == "" || len(b.Mine) == 0 {
+		return nil
+	}
+	since := b.sweptOn.AddDays(-QuoteFreshDays)
+	out := map[string]bool{}
+	for _, q := range b.All {
+		if _, ok := b.Mine[q.Source]; ok && !q.Date.Before(since) {
+			out[q.ISIN] = true
+		}
+	}
+	return out
 }
 
 // hideUnpriced — чи можна зараз ховати папери без ціни свого брокера.
@@ -118,6 +144,9 @@ func (e *Engine) QuotesFor(ctx context.Context, isins []string, on domain.Date) 
 		return book, err
 	}
 	book.sweptFresh = sweepFresh(swept, on)
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(swept)); err == nil {
+		book.sweptOn = domain.NewDate(t.Local())
+	}
 	return book, nil
 }
 

@@ -21,6 +21,7 @@ import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
 import { currency } from "../currency.js";
 import { current } from "../portfolio.js";
+import { quotesBarHTML, wireQuotes } from "../quotes.js";
 
 const TITLE = `Зарплата з портфеля ${infoBtn("salary")}`;
 const C_HAVE = "var(--oi-series-nominal)";
@@ -155,6 +156,15 @@ function papersHTML() {
     ? `<button type="button" data-salary-all>Показати ще ${fit.length - shown.length}</button>` : ""}`;
 }
 
+/** Звідки перелік паперів. Без цього рядка давній обхід виглядав би так
+ *  само, як сьогоднішній. */
+function quotesHTML() {
+  const why = data.any_bond
+    ? "Невідомо, що продають твої брокери: ціни ще не оновлювали або брокерів не зіставлено з продавцями. Тому нижче весь довідник НБУ."
+    : "Ціни застаріли: нижче папери, які твої брокери продавали того дня, а ціна наближена.";
+  return `${quotesBarHTML(data.quotes_on || "")}${data.quotes_stale ? `<div class="note">${why}</div>` : ""}`;
+}
+
 /** Усе, крім повзунків: перемальований повзунок випав би з-під пальця. */
 function refresh() {
   const top = chartTop();
@@ -224,6 +234,7 @@ export async function drawSalary(ctx, main) {
     ${data.expenses_uah ? "" : `<div class="sub">Місячні витрати не задані, тож потреба — це найкращий
       місяць портфеля. <a href="${routeFor("policy/money/main")}">Задати витрати</a></div>`}
     <div data-salary-month></div>
+    ${quotesHTML()}
     <div data-salary-papers></div>
   </div>`;
   main.querySelector('input[name="salary_goal"]').addEventListener("input", (e) => {
@@ -239,6 +250,7 @@ export async function drawSalary(ctx, main) {
     refresh();
     drawPapers();
   }));
+  wireQuotes(ctx, main);
   stickUnder();
   refresh();
   drawPapers();
