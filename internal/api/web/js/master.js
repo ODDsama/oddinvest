@@ -16,7 +16,7 @@
 // дохідності (резерв), і папір, якого немає в довіднику НБУ, — це
 // «нема чого міряти», а не «нуль»; нуль тут невідрізнимий від справжнього.
 
-import { esc, cur2, uah0, pct, plural, capitalUAH, REAL_FX } from "./format.js";
+import { esc, cur2, curSym, uah0, pct, plural, capitalUAH, REAL_FX } from "./format.js";
 import { seg } from "./routes.js";
 import { panesFor } from "./nav.js";
 import { applyOrder } from "./navorder.js";
@@ -90,6 +90,11 @@ const heldAt = (d, isin, reserve) => [...new Set((d.lots || [])
   .filter((l) => l.isin === isin && !!l.is_reserve === reserve)
   .map((l) => l.channel).filter(Boolean))].join(", ");
 
+/** Id місця резерву — валюта, установа, підпис: рівно те, чим рух журналу
+ *  відрізняється від сусіднього. Адреса сторінки його поповнення. */
+export const spotId = (h) => `reserve:${h.currency}:${h.bank || ""}:${h.place || ""}`;
+export const spotName = (h) => [h.bank, h.place].filter(Boolean).join(" · ") || "без місця";
+
 /** Рядки «Портфеля»: зведення плюс по рядку на кожну живу позицію.
  *
  *  Порядок видів сталий (KIND_ORDER), а не за вартістю: список, який
@@ -137,17 +142,16 @@ export function portfolioRows(ctx, d) {
     ));
   }
 
-  // Резервні вклади в списку окремими рядками не стоять: вони частина
-  // резерву, і показати їх двічі означало б показати гроші двічі.
-  for (const t of d.deposits || []) {
-    if (t.closed_date || t.is_reserve) continue;
-    out.push(row(
-      `deposit:${t.id}`, t.bank,
-      [KIND_ONE.deposit, t.maturity_date && `до ${t.maturity_date}`]
-        .filter(Boolean).join(" · "),
-      cur2(bal(t).amount, bal(t).currency), pct(t.rate_pct), "deposit",
-    ));
-  }
+  const deposit = (t, kind) => row(
+    `deposit:${t.id}`, t.bank,
+    [KIND_ONE.deposit, t.maturity_date && `до ${t.maturity_date}`]
+      .filter(Boolean).join(" · "),
+    cur2(bal(t).amount, bal(t).currency), pct(t.rate_pct), kind,
+  );
+  // Резервні вклади — під рядком «Резерв», а не тут: у двох групах ті самі
+  // гроші стояли б двічі.
+  const open = (d.deposits || []).filter((t) => !t.closed_date);
+  out.push(...open.filter((t) => !t.is_reserve).map((t) => deposit(t, "deposit")));
 
   const res = s.reserve;
   if (res || s.reserve_uah) {
@@ -157,9 +161,17 @@ export function portfolioRows(ctx, d) {
         ? `${KIND_ONE.reserve} · ${res.months.toFixed(1).replace(".", ",")} міс. витрат`
         : KIND_ONE.reserve,
       uah0(s.reserve_uah || 0),
-      // Дохідності в резерву немає ЗА ПРИРОДОЮ — не «поки що немає».
-      // Довід цілком лежить у nav.js при PANE_SETS.
-      "—", "reserve",
+      // За ФАКТОМ, а не наперед, як у сусідів: довід при Reserve.Return у
+      // state.go. Прочерк — доки гроші не попрацювали місяць.
+      pct(res && res.return_real_pct), "reserve", res && res.return_real_pct > 0 ? "ok" : "",
+    ));
+  }
+  // Готівка — по рядку на кожне місце й валюту: «скільки й де» питають саме
+  // так, і рядок веде одразу в поповнення цього місця.
+  for (const h of (res && res.holdings) || []) {
+    out.push(row(
+      spotId(h), spotName(h), `${curSym(h.currency)} · поповнити`,
+      cur2(h.amount, h.currency), h.currency === "UAH" ? "" : uah0(h.uah), "reserve",
     ));
   }
   // Папери резерву — під ним, за ціною викупу: вона вже в його сумі. Веде
@@ -168,9 +180,11 @@ export function portfolioRows(ctx, d) {
     out.push(row(
       `bond:${p.isin}`, p.isin,
       [bondLabel(p.isin), `${p.reserve_qty} шт`, heldAt(d, p.isin, true)].filter(Boolean).join(" · "),
-      cur2(p.reserve_worth.amount, p.reserve_worth.currency), "", "reserve",
+      cur2(p.reserve_worth.amount, p.reserve_worth.currency), pct(p.reserve_real_pct), "reserve",
+      p.reserve_real_pct > 0 ? "ok" : "",
     ));
   }
+  out.push(...open.filter((t) => t.is_reserve).map((t) => deposit(t, "reserve")));
 
   // Цілі накопичення — по рядку на ціль. Закриті теж: журнал під ними і є
   // історія того, як на них збирали, а ціна, яку за це заплатили,
@@ -282,14 +296,16 @@ export function chipsOf(rows) {
  *  панелей у рядків різні (у зведення сім, у резерву п'ять), тож
  *  «лишись на тій самій» половину переходів усе одно доводилось би
  *  підміняти — і саме та половина виглядала б випадковою. */
-export function rowHTML(tabKey, r, current) {
+export const rowHTML = (tabKey, r, current) => `<li>${linkHTML(tabKey, r, current)}</li>`;
+
+function linkHTML(tabKey, r, current) {
   // Порожній вид — порожня смуга, а не смуга «якогось» кольору. Місце
   // під неї лишається: без нього рядки зі смугою й без неї вишикувались
   // би по різних вертикалях в одному списку.
   const c = KIND_COLOR[r.kind] || "transparent";
   const tone = TONE[r.metaTone] || "var(--oi-muted)";
   const href = `#/${tabKey}/${seg(r.id)}/${panesFor(tabKey, r.id)[0].key}`;
-  return `<li><a class="m-row" href="${href}" data-kind="${esc(r.kind)}"${
+  return `<a class="m-row" href="${href}" data-kind="${esc(r.kind)}"${
     r.id === current ? ` aria-current="true"` : ""}>
     <span class="m-bar" style="--oi-c:${c}"></span>
     <span class="m-t">
@@ -300,7 +316,7 @@ export function rowHTML(tabKey, r, current) {
       ${r.value ? `<span class="m-val">${esc(r.value)}</span>` : ""}
       ${r.meta ? `<span class="m-meta" style="--oi-c:${tone}">${esc(r.meta)}</span>` : ""}
     </span>
-  </a></li>`;
+  </a>`;
 }
 
 /** Рядки без прихованих.
@@ -373,13 +389,20 @@ const KIND_UNIT = {
 export function groupHTML(tabKey, g, { current, summary, open }) {
   const rows = g.rows.map((r) => rowHTML(tabKey, r, current)).join("");
   if (!g.kind || g.rows.length < 2) return rows;
-  // Резерв сам собі заголовок: у нього є сторінка й сума, а папери під ним —
-  // її частини. Пошук міг лишити самі папери — тоді вкладати їх нема в що.
+  // Резерв сам собі заголовок: у нього є сторінка й сума, а місця й папери
+  // під ним — її частини. Тому згортає його окрема кнопка поруч із
+  // посиланням, а не весь рядок. Пошук міг лишити самі частини — тоді
+  // вкладати їх нема в що.
   if (g.kind === "reserve") {
-    const [head, ...papers] = g.rows;
+    const [head, ...parts] = g.rows;
     if (head.id !== "reserve") return rows;
-    return `${rowHTML(tabKey, head, current)}<li class="m-grp"><ul class="m-sub">${
-      papers.map((r) => rowHTML(tabKey, r, current)).join("")}</ul></li>`;
+    return `<li class="m-grp"><div class="m-own">
+      <button type="button" class="m-fold" data-grp="reserve" aria-expanded="${open}"
+        aria-controls="m-g-reserve" aria-label="Місця й папери резерву"><span
+        class="caret${open ? " open" : ""}" aria-hidden="true">▸</span></button>
+      ${linkHTML(tabKey, head, current)}</div>
+      <ul class="m-sub" id="m-g-reserve"${open ? "" : " hidden"}>${
+  parts.map((r) => rowHTML(tabKey, r, current)).join("")}</ul></li>`;
   }
 
   const s = summary || {};

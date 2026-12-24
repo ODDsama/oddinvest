@@ -160,6 +160,7 @@ const VIEWS = {
 const KIND_VIEWS = {
   "portfolio/position": instr.positionPane,
   "portfolio/reserve": instr.reservePane,
+  "portfolio/spot": instr.reserveSpotPane,
   "portfolio/goal": goals.goalPane,
   // Історія — одна панель на всі види рядка, тож ключ тут повний.
   "portfolio/position/growth": positionHistoryPane,
@@ -1053,7 +1054,8 @@ export class OddInvestApp extends HTMLElement {
       ? `<ul class="m-list">${groupsOf(shown).map((g) => groupHTML(tab.key, g, {
         current: this._item,
         summary: this._summary,
-        open: forceOpen || g.rows.some((r) => r.id === this._item)
+        // «Резерв» — заголовок своєї групи: стоячи на ньому, її можна згорнути.
+        open: forceOpen || g.rows.some((r) => r.id === this._item && r.id !== "reserve")
           || isOpen(MASTER_FOLD, g.kind),
       })).join("")}</ul>`
       : `<div class="m-none">${q || this._chip
@@ -1308,6 +1310,13 @@ export class OddInvestApp extends HTMLElement {
       // зведення. Стара сторінка виду в цьому місці показувала порожній
       // стан; «Портфель цілком» каже те саме чесніше.
       this._item = hit ? hit.id : "all";
+      return true;
+    }
+    // Місце резерву, з якого все забрали, з рядків зникає — часто саме
+    // щойно записаним зняттям. Це не втрачена позиція, а нуль: далі — резерв.
+    if (this._item.startsWith("reserve:") && !rows.some((r) => r.id === this._item)
+      && rows.some((r) => r.id === "reserve")) {
+      this._item = "reserve";
       return true;
     }
     if (rows.length && !rows.some((r) => r.id === this._item)) {

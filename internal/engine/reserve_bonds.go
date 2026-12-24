@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
@@ -128,6 +129,21 @@ func reserveBonds(src *sources, arrived func(string, domain.Date) bool, today do
 		}
 	}
 	return out
+}
+
+// reserveBondsYield — дохідність до погашення паперів резерву для зведеної.
+// Вага — ціна викупу: нею вони стоять у капіталі, і база зведеної мусить із
+// ним сходитись (довід при bondsPhase.YieldWeightUAH).
+func reserveBondsYield(held []reserveBond, pays []domain.Payment, rates fx.Rates, deval float64) yieldMix {
+	var m yieldMix
+	for _, b := range held {
+		y, ok := domain.WeightedYTM([]domain.YTMLot{YTMLot(b.Lot, b.Remaining)}, pays)
+		u, err := fx.ToUAH(b.worth, rates)
+		if ok && err == nil {
+			m.add(y, RealYield(y/100, b.worth.Currency().Code, deval)*100, float64(u.Amount())/100, false, "до погашення")
+		}
+	}
+	return m
 }
 
 // ReserveBondRow — рядок GET /api/reserve/bonds.

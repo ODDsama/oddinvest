@@ -981,8 +981,15 @@ var allowedZero = map[string]string{
 	// частки розкладу й дві задачі наповнення. Саму гілку переповнення
 	// тримає TestMandatoryDebtOverflowsIntoMonthPlan.
 	// Поза контрактом (json:"-"); саме правило — у engine/balancer_test.go.
-	"month_plan.ReserveOnlyUAH":     "у фікстурі немає доходу, якому можна лише в резерв",
-	"reserve.FillOnlyUAH":           "те саме: доходу лише в резерв немає",
+	"month_plan.ReserveOnlyUAH": "у фікстурі немає доходу, якому можна лише в резерв",
+	"reserve.FillOnlyUAH":       "те саме: доходу лише в резерв немає",
+	// Папір резерву у фікстурі посунув би частки, капітал і подушку в усьому
+	// документі. Гілку тримає TestReserveBondStaysInBlendedYield, а установу
+	// місця — TestReserveReturnUsesRateOfEachMove (обидва в engine).
+	"reserve.bonds_uah":             "паперів у резерві фікстури немає",
+	"reserve.bonds_yield_pct":       "те саме",
+	"reserve.bonds_yield_real_pct":  "те саме",
+	"reserve.holdings.bank":         "резерв фікстури — готівка й сейф, без установи",
 	"month_plan.debt_from_plan_uah": "непортфельних грошей вистачило на весь обовʼязковий платіж",
 	// Ці два порожні ЧЕРЕЗ ОДИН ОДНОГО, і покрити обидва однією фікстурою
 	// неможливо за побудовою: burn_why існує рівно тоді, коли виміру НЕ

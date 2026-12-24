@@ -60,7 +60,14 @@ export function yieldMixCard(ctx) {
   // Те, що поза числом, — окремими рядками й останніми: спершу те, що
   // працює, потім ціна спокою.
   if (s.reserve_uah > 0) {
-    rows.push({ id: "reserve", name: KIND_GROUP.reserve, money: s.reserve_uah, idle: true });
+    // Папери резерву — окремо: вони в зведеній дохідності, решта резерву — ні.
+    const r = s.reserve || {}, papers = r.bonds_uah || 0;
+    if (papers) {
+      rows.push({ id: "reserve-bonds", name: "Резерв: папери", money: papers,
+        real: r.bonds_yield_real_pct, nominal: r.bonds_yield_pct });
+    }
+    rows.push({ id: "reserve", name: papers ? "Резерв: решта" : KIND_GROUP.reserve,
+      money: s.reserve_uah - papers, idle: true });
   }
   // Цілі накопичення — тієї ж природи, що й подушка: гроші в капіталі є,
   // дохідності в них немає. Без цього рядка обіцянка картки («сума стовпця
@@ -90,7 +97,7 @@ export function yieldMixCard(ctx) {
   })}
     ${s.blended_yield_base_uah > 0 ? `<div class="sub-xs muted">Зведена дохідність
       рахується по ${fmtUAH(s.blended_yield_base_uah)} — це рядки з дохідністю.
-      Решта капіталу або не заробляє за природою (резерв, цілі), або її ставка
+      Решта капіталу або не заробляє за природою (готівка резерву, цілі), або її ставка
       застосунку невідома (вклад без заданої ставки).</div>` : ""}
     ${s.blended_yield_split ? `<div class="sub-xs muted">З них
       <b>${fmtUAH(s.blended_yield_split.measured_uah)}</b> заробили
@@ -220,7 +227,7 @@ export function yieldTilesHTML(ctx) {
          // (0062) можуть лежати на вкладі. Різниця між капіталом і базою —
          // це межа ВИМІРУ, а не твердження, що ті гроші лежать мертві.
          ? `<div class="sub-xs muted">по ${fmtUAH(s0.blended_yield_base_uah)} з
-             ${fmtUAH(s0.capital_uah)} капіталу · решта — резерв і цілі,
+             ${fmtUAH(s0.capital_uah)} капіталу · решта — готівка резерву й цілі,
              вони поза цим числом</div>`
          : ""}`) : ""}
     ${totalTile}

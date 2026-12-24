@@ -48,12 +48,14 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 		// Немає Own — папір лежить лише в одному з двох.
 		ReserveWorth *engine.MoneyJSON `json:"reserve_worth,omitempty"`
 		Own          *ownJSON          `json:"own,omitempty"`
-		Invested     engine.MoneyJSON  `json:"invested"`
-		Nominal      engine.MoneyJSON  `json:"nominal"`
-		Maturity     string            `json:"maturity"`
-		DaysToMat    int               `json:"days_to_maturity"`
-		NextDate     string            `json:"next_pay_date,omitempty"`
-		NextAmt      engine.MoneyJSON  `json:"next_pay_amount"`
+		// ReserveRealPct — реальна дохідність резервної частини.
+		ReserveRealPct float64          `json:"reserve_real_pct,omitempty"`
+		Invested       engine.MoneyJSON `json:"invested"`
+		Nominal        engine.MoneyJSON `json:"nominal"`
+		Maturity       string           `json:"maturity"`
+		DaysToMat      int              `json:"days_to_maturity"`
+		NextDate       string           `json:"next_pay_date,omitempty"`
+		NextAmt        engine.MoneyJSON `json:"next_pay_amount"`
 		// YTMPct — дохідність до погашення за ТВОЄЮ собівартістю (з
 		// комісією), а не за сьогоднішньою ціною довідника: питання тут
 		// «скільки заробляю я», а не «скільки платить папір».
@@ -95,6 +97,7 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 	rc := s.NewRateContext(ctx, deval)
 	ytmByISIN := map[string][]domain.YTMLot{}
 	ownYTM := map[string][]domain.YTMLot{}
+	reserveYTM := map[string][]domain.YTMLot{}
 	reserveQty := map[string]int64{}
 	var ownLots []domain.Lot
 	for _, l := range lots {
@@ -114,6 +117,8 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 		ytmByISIN[l.ISIN] = append(ytmByISIN[l.ISIN], engine.YTMLot(l, q))
 		if !l.IsReserve {
 			ownYTM[l.ISIN] = append(ownYTM[l.ISIN], engine.YTMLot(l, q))
+		} else {
+			reserveYTM[l.ISIN] = append(reserveYTM[l.ISIN], engine.YTMLot(l, q))
 		}
 	}
 	ownPos := map[string]domain.Position{}
@@ -159,6 +164,9 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 		if row.ReserveQty > 0 {
 			worth := engine.ToMoneyJSON(money.New(reserveWorth[p.ISIN], p.Currency))
 			row.ReserveWorth = &worth
+			if y, ok := domain.WeightedYTM(reserveYTM[p.ISIN], pays); ok {
+				row.ReserveRealPct = domain.Round2(engine.RealYield(y/100, p.Currency, deval) * 100)
+			}
 			if o, ok := ownPos[p.ISIN]; ok {
 				row.Own = &ownJSON{Qty: o.Qty, Nominal: engine.ToMoneyJSON(o.Nominal)}
 				if y, ok := domain.WeightedYTM(ownYTM[p.ISIN], pays); ok {

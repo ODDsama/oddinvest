@@ -139,6 +139,29 @@
       "готівка": 22000,
       "сейф": 8824.68
     },
+    "holdings": [
+      {
+        "place": "готівка",
+        "currency": "UAH",
+        "amount": 22000,
+        "uah": 22000
+      },
+      {
+        "place": "сейф",
+        "currency": "USD",
+        "amount": 200,
+        "uah": 8824.68
+      }
+    ],
+    "return": {
+      "xirr_pct": 1.33,
+      "gain_uah": 100.6,
+      "gain_pct": 0.12,
+      "money_days": 36.59,
+      "min_days": 30,
+      "fx_max_lag_days": 15
+    },
+    "return_real_pct": -4.28,
     "last_move": "2026-07-11",
     "liquid_uah": 30824.68,
     "liquid_target_uah": 25000,
