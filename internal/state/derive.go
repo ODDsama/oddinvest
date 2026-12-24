@@ -72,6 +72,8 @@ type DeriveInput struct {
 	// ReserveReturn, ReserveReturnRealPct — engine/state_xirr.go, reserveReturn.
 	ReserveReturn        *TotalReturn
 	ReserveReturnRealPct *float64
+	// ReserveYield* — весь резерв, зважено сумами (engine/reserve_cash.go).
+	ReserveYieldPct, ReserveYieldRealPct *float64
 	// ReserveBonds* — папери резерву з відомою ставкою: вага й дохідність до
 	// погашення (engine/reserve_bonds.go, reserveBondsYield).
 	ReserveBondsUAH          Money
@@ -324,6 +326,7 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 	r := &Reserve{
 		UAH: doc.ReserveUAH, ByCurrency: in.ReserveByCur, Places: in.ReservePlaces,
 		Holdings: in.ReserveHoldings, Return: in.ReserveReturn, ReturnRealPct: in.ReserveReturnRealPct,
+		YieldPct: in.ReserveYieldPct, YieldRealPct: in.ReserveYieldRealPct,
 		BondsUAH: in.ReserveBondsUAH, BondsYieldPct: in.ReserveBondsYieldPct, BondsYieldRealPct: in.ReserveBondsYieldRealPct,
 		LastMove: in.ReserveLastMove, MonthlyExpensesUAH: Major(monthlyExp, money.UAH),
 		TargetMonths: targetMonths,

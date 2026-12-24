@@ -161,9 +161,9 @@ export function portfolioRows(ctx, d) {
         ? `${KIND_ONE.reserve} · ${res.months.toFixed(1).replace(".", ",")} міс. витрат`
         : KIND_ONE.reserve,
       uah0(s.reserve_uah || 0),
-      // За ФАКТОМ, а не наперед, як у сусідів: довід при Reserve.Return у
-      // state.go. Прочерк — доки гроші не попрацювали місяць.
-      pct(res && res.return_real_pct), "reserve", res && res.return_real_pct > 0 ? "ok" : "",
+      // По всій сумі й наперед, як у сусідів; скільки заробив за фактом — на
+      // сторінці резерву.
+      pct(res && res.yield_real_pct), "reserve", res && res.yield_real_pct > 0 ? "ok" : "",
     ));
   }
   // Готівка — по рядку на кожне місце й валюту: «скільки й де» питають саме

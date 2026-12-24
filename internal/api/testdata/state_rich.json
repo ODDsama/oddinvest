@@ -153,6 +153,8 @@
         "uah": 8824.68
       }
     ],
+    "yield_pct": 6.8,
+    "yield_real_pct": 0.69,
     "return": {
       "xirr_pct": 1.33,
       "gain_uah": 100.6,

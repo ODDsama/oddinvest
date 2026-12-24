@@ -38,21 +38,20 @@ import { pref } from "../uistate.js";
 // решті чисел на екрані. Скорочення «міс.» знімає обидва питання.
 const monthsNum = (m) => m.toFixed(1).replace(".", ",");
 
-/** Скільки резерв заробив за фактом. Головне число — проти долара, бо ним
- *  міряється решта «реальних»; гривневий бік — підписом. */
-function earnedTile(r) {
+/** Дві дохідності резерву: наперед — по всьому, що лежить зараз, і за фактом.
+ *  Факт — ГРОШИМА, а річна лише підписом: на резерві, що то наповнюється, то
+ *  порожніє, вона рахується від середнього залишку, а читалась як частка від
+ *  сьогоднішньої суми. */
+function yieldTiles(r) {
   const t = r.return;
-  if (!t) return "";
-  const gain = `${signedUAH(t.gain_uah)} · ${pct(t.gain_pct, 2)} від вкладеного`;
-  return r.return_real_pct != null
-    ? tile("Заробило", pct(r.return_real_pct, 2),
-      `<div class="sub">${REAL_FX}, річних за фактом</div>
-       <div class="sub-xs">${t.xirr_pct != null && t.xirr_pct !== r.return_real_pct
-    ? `у гривні ${pct(t.xirr_pct, 2)} · ` : ""}${gain}</div>`)
-    : tile("Заробило", signedUAH(t.gain_uah),
-      `<div class="sub">${pct(t.gain_pct, 2)} від вкладеного, НЕ в річних</div>
-       <div class="sub-xs">річна ставка з'явиться, коли гроші попрацюють
-         ${t.min_days} днів у середньому — зараз ${t.money_days}</div>`);
+  return (r.yield_real_pct == null ? "" : tile("Дохідність", pct(r.yield_real_pct, 2),
+    `<div class="sub">${REAL_FX}, по всій сумі</div>
+     ${r.yield_pct !== r.yield_real_pct ? `<div class="sub-xs">номінальна ${pct(r.yield_pct, 2)}</div>` : ""}`))
+    + (!t ? "" : tile("Заробило за фактом", signedUAH(t.gain_uah),
+      `<div class="sub">${pct(t.gain_pct, 2)} від вкладеного за весь час</div>
+       <div class="sub-xs">${r.return_real_pct != null
+    ? `проти $ — ${pct(r.return_real_pct, 2)} річних від середнього залишку`
+    : `річна ставка з'явиться, коли гроші попрацюють ${t.min_days} днів у середньому — зараз ${t.money_days}`}</div>`));
 }
 
 /** Плитки резерву: скільки відкладено, на скільки місяців вистачить, яку
@@ -91,7 +90,7 @@ export function reserveTilesHTML(ctx) {
       <div class="tile"><div class="lbl">Частка капіталу</div>
         <div class="val">${r.share_pct ? pct(r.share_pct) : "—"}</div>
         <div class="sub">не інвестиція, але капітал</div></div>
-      ${earnedTile(r)}
+      ${yieldTiles(r)}
     </div>
     ${target > 0 && !months ? `<div class="note">Ціль резерву задана — ${target} ${
     plural(target, "місяць", "місяці", "місяців")} витрат, — але самі «місячні витрати» порожні,

@@ -909,6 +909,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	resYield := reserveBondsYield(resBonds, pays, rates, deval)
 	parts = append(parts, resYield.halves(resYield.basis)...)
 	resBondsPct, resBondsReal, resBondsUAH, _ := resYield.result()
+	resPct, resReal := reserveYield(resYield, held.rows(), reserveRungs, rates, deval, today)
 	parts = append(parts, fnd.Mix.halves(fnd.Basis)...)
 	parts = append(parts, npf.Mix.halves(npf.Basis)...)
 	blendedYield, blendedYieldReal, blendedYieldBase, blendedYieldBasis,
@@ -1099,6 +1100,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		MonthDeposited: monthDep, MonthTarget: target,
 		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(),
 		ReserveReturn: reserveReturn, ReserveReturnRealPct: reserveRealPct,
+		ReserveYieldPct: resPct, ReserveYieldRealPct: resReal,
 		ReserveBondsUAH: state.Major(resBondsUAH, money.UAH), ReserveBondsYieldPct: resBondsPct, ReserveBondsYieldRealPct: resBondsReal,
 		ReserveLastMove: reserveLastMove, TopN: 5,
 		ReserveFillMonthUAH: state.Major(mth.ReserveMonthUAH, money.UAH), ReserveFillNowUAH: state.Major(mth.ReserveFillUAH, money.UAH),

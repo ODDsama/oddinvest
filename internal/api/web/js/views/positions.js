@@ -326,8 +326,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
     name: `<b>Резерв</b><div class="sub-xs">${r.places
       ? Object.keys(r.places).map(esc).join(" · ") : "на чорний день"}</div>`,
     invested: fmtUAH(r.uah - earned), value: fmtUAH(r.uah),
-    // Немає річної (гроші молодші за місяць) — realCell дає прочерк.
-    pct: r.return_real_pct || 0, nominal: (r.return || {}).xirr_pct || 0, basis: "за фактом",
+    pct: r.yield_real_pct || 0, nominal: r.yield_pct || 0, basis: "по всій сумі",
     term: `<span class="muted">без строку</span><div class="sub-xs">${r.months
       ? `${r.months.toFixed(1).replace(".", ",")} міс. витрат`
       : "доступний миттєво"}</div>`,
