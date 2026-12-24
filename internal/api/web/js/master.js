@@ -20,7 +20,7 @@ import { esc, cur2, uah0, pct, plural, capitalUAH, REAL_FX } from "./format.js";
 import { seg } from "./routes.js";
 import { panesFor } from "./nav.js";
 import { applyOrder } from "./navorder.js";
-import { KIND_GROUP, KIND_SUM_KEY, kindMoneyUAH } from "./constants.js";
+import { KIND_GROUP, KIND_SUM_KEY, kindMoneyUAH, bondLabel } from "./constants.js";
 
 /** Підпис виду в пігулці інспектора й у чипах. Множина й однина
  *  розходяться не випадково — так само, як у KINDS старої воронки:
@@ -104,7 +104,7 @@ export function portfolioRows(ctx, d) {
     const who = [...new Set(lots.map((l) => l.channel).filter(Boolean))].join(", ");
     out.push(row(
       `bond:${p.isin}`, p.isin,
-      [KIND_ONE.bond, `${p.qty} шт`, who].filter(Boolean).join(" · "),
+      [bondLabel(p.isin), `${p.qty} шт`, who].filter(Boolean).join(" · "),
       cur2(p.nominal.amount, p.nominal.currency), pct(p.real_pct), "bond",
       p.real_pct > 0 ? "ok" : "",
     ));
@@ -225,6 +225,14 @@ export function staticRows(tab, ctx) {
   });
 }
 
+/** Назва групи паперів — за тим, що в ній лежить: ОЗДП серед ОВДП під
+ *  самим «ОВДП» читався б як помилка запису. */
+const bondsTitle = (rows) => {
+  const kinds = new Set(rows.filter((r) => r.kind === "bond")
+    .map((r) => bondLabel(r.id.slice("bond:".length))));
+  return [...kinds].sort().join(" й ") || KIND_MANY.bond;
+};
+
 /** Виміри, що вийшли за свій ліміт.
  *
  *  Саме concentration, а не rebalance: ліміт — це стеля частки (ISIN,
@@ -243,12 +251,13 @@ export const overLimit = (s) =>
  *  відфільтрований набір, і «Фонди 4» над списком із двох фондів був би
  *  тим самим розходженням, лише повільнішим на виявлення. */
 export function chipsOf(rows) {
+  const many = (k) => (k === "bond" ? bondsTitle(rows) : KIND_MANY[k]);
   const n = {};
   for (const r of rows) if (r.kind !== "all") n[r.kind] = (n[r.kind] || 0) + 1;
   const total = rows.filter((r) => r.kind !== "all").length;
   return [{ key: "", label: `Усі ${total}` }].concat(
     KIND_ORDER.filter((k) => n[k])
-      .map((k) => ({ key: k, label: `${KIND_MANY[k]} ${n[k]}` })));
+      .map((k) => ({ key: k, label: `${many(k)} ${n[k]}` })));
 }
 
 /** Розмітка одного рядка.
@@ -362,7 +371,7 @@ export function groupHTML(tabKey, g, { current, summary, open }) {
       <span class="caret${open ? " open" : ""}" aria-hidden="true">▸</span>
       <span class="m-bar" style="--oi-c:${KIND_COLOR[g.kind] || "transparent"}"></span>
       <span class="m-t">
-        <span class="m-n">${esc(KIND_GROUP[sum] || g.kind)}</span>
+        <span class="m-n">${esc(g.kind === "bond" ? bondsTitle(g.rows) : KIND_GROUP[sum] || g.kind)}</span>
         <span class="m-s">${esc(nOf(g.rows.length, ...unit))}</span>
       </span>
       <span class="m-v">

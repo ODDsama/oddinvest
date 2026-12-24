@@ -117,7 +117,7 @@ func (s *Server) handleSwitchVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := b.Nominal.Currency().Code
-	clean, err := engine.ParseMoney(req.Clean, cur)
+	clean, err := engine.ParseUnitPrice(req.Clean, cur, req.ISIN)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -147,8 +147,8 @@ func (s *Server) handleSwitchVerdict(w http.ResponseWriter, r *http.Request) {
 		ISIN: req.ISIN, Qty: qty,
 		HoldRealPct: holdReal, AltRealPct: alt.RealPct,
 		EdgePP:      domain.Round2(alt.RealPct - holdReal),
-		GainPerBond: engine.ToMoneyJSON(res.GainPerBond),
-		GainTotal:   engine.ToMoneyJSON(res.GainPerBond.Multiply(qty)),
+		GainPerBond: engine.UnitMoneyJSON(res.GainPerBond, req.ISIN),
+		GainTotal:   engine.ToMoneyJSON(domain.MoneyForQty(res.GainPerBond, qty, req.ISIN)),
 		Worth:       res.GainPerBond.Amount() > 0,
 	})
 }

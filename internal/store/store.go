@@ -538,8 +538,9 @@ func (s *Store) ListReserveOps(ctx context.Context) ([]ReserveOp, error) {
 
 // MinNominalByCurrency — найменший номінал у довіднику по кожній валюті
 // (проксі «ціни найдешевшого паперу» для заклику до реінвестиції).
+// Без ОЗДП: порад на них немає (AllBondsFrom).
 func (s *Store) MinNominalByCurrency(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT currency, MIN(nominal) FROM bonds GROUP BY currency`)
+	rows, err := s.db.QueryContext(ctx, `SELECT currency, MIN(nominal) FROM bonds WHERE isin NOT LIKE 'XS%' GROUP BY currency`)
 	if err != nil {
 		return nil, err
 	}
@@ -562,7 +563,7 @@ func (s *Store) MinNominalByCurrency(ctx context.Context) (map[string]int64, err
 // проєкції довелося б рахувати під нуль або під вигадану константу.
 func (s *Store) AvgRateByCurrency(ctx context.Context, today domain.Date) (map[string]float64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT currency, AVG(rate_bp) FROM bonds WHERE maturity > ? GROUP BY currency`, string(today))
+		`SELECT currency, AVG(rate_bp) FROM bonds WHERE maturity > ? AND isin NOT LIKE 'XS%' GROUP BY currency`, string(today))
 	if err != nil {
 		return nil, err
 	}
@@ -790,13 +791,17 @@ func (s *Store) SearchBonds(ctx context.Context, q, currency string, matFrom, ma
 // перелік це діставалось альтернативі заміни паперу, ставці «ціни
 // простою» й топ-рядку журналу рішень.
 //
+// ОЗДП тут немає: ринкових цін на них джерело не має, а за номіналом
+// дохідність паперу зі знижкою була б вигаданою. Тримати їх можна,
+// радити — ні.
+//
 // Ліміту тут немає навмисно: довідник НБУ — це кількасот рядків, які
 // щоранку й так переписуються цілком (ReplaceDirectory).
 func (s *Store) AllBondsFrom(ctx context.Context, from domain.Date) ([]domain.Bond, error) {
-	q := `SELECT isin, nominal, currency, rate_bp, maturity, descr FROM bonds`
+	q := `SELECT isin, nominal, currency, rate_bp, maturity, descr FROM bonds WHERE isin NOT LIKE 'XS%'`
 	var args []any
 	if from != "" {
-		q += ` WHERE maturity >= ?`
+		q += ` AND maturity >= ?`
 		args = append(args, string(from))
 	}
 	q += ` ORDER BY maturity`

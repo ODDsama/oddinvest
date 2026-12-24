@@ -158,9 +158,9 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		}
 		it.Until = l.Bond.Maturity
 		if acc, err := domain.EstimateAccrued(src.pays, k.isin, today); err == nil && acc != nil {
-			it.accrued = inUAH(acc.Amount()*n, acc.Currency().Code)
+			it.accrued = inUAH(domain.MinorForQty(acc.Amount(), n, k.isin), acc.Currency().Code)
 		}
-		add(k.place, it, l.Bond.Nominal.Amount()*n, l.Bond.Nominal.Currency().Code)
+		add(k.place, it, domain.MinorForQty(l.Bond.Worth(today), n, k.isin), l.Bond.Nominal.Currency().Code)
 	}
 
 	bought := fundBoughtByBroker(src.fundOps)

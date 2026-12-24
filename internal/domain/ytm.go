@@ -64,7 +64,7 @@ func WeightedYTM(lots []YTMLot, payments []Payment) (float64, bool) {
 		if err != nil {
 			continue
 		}
-		w := float64(l.CostPerBond.Amount()) * float64(l.Qty)
+		w := float64(l.CostPerBond.Amount()) * float64(l.Qty) / float64(BondUnit(l.ISIN))
 		sumW += w
 		sumWY += w * y
 	}

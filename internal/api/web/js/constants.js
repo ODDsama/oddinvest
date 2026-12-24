@@ -28,6 +28,11 @@ export const KIND_LABEL = {
   debt: "Борг",
 };
 
+/** ОЗДП — зовнішня облігація: папір номіналом 1 $, ISIN на XS. Вид у даних
+ *  той самий (bond), різняться підпис, вартість і точність ціни. */
+export const isExternalBond = (isin) => /^XS/i.test(isin || "");
+export const bondLabel = (isin) => (isExternalBond(isin) ? "ОЗДП" : KIND_LABEL.bond);
+
 /** Кошики, куди може піти надходження, — ДОЗВІЛ потоку (plan_flows.uses).
  *
  *  Порядок той самий, що на бекенді (domain.planUseOrder), і той самий, у

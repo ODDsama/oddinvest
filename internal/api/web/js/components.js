@@ -128,8 +128,8 @@ export function empty(title, why, action = null) {
 /** Пігулка виду інструмента: колір несе значення (ОВДП / фонд / вклад /
  *  резерв), тож завжди беремо той самий підпис із того самого словника —
  *  розбіжність тут читалась би як четвертий вид інструмента. */
-export function kindPill(kind) {
-  return `<span class="pill pill-${kind}">${KIND_LABEL[kind]}</span>`;
+export function kindPill(kind, label = KIND_LABEL[kind]) {
+  return `<span class="pill pill-${kind}">${label}</span>`;
 }
 
 /** Легенда під графіком: кольоровий квадратик + підпис, кілька штук

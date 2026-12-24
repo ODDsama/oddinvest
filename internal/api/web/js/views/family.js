@@ -19,6 +19,7 @@ import { onSubmit } from "../forms.js";
 import { textarea, formHTML } from "../fields.js";
 import { opsGrid } from "../grid.js";
 import { infoBtn } from "../info.js";
+import { isExternalBond } from "../constants.js";
 
 const placeName = (n) => ({ "": "Готівка", "—": "Установу не вказано" })[n] || n;
 
@@ -34,7 +35,7 @@ function itemHTML(it) {
   const name = esc(it.name || "");
   switch (it.kind) {
   case "bond":
-    return `Облігації внутрішньої державної позики${sub(`${name} · ${it.qty} шт.`)}`;
+    return `Облігації ${isExternalBond(it.name) ? "зовнішньої" : "внутрішньої"} державної позики${sub(`${name} · ${it.qty} шт.`)}`;
   case "fund":
     return `Сертифікати фонду «${name}»${sub(it.qty ? `${it.qty} шт.` : "")}`;
   case "npf":

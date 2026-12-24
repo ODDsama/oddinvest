@@ -496,7 +496,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		if rem == 0 {
 			continue
 		}
-		cost := l.PricePerBond.Multiply(rem)
+		cost := domain.MoneyForQty(l.PricePerBond, rem, l.ISIN)
 		if fee, ferr := domain.Apportion(l.Fee, rem, l.Qty); ferr == nil && !fee.IsZero() {
 			if c2, aerr := cost.Add(fee); aerr == nil {
 				cost = c2
@@ -554,8 +554,8 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		if !l.Held() {
 			continue
 		}
-		nom := l.Bond.Nominal
-		if u, err := fx.ToUAH(money.New(nom.Amount()*l.Remaining, nom.Currency().Code), rates); err == nil {
+		nom := domain.MinorForQty(l.Bond.Worth(today), l.Remaining, l.ISIN)
+		if u, err := fx.ToUAH(money.New(nom, l.Bond.Nominal.Currency().Code), rates); err == nil {
 			addExposure(l.Channel, "папір "+l.ISIN, float64(u.Amount())/100)
 		}
 	}
@@ -895,6 +895,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		Capital: capital, Cashflow: withoutEarmarked(cashflow, termDeposits), Settings: settings,
 		Milestones:       src.milestones,
 		NominalByCur:     nominalByCur,
+		ParByISIN:        parByISIN(hold, today),
 		DepositBodyByCur: depositBodyByCur,
 		AccumByCur:       fnd.Accum, DistByCur: fnd.Dist,
 		// НПФ окремим входом, а не влитий у AccumByCur: рукав мусить

@@ -60,7 +60,7 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 			return out, errors.New("папір не в довіднику — вкажіть currency явно")
 		}
 	}
-	price, err := engine.ParseMoney(req.Price, cur)
+	price, err := engine.ParseUnitPrice(req.Price, cur, req.ISIN)
 	if err != nil {
 		return out, err
 	}
@@ -172,7 +172,7 @@ func (s *Server) handleListLots(w http.ResponseWriter, r *http.Request) {
 	out := make([]lotJSON, 0, len(lots))
 	for _, l := range lots {
 		out = append(out, lotJSON{l.ID, l.ISIN, l.Qty, domain.RemainingQtyNow(l, sales),
-			engine.ToMoneyJSON(l.PricePerBond), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note})
+			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

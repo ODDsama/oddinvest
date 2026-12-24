@@ -291,7 +291,7 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 	bonds, locked, npf := 0.0, 0.0, 0.0
 	for _, l := range hold.Lots {
 		if l.Remaining > 0 && !l.Matured && l.Known && !l.Bond.Maturity.Before(end) {
-			bonds += runwayUAH(src.rates, l.Bond.Nominal.Amount()*l.Remaining, l.Bond.Nominal.Currency().Code)
+			bonds += runwayUAH(src.rates, domain.MinorForQty(l.Bond.Worth(today), l.Remaining, l.ISIN), l.Bond.Nominal.Currency().Code)
 		}
 	}
 	for _, d := range src.termDeposits {

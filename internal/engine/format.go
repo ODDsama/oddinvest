@@ -8,6 +8,8 @@ package engine
 
 import (
 	"fmt"
+	"math/big"
+	"strings"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	money "github.com/Rhymond/go-money"
@@ -35,6 +37,35 @@ func ToMoneyJSON(m *money.Money) MoneyJSON {
 
 func ParseMoney(amount, currency string) (*money.Money, error) {
 	minor, err := domain.ParseDecimalToMinor(amount, currency)
+	if err != nil {
+		return nil, err
+	}
+	return money.New(minor, currency), nil
+}
+
+// UnitMoneyJSON — ціна ОДНОГО паперу. В ОЗДП вона зберігається за тисячу
+// (domain/external.go), тож на папір виходить до пʼяти знаків після коми.
+func UnitMoneyJSON(m *money.Money, isin string) MoneyJSON {
+	if m == nil || domain.BondUnit(isin) == 1 {
+		return ToMoneyJSON(m)
+	}
+	whole := new(big.Rat).SetFrac64(m.Amount(), 100*domain.BondUnit(isin)).FloatString(5)
+	for strings.HasSuffix(whole, "0") && len(whole)-strings.IndexByte(whole, '.') > 3 {
+		whole = whole[:len(whole)-1]
+	}
+	return MoneyJSON{Amount: whole, Currency: m.Currency().Code}
+}
+
+// ParseUnitPrice — зворотне: ціна одного паперу в те, що зберігається.
+func ParseUnitPrice(amount, currency, isin string) (*money.Money, error) {
+	if domain.BondUnit(isin) == 1 {
+		return ParseMoney(amount, currency)
+	}
+	cur := money.GetCurrency(currency)
+	if cur == nil {
+		return nil, fmt.Errorf("невідома валюта %q", currency)
+	}
+	minor, err := domain.ParseDecimalToScale(amount, cur.Fraction+3) // ×domain.ExternalUnit
 	if err != nil {
 		return nil, err
 	}

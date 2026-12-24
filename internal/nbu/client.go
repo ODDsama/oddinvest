@@ -114,23 +114,26 @@ func parseSecurities(raw []rawSecurity) (out []Security, skipped []string) {
 }
 
 // parseSecurity — один запис; nil без помилки — запис не наш (не ОВДП,
-// невідома валюта), і пропуском він не рахується.
+// не ОЗДП, невідома валюта), і пропуском він не рахується.
 func parseSecurity(r rawSecurity) (*Security, error) {
 	if r.CPCode == "" || r.ValCode == "" {
 		return nil, nil
 	}
-	// Довідник змішує домашні ОВДП (ISIN UA…, номінал 1000) і зовнішні
-	// ОЗДП/єврооблігації (ISIN XS…), які НБУ нормалізує до номіналу 1
-	// (купони — частка одиниці). Беремо лише домашні ОВДП внутрішнього
-	// ринку, щоб не плутати шкалу номіналу.
-	if !strings.HasPrefix(strings.ToUpper(r.CPCode), "UA") {
+	// Домашні ОВДП (UA…, номінал 1000) і зовнішні ОЗДП (XS…, номінал 1, а
+	// купон — частка цента). Другі зберігаються за тисячу паперів, щоб
+	// купон не округлився: довід — у domain/external.go.
+	if !strings.HasPrefix(strings.ToUpper(r.CPCode), "UA") && !domain.IsExternal(r.CPCode) {
 		return nil, nil
 	}
 	code := strings.ToUpper(r.ValCode)
 	if money.GetCurrency(code) == nil {
 		return nil, nil
 	}
-	nomMinor, err := domain.ParseDecimalToMinor(r.Nominal.String(), code)
+	scale := money.GetCurrency(code).Fraction
+	if domain.IsExternal(r.CPCode) {
+		scale += 3 // ×domain.ExternalUnit
+	}
+	nomMinor, err := domain.ParseDecimalToScale(r.Nominal.String(), scale)
 	if err != nil {
 		return nil, fmt.Errorf("%s: номінал: %w", r.CPCode, err)
 	}
@@ -158,7 +161,7 @@ func parseSecurity(r rawSecurity) (*Security, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: pay_type: %w", r.CPCode, err)
 		}
-		valMinor, err := domain.ParseDecimalToMinor(p.PayVal.String(), code)
+		valMinor, err := domain.ParseDecimalToScale(p.PayVal.String(), scale)
 		if err != nil {
 			return nil, fmt.Errorf("%s: pay_val: %w", r.CPCode, err)
 		}
@@ -280,9 +283,8 @@ func parseAuctions(raw []rawAuction) ([]Auction, error) {
 		if r.StockCode == "" || r.ValCode == "" {
 			continue
 		}
-		// Лише домашні ОВДП — той самий відбір, що й у parseSecurities, і з
-		// тієї ж причини: два джерела мусять описувати ОДНЕ коло паперів.
-		// Інакше зовнішня ОЗДП, розміщена в доларі під зовсім іншу ставку,
+		// Лише домашні ОВДП, хоч довідник бере й ОЗДП: крива тут — внутрішнього
+		// ринку. Інакше зовнішня ОЗДП, розміщена в доларі під зовсім іншу ставку,
 		// потрапила б у криву внутрішнього ринку й зсунула б орієнтир, з
 		// яким людина порівнює свій портфель.
 		if !strings.HasPrefix(strings.ToUpper(r.StockCode), "UA") {

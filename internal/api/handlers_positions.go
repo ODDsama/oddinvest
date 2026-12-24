@@ -60,6 +60,18 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 		// за справжні» — і до UI не доходив: у цю відповідь його просто не
 		// клали. Тобто нулі UI за справжні й видавав.
 		Unknown bool `json:"unknown,omitempty"`
+		// ОЗДП: nominal тут — вартість за ціною на ValuedOn; ValuedByLot —
+		// та ціна з власної купівлі, бо котировки ще не вписали. NoRedemption —
+		// у графіку НБУ немає погашення, тож прогноз цього паперу неповний.
+		ValuedOn     string `json:"valued_on,omitempty"`
+		ValuedByLot  bool   `json:"valued_by_lot,omitempty"`
+		NoRedemption bool   `json:"no_redemption,omitempty"`
+	}
+	redeems := map[string]bool{}
+	for _, p := range pays {
+		if p.Type == domain.PayRedemption {
+			redeems[p.ISIN] = true
+		}
 	}
 
 	// Дохідність рахуємо по ISIN: позиція — це всі непродані лоти одного
@@ -86,6 +98,10 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 			Maturity: string(p.Maturity), DaysToMat: p.DaysToMat,
 			NextDate: string(p.NextPayDate), NextAmt: engine.ToMoneyJSON(p.NextPayAmt),
 			Unknown: p.Unknown}
+		if m := bonds[p.ISIN].MarkOn(today); m != nil {
+			row.ValuedOn, row.ValuedByLot = string(m.Date), m.Bought
+		}
+		row.NoRedemption = domain.IsExternal(p.ISIN) && !p.Unknown && !redeems[p.ISIN]
 		// WeightedYTM віддає вже ВІДСОТКИ (ytm.go), на відміну від YTM,
 		// що віддає частку. RealYield же працює з часткою — звідси /100.
 		if y, ok := domain.WeightedYTM(ytmByISIN[p.ISIN], pays); ok {

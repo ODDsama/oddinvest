@@ -7,7 +7,7 @@ import {
 } from "../fields.js";
 import { refSelect, refSuggest, refValue, refAttr, wireRefs, wireSuggest } from "../refs.js";
 import { wireCrud, inlineEdit } from "../crud.js";
-import { CURRENCIES } from "../constants.js";
+import { CURRENCIES, isExternalBond } from "../constants.js";
 import { seg } from "../routes.js";
 
 
@@ -168,7 +168,10 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
       const b = await ctx.api("GET", "bonds/" + encodeURIComponent(isin));
       if (!b || !b.nominal) return;
       if (CURRENCIES.includes(b.nominal.currency)) buyForm.currency.value = b.nominal.currency;
-      if (!buyForm.price_per_bond.value.trim()) buyForm.price_per_bond.value = b.nominal.amount;
+      // ОЗДП торгуються далеко від номіналу: 1 $ у полі ціни був би вигадкою.
+      const ext = isExternalBond(b.isin);
+      buyForm.price_per_bond.placeholder = ext ? "0.70345" : "995.00";
+      if (!ext && !buyForm.price_per_bond.value.trim()) buyForm.price_per_bond.value = b.nominal.amount;
       if (info) {
         info.textContent = `${esc(b.descr || "")} · ${b.rate_pct}% · погашення ${esc(b.maturity)}`
           + ` · номінал ${fmtMoney(b.nominal)}`;

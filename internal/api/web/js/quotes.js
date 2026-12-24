@@ -13,10 +13,11 @@
 // продавцем, і одним штампом угорі. Ціна без дати виглядала б однаково
 // свіжою і сьогодні, і через три тижні.
 
-import { esc, curSym, cur2 as fmtCur, dayMonth } from "./format.js";
+import { esc, money as fmtMoney, dayMonth } from "./format.js";
 import { opsGrid } from "./grid.js";
 import { formHTML, text as textField, money as moneyField, date as dateField } from "./fields.js";
 import { onSubmit, onDelete } from "./forms.js";
+import { isExternalBond } from "./constants.js";
 
 let DOC = { rows: [], sources: [], fetched_at: "" };
 
@@ -56,7 +57,8 @@ export function quotesTableHTML(isin) {
   if (!rows.length) {
     return `<h4 class="mt">Ціни брокерів</h4>
       <p class="fine-xs muted">Цін для цього паперу ще немає.
-      Натисни «Оновити ціни» вгорі списку або впиши ціну руками нижче.</p>`
+      ${isExternalBond(isin) ? "ОЗДП джерело не веде — впиши ціну руками нижче."
+    : "Натисни «Оновити ціни» вгорі списку або впиши ціну руками нижче."}</p>`
       + manualFormHTML(isin);
   }
   return `<h4 class="mt">Ціни брокерів</h4>` + opsGrid({
@@ -68,7 +70,7 @@ export function quotesTableHTML(isin) {
             ? ` <span class="fine-xs muted">твій — ${esc(q.mine)}</span>`
             : ` <span class="fine-xs muted">рахунку немає</span>`),
       },
-      { key: "price", label: "Ціна за 1 шт", num: true, cell: (q) => fmtCur(Number(q.price.amount), curSym(q.price.currency)) },
+      { key: "price", label: "Ціна за 1 шт", num: true, cell: (q) => fmtMoney(q.price) },
       { key: "date", label: "На дату", cell: (q) => esc(dayMonth(q.date)) },
       {
         // Ручну ціну видно окремо: вона така сама з вигляду, а оновити її
@@ -111,7 +113,8 @@ function manualFormHTML(isin) {
     })
     + `<p class="fine-xs muted">Число з додатка брокера — те, що спишуть за одну штуку
        разом із накопиченим купоном. Старіє так само, як ціни джерела: через кілька
-       днів застосунок перестане на неї спиратись.</p></details>`;
+       днів застосунок перестане на неї спиратись.${isExternalBond(isin)
+    ? " Для ОЗДП — ціна за 1 $ номіналу (0,70345); за останньою з них рахується вартість у капіталі." : ""}</p></details>`;
 }
 
 /** Проводка: кнопка обходу, форми ручної ціни, видалення.

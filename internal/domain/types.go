@@ -18,6 +18,8 @@ type Bond struct {
 	RateBP   int64        // ставка купона в базисних пунктах (16.55% -> 1655)
 	Maturity Date
 	Descr    string
+	// Marks — відомі ціни ОЗДП, чисті, за датою (external.go). В ОВДП порожньо.
+	Marks []PriceMark
 }
 
 // Payment — одна виплата за одним папером (з графіка НБУ).
@@ -26,6 +28,9 @@ type Bond struct {
 // XIRR отримують як гроші, а номінал доти лишався повним — погашена
 // частина рахувалась двічі, у грошах і в капіталі.
 func (b Bond) NominalOn(pays []Payment, asOf Date) int64 {
+	if len(b.Marks) > 0 {
+		return b.Worth(asOf)
+	}
 	n := b.Nominal.Amount()
 	for _, p := range pays {
 		if p.ISIN == b.ISIN && p.Type == PayEarly && !p.PayDate.After(asOf) && p.PerBond != nil {
@@ -86,7 +91,7 @@ type Position struct {
 	Currency    string
 	Qty         int64        // залишок у власності зараз
 	Invested    *money.Money // вартість входу залишку (Σ ціна купівлі × залишок лота)
-	Nominal     *money.Money // номінал × залишок
+	Nominal     *money.Money // номінал × залишок; в ОЗДП — вартість за відомою ціною (Bond.Worth)
 	Maturity    Date
 	DaysToMat   int
 	NextPayDate Date

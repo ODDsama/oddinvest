@@ -63,7 +63,7 @@ func FuturePayments(payments []Payment, lots []Lot, sales []Sale, from Date) ([]
 		if qty == 0 {
 			continue
 		}
-		amt := p.PerBond.Multiply(qty)
+		amt := MoneyForQty(p.PerBond, qty, p.ISIN)
 		k := key{p.PayDate, p.ISIN, p.Type}
 		if ex, ok := agg[k]; ok {
 			sum, err := ex.Amount.Add(amt)
@@ -115,7 +115,7 @@ func Ladder(bonds map[string]Bond, lots []Lot, sales []Sale, asOf Date) []Ladder
 			continue
 		}
 		k := key{b.Maturity.Year(), b.Nominal.Currency().Code}
-		agg[k] += b.Nominal.Amount() * q
+		agg[k] += MinorForQty(b.Nominal.Amount(), q, l.ISIN)
 	}
 	out := make([]LadderEntry, 0, len(agg))
 	for k, v := range agg {

@@ -17,6 +17,7 @@ import { empty, legend } from "../components.js";
 import { disclosure } from "../disclosure.js";
 import { opsGrid } from "../grid.js";
 import { sym } from "../currency.js";
+import { bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { CONTRIB, contribTriad, toGoalText } from "../contrib.js";
 import {
@@ -180,7 +181,7 @@ let profTip = null;
 
 // Назва події так, як її читають: ISIN сам по собі не каже, що це ОВДП, а
 // назва фонду вже містить усе потрібне.
-const eventName = (e) => (e.kind === "bond" ? `ОВДП ${e.label}` : e.label);
+const eventName = (e) => (e.kind === "bond" ? `${bondLabel(e.label)} ${e.label}` : e.label);
 
 // Розмітка підказки. Нулі не показуємо: у профілі більшість рядів мовчить
 // у більшості місяців (разова премія — в одинадцяти з дванадцяти), і

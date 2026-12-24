@@ -70,7 +70,10 @@ type projectionInput struct {
 	// вартість сертифікатів (мажорні, нативно). Готівки на старті немає:
 	// рахунків застосунок не веде (ревізія 2026-10-03), і рукав стартує з
 	// того, що вже вкладене.
-	NominalByCur     map[string]int64
+	NominalByCur map[string]int64
+	// ParByISIN — яка частка номіналу ОЗДП уже стоїть у NominalByCur: вони
+	// там за ціною, а гасяться за номіналом (parByISIN).
+	ParByISIN        map[string]float64
 	DepositBodyByCur map[string]float64
 	// AccumByCur / DistByCur — позиції фондів. У замкнений капітал
 	// (NominalByCur + DepositBodyByCur) сертифікати не входять узагалі:
@@ -512,14 +515,24 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 		}
 		cur := cf.Amount.Currency().Code
 		mi := max((cf.Date.Year()-today.Year())*12+int(cf.Date.Month())-int(today.Month()), 1)
-		dst := f.coupon
-		if cf.Type == domain.PayRedemption {
-			dst = f.redeem
+		add := func(dst map[string]map[int]float64, v float64) {
+			if dst[cur] == nil {
+				dst[cur] = map[int]float64{}
+			}
+			dst[cur][mi] += v
 		}
-		if dst[cur] == nil {
-			dst[cur] = map[int]float64{}
+		amt := float64(cf.Amount.Amount()) / 100
+		if cf.Type != domain.PayRedemption {
+			add(f.coupon, amt)
+			continue
 		}
-		dst[cur][mi] += float64(cf.Amount.Amount()) / 100
+		// Погашення ОЗДП більше за тіло, яке рукав тримає: знижка — дохід,
+		// і зняти її із замкненого означало б зменшити сусідні папери.
+		if par, ok := in.ParByISIN[cf.ISIN]; ok {
+			add(f.coupon, amt*(1-par))
+			amt *= par
+		}
+		add(f.redeem, amt)
 	}
 
 	// Куди підуть майбутні поповнення: за цільовими валютними частками.

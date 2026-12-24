@@ -38,14 +38,14 @@ import {
   esc, pct, money as fmtMoney, uah2 as fmtUAH, dayMonth, curSym, REAL_FX,
 } from "../format.js";
 import { tile, empty } from "../components.js";
-import { PAYOUT_LABEL } from "../constants.js";
+import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { fundOpFormHTML, fundViaStatement, fundLastBroker } from "../fund-ops.js";
 import { wireCrud } from "../crud.js";
 import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
 import {
-  positionsTableHTML, loadPositionsData, wirePositionRows,
+  positionsTableHTML, loadPositionsData, wirePositionRows, valuedOnHTML,
 } from "./positions.js";
 import { bondBuyFormHTML, bondSaleFormHTML } from "./bonds.js";
 import { depositFormHTML } from "./deposits.js";
@@ -137,7 +137,8 @@ function positionTilesHTML(ctx, kind, row) {
 
   if (kind === "bond") {
     return `<div class="tiles flush">
-      ${tile("Номінал", row.unknown ? "—" : fmtMoney(row.nominal), "", { hero: true })}
+      ${tile(row.valued_on ? "Вартість" : "Номінал", row.unknown ? "—" : fmtMoney(row.nominal),
+    valuedOnHTML(row), { hero: true })}
       ${tile("Вкладено", fmtMoney(row.invested),
     `<div class="sub-xs">${row.qty} шт.</div>`)}
       ${yieldTile(row.ytm_pct, row.real_pct, row.yield_basis)}
@@ -345,7 +346,7 @@ function panePaneHTML(ctx, spec, d) {
     // мова. Розкриття показує лоти, продажі, поповнення — те, з чого ця
     // позиція складається.
     return positionsTableHTML(ctx, d.positions, d.lots, d.sales, d.deposits, {
-      only: ctx.item, title: spec.title, rowDetail, empty: EMPTY[spec.kind],
+      only: ctx.item, title: spec.kind === "bond" ? bondLabel(ctx.key) : spec.title, rowDetail, empty: EMPTY[spec.kind],
     });
   case "record":
     return writeHTML(ctx, spec, d);
