@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -288,5 +289,79 @@ func TestReserveBondMovedLater(t *testing.T) {
 	}
 	if len(bonds) != 1 || bonds[0].LotID != id || bonds[0].Qty != 7 || bonds[0].Bought.Amount != "1010.00" {
 		t.Errorf("папери резерву: %+v", bonds)
+	}
+}
+
+// Переведення паперу в резерв не виймає його зі зведеної дохідності, а
+// готівка резерву в неї не входить.
+func TestReserveBondStaysInBlendedYield(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	lot := reserveLot(today.AddDays(-5))
+	lot.IsReserve = false
+	id, err := st.AddLot(ctx, lot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := mustState(t, e)
+	if before.BlendedYieldPct == 0 {
+		t.Fatal("без резерву дохідності немає — тест нічого не перевіряє")
+	}
+	lot.ID, lot.IsReserve = id, true
+	if err := st.UpdateLot(ctx, lot); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today, Amount: 5000_00, Currency: money.UAH, Place: "сейф"}); err != nil {
+		t.Fatal(err)
+	}
+	after := mustState(t, e)
+	if after.BlendedYieldPct != before.BlendedYieldPct || after.BlendedYieldRealPct != before.BlendedYieldRealPct {
+		t.Errorf("зведена %v/%v, а до переведення %v/%v", after.BlendedYieldPct, after.BlendedYieldRealPct,
+			before.BlendedYieldPct, before.BlendedYieldRealPct)
+	}
+	if worth := buyback(t, e, lot, today); after.BlendedYieldBaseUAH.Minor() != worth || after.Reserve.BondsUAH.Minor() != worth {
+		t.Errorf("база %v, папери резерву %v, викуп %d", after.BlendedYieldBaseUAH, after.Reserve.BondsUAH, worth)
+	}
+}
+
+// Дохідність резерву — за курсом дня кожного поповнення: гривня, що рік
+// лежала під 10 % знецінення, втратила в доларах, а доларова нога — ні.
+func TestReserveReturnUsesRateOfEachMove(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	e := New(st, testLogger())
+	today := domain.NewDate(time.Now())
+	start := today.AddDays(-365)
+	for d, r := range map[domain.Date]int64{start: 40_0000, today: 44_0000} {
+		if err := st.SaveRate(ctx, money.USD, r, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(amount int64, cur, bank, place string, on domain.Date) {
+		t.Helper()
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: amount, Currency: cur, Bank: bank, Place: place}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(100_00, money.USD, "", "готівка", start)
+	r := mustState(t, e).Reserve
+	if r.ReturnRealPct == nil || *r.ReturnRealPct != 0 || r.Return == nil || *r.Return.XIRRPct != 10 || r.Return.GainUAH.Minor() != 400_00 {
+		t.Fatalf("долари: реальна %v, у гривні %+v — чекали 0 %% і 10 %%", r.ReturnRealPct, r.Return)
+	}
+
+	add(4000_00, money.UAH, "mono", "", start)
+	add(300_00, money.UAH, "mono", "банка", start)
+	add(-300_00, money.UAH, "mono", "банка", today)
+	r = mustState(t, e).Reserve
+	// Вкладено $207,5 (100 + 100 + 7,5), назад 100 + 90,91 + 6,82 = 197,73.
+	if r.ReturnRealPct == nil || *r.ReturnRealPct > -4.6 || *r.ReturnRealPct < -4.8 {
+		t.Errorf("половина в гривні: реальна %v, чекали близько −4,7 %%", r.ReturnRealPct)
+	}
+	want := []state.ReserveHolding{
+		{Place: "готівка", Currency: money.USD, Amount: state.Minor(100_00, money.USD), UAH: state.Minor(4400_00, money.UAH)},
+		{Bank: "mono", Currency: money.UAH, Amount: state.Minor(4000_00, money.UAH), UAH: state.Minor(4000_00, money.UAH)},
+	}
+	if !slices.Equal(r.Holdings, want) {
+		t.Errorf("місця %+v, чекали %+v", r.Holdings, want)
 	}
 }

@@ -42,6 +42,7 @@ import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { fundOpFormHTML, fundViaStatement, fundLastBroker } from "../fund-ops.js";
 import { wireCrud } from "../crud.js";
+import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
 import {
   positionsTableHTML, loadPositionsData, wirePositionRows, valuedOnHTML,
@@ -56,7 +57,7 @@ import {
 import { reserveFillHTML, wireBought, loadReinvest } from "./now-view.js";
 import { kindTasksHTML } from "./tasks.js";
 import { switchHTML, loadSwitch, wireSwitch } from "./switch.js";
-import { kindOfItem } from "../master.js";
+import { kindOfItem, spotId } from "../master.js";
 
 // Вид інструмента живе ТУТ, а не в nav.js: дерево навігації не має знати
 // домену. Ключ ліворуч — підрозділ адреси, праворуч — те, чим цей вид
@@ -420,14 +421,7 @@ export async function reservePane(ctx, main) {
     ctx.pane === "record" ? ctx.soft("reserve/offers", []) : []]);
   main.innerHTML = reservePaneHTML(ctx, ops, bonds, offers);
   wireReserveOffers(ctx, main, offers);
-  wireCrud(ctx, main, {
-    resource: "reserve", form: "#resForm", title: "Рух резерву", rows: ops,
-    fields: reserveFields, body: reserveBody,
-    msg: {
-      add: "Рух резерву записано", edit: "Рух резерву виправлено",
-      del: "Рух видалено",
-    },
-  });
+  wireReserveOps(ctx, main, ops);
   // Позики — у плитках «Стан». Форми додавання в них немає: позика
   // народжується галочкою на знятті у формі руху.
   wireCrud(ctx, main, {
@@ -440,6 +434,25 @@ export async function reservePane(ctx, main) {
   });
   wireBonds(ctx, main); // разом із wireRefs
   wireDisclosures(main);
+}
+
+const wireReserveOps = (ctx, main, ops) => wireCrud(ctx, main, {
+  resource: "reserve", form: "#resForm", title: "Рух резерву", rows: ops,
+  fields: reserveFields, body: reserveBody,
+  msg: {
+    add: "Рух резерву записано", edit: "Рух резерву виправлено",
+    del: "Рух видалено",
+  },
+});
+
+/** Одне місце резерву: форма вже стоїть на ньому, під нею — його рухи. */
+export async function reserveSpotPane(ctx, main) {
+  const at = ctx.summary.reserve.holdings.find((h) => spotId(h) === ctx.item);
+  const ops = (await ctx.soft("reserve", [])).filter((o) => spotId({
+    currency: o.amount.currency, bank: o.bank, place: o.place }) === ctx.item);
+  main.innerHTML = reserveFormHTML(ctx, at) + reserveJournalHTML(ops);
+  wireReserveOps(ctx, main, ops);
+  wireRefs(main);
 }
 
 function reservePaneHTML(ctx, ops, bonds, offers) {

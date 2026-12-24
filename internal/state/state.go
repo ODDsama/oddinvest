@@ -432,9 +432,9 @@ type Doc struct {
 	// зібрати її на клієнті означало б завести п'яту копію дохідностей у
 	// JS — рівно ту помилку, проти якої існує state/capital.go.
 	//
-	// Резерву тут НЕМАЄ і бути не може: він не заробляє, і вигадане число
-	// стало б рядком у порівнянні, де порівнювати нічого. Та сама межа, що
-	// в коментарі до Locked у engine/reinvest.go.
+	// Резерву тут НЕМАЄ: ці числа дивляться НАПЕРЕД, а резерв уміє сказати
+	// лише про минуле (Reserve.Return). Та сама межа, що в коментарі до
+	// Locked у engine/reinvest.go.
 	//
 	// Адитивне поле: старіший споживач його не бачить, інтеграція HA не
 	// читає, жодне наявне поле не змінюється.
@@ -1140,6 +1140,24 @@ type Reserve struct {
 	// Places — де лежить, грн-екв. по місцях зберігання. Резерв тим і
 	// цінний, що доступний миттєво, а це залежить від місця.
 	Places map[string]Money `json:"places,omitzero"`
+	// Holdings — та сама ГОТІВКА резерву, але кожне місце й валюта окремо:
+	// саме ця пара потрібна, щоб поповнити конкретне місце. Паперів і вкладів
+	// тут немає — у них свої рядки, і разом вони дали б ті самі гроші двічі.
+	Holdings []ReserveHolding `json:"holdings,omitempty"`
+	// Return — скільки резерв заробив насправді, у валюті звітності;
+	// ReturnRealPct — річна в доларах: кожен рух курсом СВОГО дня, тобто з
+	// фактичним знеціненням від дати поповнення, а не з очікуваним.
+	//
+	// ЦЕ ПОГЛЯД НАЗАД, тому ні в KindYieldRealPct, ні у зведену дохідність
+	// портфеля воно не входить: ті обіцяють наперед. Наперед у резерві обіцяють
+	// лише папери — Bonds* нижче, і саме вони у зведеній є.
+	Return        *TotalReturn `json:"return,omitempty"`
+	ReturnRealPct *float64     `json:"return_real_pct,omitempty"`
+	// BondsUAH — папери резерву, чия дохідність до погашення відома, за ціною
+	// викупу; Bonds*Pct — вона сама. Частина BlendedYieldBaseUAH.
+	BondsUAH          Money   `json:"bonds_uah,omitzero"`
+	BondsYieldPct     float64 `json:"bonds_yield_pct,omitempty" money:"ruler=bonds_yield_real_pct"`
+	BondsYieldRealPct float64 `json:"bonds_yield_real_pct,omitempty"`
 	// LastMove — дата останнього руху (ISO). Резерв, якого не чіпали рік,
 	// і резерв, з якого щойно взяли, — різні речі.
 	LastMove string `json:"last_move,omitempty"`
@@ -2663,4 +2681,14 @@ func payTypeStr(t domain.PayType) string {
 		return "early"
 	}
 	return "unknown"
+}
+
+// ReserveHolding — готівка резерву в одному місці й одній валюті. Bank і
+// Place — рівно ті, що в журналі, щоб форма поповнення стала на них сама.
+type ReserveHolding struct {
+	Bank     string `json:"bank,omitempty"`
+	Place    string `json:"place,omitempty"`
+	Currency string `json:"currency"`
+	Amount   Money  `json:"amount" money:"native"`
+	UAH      Money  `json:"uah"`
 }

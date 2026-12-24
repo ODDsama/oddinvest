@@ -195,6 +195,9 @@ func TestSchemaMatchesNestedTypes(t *testing.T) {
 	}
 	// Другий рівень під debt: доти цих трьох типів сторож не бачив зовсім,
 	// і поля DebtExit могли розходитись зі схемою, нічим не падаючи.
+	reserve := nested(t, props, "reserve")
+	checkAgainst(t, "reserve.return", reflect.TypeOf(TotalReturn{}), nested(t, reserve, "return"))
+	checkAgainst(t, "reserve.holdings.items", reflect.TypeOf(ReserveHolding{}), items(t, reserve, "holdings"))
 	debt := nested(t, props, "debt")
 	checkAgainst(t, "debt.exit", reflect.TypeOf(DebtExit{}), nested(t, debt, "exit"))
 	checkAgainst(t, "debt.cards.items", reflect.TypeOf(DebtCard{}), items(t, debt, "cards"))

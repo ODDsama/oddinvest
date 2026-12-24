@@ -559,7 +559,7 @@
     },
     "kind_yield_real_pct": {
       "type": "object",
-      "description": "Середня реальна дохідність по ВИДУ інструмента, зважена вкладеним: bonds | funds | deposits | npf. Вид, якого в портфелі немає, ключа не має — нуль означав би «заробляє нічого», а не «немає». Резерву тут немає за побудовою: він не заробляє (адитивне поле)",
+      "description": "Середня реальна дохідність по ВИДУ інструмента, зважена вкладеним: bonds | funds | deposits | npf. Вид, якого в портфелі немає, ключа не має — нуль означав би «заробляє нічого», а не «немає». Резерву тут немає: його дохідність дивиться назад і стоїть у reserve.return (адитивне поле)",
       "additionalProperties": { "type": "number" }
     },
     "total_return": {
@@ -1064,6 +1064,36 @@
           "description": "Де лежить, грн-екв. по місцях зберігання",
           "additionalProperties": { "type": "number" }
         },
+        "holdings": {
+          "type": "array",
+          "description": "Готівка резерву: кожне місце й валюта окремо, без паперів і вкладів (адитивне поле)",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bank": { "type": "string", "description": "Установа; відсутня = ні за ким (готівка, сейф)" },
+              "place": { "type": "string", "description": "Де саме, словами власника" },
+              "currency": { "type": "string" },
+              "amount": { "type": "number", "description": "Нативно" },
+              "uah": { "type": "number", "description": "грн-екв." }
+            }
+          }
+        },
+        "return": {
+          "type": "object",
+          "description": "Скільки резерв заробив насправді: ті самі поля, що в total_return, але лише рухи й папери резерву. Погляд назад, тож у kind_yield_real_pct не входить (адитивне поле)",
+          "properties": {
+            "xirr_pct": { "type": "number" },
+            "gain_uah": { "type": "number" },
+            "gain_pct": { "type": "number" },
+            "money_days": { "type": "number" },
+            "min_days": { "type": "integer" },
+            "fx_max_lag_days": { "type": "integer" }
+          }
+        },
+        "return_real_pct": { "type": "number", "description": "Річна в доларах за фактом: кожен рух курсом свого дня. Відсутня, поки гроші не попрацювали min_days (адитивне поле)" },
+        "bonds_uah": { "type": "number", "description": "Папери резерву з відомою дохідністю до погашення, за ціною викупу, грн-екв.; входять у blended_yield_base_uah (адитивне поле)" },
+        "bonds_yield_pct": { "type": "number", "description": "Їхня дохідність до погашення, номінальна" },
+        "bonds_yield_real_pct": { "type": "number", "description": "Вона ж після знецінення" },
         "last_move": { "type": "string", "format": "date", "description": "Дата останнього руху" },
         "liquid_uah": { "type": "number", "description": "Скільки з подушки можна взяти СЬОГОДНІ, не ламаючи нічого: журнал резерву без резервних вкладів (адитивне поле)" },
         "liquid_target_uah": { "type": "number", "description": "Вимога до голови: reserve_liquid_months × місячні витрати. Разом із liquid_uah — ЄДИНА пара, що має право сказати «не сходиться» (адитивне поле)" },

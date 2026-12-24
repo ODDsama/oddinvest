@@ -134,3 +134,38 @@ func (e *Engine) totalReturn(ctx context.Context, byCur map[string][]domain.Flow
 	out.XIRRPct = &pct
 	return out
 }
+
+// reserveReturn — скільки заробив резерв: у валюті звітності цілком і річна
+// в доларах, тобто проти того самого долара, що й решта «реальних».
+//
+// Матеріал — історія резерву (position_history.go): гроші, що зайшли ззовні
+// й вийшли назовні, плюс вартість сьогодні. Купони й різниця викупу назовні не
+// виходили, тож окремим потоком не йдуть — вони вже у вартості.
+//
+// Девальвація тут ФАКТИЧНА: гривня, покладена в серпні, стає доларами за
+// серпневим курсом, а сьогоднішня вартість — за сьогоднішнім.
+func (e *Engine) reserveReturn(ctx context.Context, src *sources, today domain.Date) (*state.TotalReturn, *float64, error) {
+	h, err := historyOf(src, "reserve", today)
+	if err != nil {
+		return nil, nil, err
+	}
+	byCur := map[string][]domain.Flow{}
+	for _, mv := range h.moves {
+		switch mv.Kind {
+		case moveAdded:
+			byCur[mv.Currency] = append(byCur[mv.Currency], domain.Flow{Date: mv.day, Amount: -mv.minor})
+		case moveRemoved, movePayout:
+			byCur[mv.Currency] = append(byCur[mv.Currency], domain.Flow{Date: mv.day, Amount: mv.minor})
+		}
+	}
+	for cur, v := range h.value(today) {
+		if v != 0 {
+			byCur[cur] = append(byCur[cur], domain.Flow{Date: today, Amount: v})
+		}
+	}
+	out := e.totalReturn(ctx, byCur, false, today, src.report)
+	if usd := e.totalReturn(ctx, byCur, false, today, money.USD); usd != nil {
+		return out, usd.XIRRPct, nil
+	}
+	return out, nil, nil
+}

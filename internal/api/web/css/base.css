@@ -533,6 +533,18 @@ header .sp { flex: 1 1 auto; min-width: var(--oi-gap); }
    стоїть під назвою виду, і вкладеність видно лише з того, що вона зникає
    при згортанні. */
 .m-sub .m-row { padding-left: 26px; }
+/* Резерв: рядок-посилання, що сам собі заголовок групи. Стрілка лежить
+   поверх його лівого поля — усередину <a> кнопку не покласти. */
+.m-own { position: relative; }
+.m-own .m-row { padding-left: 39px; }
+.m-fold {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 39px;
+  padding: 0 0 0 11px;
+  border: none;
+  background: none;
+}
 
 /* Режим видимості. Ті самі три смуги, що в рядку, лише третя — перемикач:
    назва, число, око. Розмітку пише master.js — тут лише місце під неї. */

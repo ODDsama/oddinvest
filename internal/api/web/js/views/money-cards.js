@@ -12,9 +12,10 @@
 // мені половину себе» читається гірше, ніж три імені.
 
 import {
-  esc, curSym, dayMonth, plural, pct,
+  esc, curSym, dayMonth, plural, pct, signedUAH, REAL_FX,
   uah2 as fmtUAH, cur2 as fmtCur, money as fmtMoney,
 } from "../format.js";
+import { tile } from "../components.js";
 import { infoBtn } from "../info.js";
 import { opsGrid, rowActions, actionsCol } from "../grid.js";
 import {
@@ -36,6 +37,23 @@ import { pref } from "../uistate.js";
 // родового («1,1 місяця»), якого в plural() немає, а крапка суперечить
 // решті чисел на екрані. Скорочення «міс.» знімає обидва питання.
 const monthsNum = (m) => m.toFixed(1).replace(".", ",");
+
+/** Скільки резерв заробив за фактом. Головне число — проти долара, бо ним
+ *  міряється решта «реальних»; гривневий бік — підписом. */
+function earnedTile(r) {
+  const t = r.return;
+  if (!t) return "";
+  const gain = `${signedUAH(t.gain_uah)} · ${pct(t.gain_pct, 2)} від вкладеного`;
+  return r.return_real_pct != null
+    ? tile("Заробило", pct(r.return_real_pct, 2),
+      `<div class="sub">${REAL_FX}, річних за фактом</div>
+       <div class="sub-xs">${t.xirr_pct != null && t.xirr_pct !== r.return_real_pct
+    ? `у гривні ${pct(t.xirr_pct, 2)} · ` : ""}${gain}</div>`)
+    : tile("Заробило", signedUAH(t.gain_uah),
+      `<div class="sub">${pct(t.gain_pct, 2)} від вкладеного, НЕ в річних</div>
+       <div class="sub-xs">річна ставка з'явиться, коли гроші попрацюють
+         ${t.min_days} днів у середньому — зараз ${t.money_days}</div>`);
+}
 
 /** Плитки резерву: скільки відкладено, на скільки місяців вистачить, яку
  *  частку капіталу з'їло. Смужка йде до ЦІЛІ, а не до 100% капіталу:
@@ -73,6 +91,7 @@ export function reserveTilesHTML(ctx) {
       <div class="tile"><div class="lbl">Частка капіталу</div>
         <div class="val">${r.share_pct ? pct(r.share_pct) : "—"}</div>
         <div class="sub">не інвестиція, але капітал</div></div>
+      ${earnedTile(r)}
     </div>
     ${target > 0 && !months ? `<div class="note">Ціль резерву задана — ${target} ${
     plural(target, "місяць", "місяці", "місяців")} витрат, — але самі «місячні витрати» порожні,
@@ -275,15 +294,16 @@ export const placeCell = (o) => (o.bank
   ? esc(o.bank) + (o.place ? ` <span class="muted">${esc(o.place)}</span>` : "")
   : esc(o.place || ""));
 
-/** Поля руху резерву — один список і для запису, і для правки.
+/** Поля руху резерву — один список і для запису, і для правки. at — місце
+ *  (state.ReserveHolding), на яке новий рух стає одразу.
  *
  *  Правки резерву доти не було, хоча PUT /api/reserve/{id} існував. */
-export const reserveFields = (ctx, row = null) => [
+export const reserveFields = (ctx, row = null, at = null) => [
   moneyField("amount", "Сума (+ відклав / − узяв)", {
     ph: "5000.00", required: true, value: row ? row.amount.amount : "",
   }),
-  refSelect(ctx, { name: "currency", ref: "currency", value: row ? row.amount.currency : "UAH" }),
-  ...placeFields(ctx, row),
+  refSelect(ctx, { name: "currency", ref: "currency", value: row ? row.amount.currency : at ? at.currency : "UAH" }),
+  ...placeFields(ctx, row || at),
   dateField("date", "Дата", row ? { value: row.date } : {}),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
   ...reserveLoanFields(ctx, row),
@@ -459,9 +479,10 @@ export function wireReserveOffers(ctx, main, rows) {
 }
 
 /** Форма руху резерву. */
-export function reserveFormHTML(ctx) {
+export function reserveFormHTML(ctx, at = null) {
   return `<div class="card"><h2 class="h-row">Рух резерву ${infoBtn("reserve")}</h2>
-    ${formHTML({ id: "resForm", fields: reserveFields(ctx), submit: "Записати", cls: "mb" })}
+    ${at ? `<div class="note">Зараз тут <b>${fmtCur(at.amount, at.currency)}</b></div>` : ""}
+    ${formHTML({ id: "resForm", fields: reserveFields(ctx, null, at), submit: "Записати", cls: "mb" })}
     <div class="note">Зняття-позика піднімає ціль резерву на відсоток, доки її не
       повернуто. Поповнення гасить найстарішу відкриту позику саме собою — окремо
       його відмічати не треба, і ноги «Маршруту грошей» так само її гасять.</div>

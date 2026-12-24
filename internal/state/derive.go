@@ -68,7 +68,16 @@ type DeriveInput struct {
 	// будівник кладе прямо в Doc, і Derive читає його звідти).
 	ReserveByCur    map[string]Money
 	ReservePlaces   map[string]Money
-	ReserveLastMove string
+	ReserveHoldings []ReserveHolding
+	// ReserveReturn, ReserveReturnRealPct — engine/state_xirr.go, reserveReturn.
+	ReserveReturn        *TotalReturn
+	ReserveReturnRealPct *float64
+	// ReserveBonds* — папери резерву з відомою ставкою: вага й дохідність до
+	// погашення (engine/reserve_bonds.go, reserveBondsYield).
+	ReserveBondsUAH          Money
+	ReserveBondsYieldPct     float64
+	ReserveBondsYieldRealPct float64
+	ReserveLastMove          string
 	// Стеля поповнення резерву, порахована будівником (state_month.go):
 	// ReserveFillMonthUAH — частка МІСЯЦЯ, ReserveFillNowUAH — скільки з неї
 	// ще лишилось відкласти, ReserveMovedUAH — скільки вже покладено під
@@ -314,6 +323,8 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 	}
 	r := &Reserve{
 		UAH: doc.ReserveUAH, ByCurrency: in.ReserveByCur, Places: in.ReservePlaces,
+		Holdings: in.ReserveHoldings, Return: in.ReserveReturn, ReturnRealPct: in.ReserveReturnRealPct,
+		BondsUAH: in.ReserveBondsUAH, BondsYieldPct: in.ReserveBondsYieldPct, BondsYieldRealPct: in.ReserveBondsYieldRealPct,
 		LastMove: in.ReserveLastMove, MonthlyExpensesUAH: Major(monthlyExp, money.UAH),
 		TargetMonths: targetMonths,
 		Loans:        in.ReserveLoans,

@@ -357,6 +357,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	reserveByCur := map[string]state.Money{}
 	reserveUAHByCur := map[string]state.Money{}
 	reservePlaces := map[string]state.Money{}
+	held := reserveCash{}
 	reserveLastMove := ""
 	// Резерв за установою, нетто, для картки концентрації; ключ "" — без
 	// установи (готівка). Вклади сюди не йдуть: їхній банк уже в
@@ -373,6 +374,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		reserveByCur[op.Currency] = reserveByCur[op.Currency].Add(state.Minor(op.Amount, op.Currency))
 		place := cmp.Or(op.Bank, op.Place, "без місця")
 		reservePlaces[place] = reservePlaces[place].Add(state.Major(v, money.UAH))
+		held.add(op.Bank, op.Place, op.Amount, op.Currency, u.Amount())
 		heldByBank[op.Bank] += v
 		if string(op.Date) > reserveLastMove {
 			reserveLastMove = string(op.Date)
@@ -396,6 +398,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		reserveUAHByCur[k.cur] = reserveUAHByCur[k.cur].Add(state.Major(uv, k.cur))
 		reserveByCur[k.cur] = reserveByCur[k.cur].Add(state.Minor(v, k.cur))
 		reservePlaces[k.bank] = reservePlaces[k.bank].Add(state.Major(uv, money.UAH))
+		held.add(k.bank, "", v, k.cur, u.Amount())
 		// Пул лежить у банку погашеного вкладу — довід у buildGoals.
 		heldByBank[cmp.Or(k.bank, "—")] += uv
 	}
@@ -819,6 +822,10 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		}
 	}
 	totalReturn := e.totalReturn(ctx, flowsByCur, flowsBroken, today, src.report)
+	reserveReturn, reserveRealPct, err := e.reserveReturn(ctx, src, today)
+	if err != nil {
+		return nil, err
+	}
 
 	// Облігації: номінал і дохідність до погашення (state_bonds.go).
 	bnd := buildBonds(hold, pays, rates, deval, today)
@@ -897,6 +904,11 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		{Pct: depositsYieldNominal, Real: depositsYieldReal,
 			Weight: depRealWeight, Basis: "ставка вкладу після податку"},
 	}
+	// Папери резерву — теж вкладені гроші, і переведення паперу з портфеля в
+	// резерв не мусить ворушити «скільки заробляють мої вкладення».
+	resYield := reserveBondsYield(resBonds, pays, rates, deval)
+	parts = append(parts, resYield.halves(resYield.basis)...)
+	resBondsPct, resBondsReal, resBondsUAH, _ := resYield.result()
 	parts = append(parts, fnd.Mix.halves(fnd.Basis)...)
 	parts = append(parts, npf.Mix.halves(npf.Basis)...)
 	blendedYield, blendedYieldReal, blendedYieldBase, blendedYieldBasis,
@@ -1085,7 +1097,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		Now:          now, Positions: positions, Rates: rates, Capital: capital,
 		Cashflow: cashflow, Ladder: ladder,
 		MonthDeposited: monthDep, MonthTarget: target,
-		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces,
+		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(),
+		ReserveReturn: reserveReturn, ReserveReturnRealPct: reserveRealPct,
+		ReserveBondsUAH: state.Major(resBondsUAH, money.UAH), ReserveBondsYieldPct: resBondsPct, ReserveBondsYieldRealPct: resBondsReal,
 		ReserveLastMove: reserveLastMove, TopN: 5,
 		ReserveFillMonthUAH: state.Major(mth.ReserveMonthUAH, money.UAH), ReserveFillNowUAH: state.Major(mth.ReserveFillUAH, money.UAH),
 		ReserveMovedUAH: state.Major(mth.ReserveMovedUAH, money.UAH),
