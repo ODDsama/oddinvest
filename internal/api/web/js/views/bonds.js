@@ -3,7 +3,7 @@
 import { esc, money as fmtMoney, today } from "../format.js";
 import {
   money as moneyField, num as numField, date as dateField,
-  note as noteField, fxRate, formHTML,
+  note as noteField, check as checkField, fxRate, formHTML,
 } from "../fields.js";
 import { refSelect, refSuggest, refValue, refAttr, wireRefs, wireSuggest } from "../refs.js";
 import { wireCrud, inlineEdit } from "../crud.js";
@@ -32,6 +32,11 @@ export const lotFields = (ctx, row = null) => [
   fxRate(),
   dateField("buy_date", "Дата купівлі", row ? { value: row.buy_date } : {}),
   refSelect(ctx, { name: "channel", ref: "broker", value: row ? row.channel || "" : "" }),
+  // Властивість УГОДИ, а не паперу: той самий ISIN буває і в портфелі, і в
+  // резерві. Позначений лот іде в резерв за ціною викупу й виходить із
+  // часток, прогнозу й порад — так само, як резервний вклад.
+  checkField("is_reserve", "Це резерв: брокер викупить без спреду",
+    { checked: row ? !!row.is_reserve : false }),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
 ];
 
@@ -48,6 +53,7 @@ export const lotBody = (f) => ({
   rate: f.rate.value.trim(),
   buy_date: f.buy_date.value,
   channel: refValue(f, "channel"),
+  is_reserve: f.is_reserve.checked,
   note: f.note.value.trim(),
 });
 
@@ -57,15 +63,20 @@ export const lotBody = (f) => ({
 // передавали сюди рівно заради випадайки брокера.
 // prefill — ISIN, валюта й брокер, коли форма стоїть на рядку конкретного
 // паперу: там вони вже відомі, і набирати їх удруге — найчастіша одруківка
-// (ISIN із дванадцяти символів).
+// (ISIN із дванадцяти символів). is_reserve — форма стоїть на сторінці
+// резерву.
 export function bondBuyFormHTML(ctx, prefill = null) {
   const row = prefill ? {
     isin: prefill.isin || "", qty: "", fee: { amount: "" }, note: "",
     price_per_bond: { amount: "", currency: prefill.currency || "" },
-    buy_date: today(), channel: prefill.channel || "",
+    buy_date: today(), channel: prefill.channel || "", is_reserve: !!prefill.is_reserve,
   } : null;
   return formHTML({ id: "lotForm", fields: lotFields(ctx, row), submit: "Додати" })
-    + `<div class="muted mt-sm" id="bondInfo"></div>`;
+    + `<div class="muted mt-sm" id="bondInfo"></div>
+      <div class="note" id="lotReserveHint"${row && row.is_reserve ? "" : " hidden"}>Папір ляже в резерв за
+        ціною викупу — тією, за якою цей брокер продає його сьогодні. Береш на нього гроші, що вже лежать у резерві, — запиши їх зняття окремим рухом,
+        інакше вони порахуються двічі. Виняток — купони, погашення й виручка попередніх таких паперів:
+        у того самого брокера вони підуть у покупку самі.</div>`;
 }
 
 /** Поля продажу. lots потрібні для випадайки лота — це та сама
@@ -163,6 +174,9 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
   // з рештою форми — питання цієї конкретної форми.
   const buyForm = main.querySelector("#lotForm");
   if (!buyForm) return;
+  buyForm.elements.is_reserve.addEventListener("change", (e) => {
+    main.querySelector("#lotReserveHint").hidden = !e.target.checked;
+  });
   const isinInput = buyForm.elements.isin;
   isinInput.addEventListener("change", async () => {
     const isin = isinInput.value.trim();

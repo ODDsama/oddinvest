@@ -50,7 +50,8 @@ func MoneyForQty(per *money.Money, qty int64, isin string) *money.Money {
 	return money.New(MinorForQty(per.Amount(), qty, isin), per.Currency().Code)
 }
 
-// PriceMark — відома ціна ОЗДП на дату, за BondUnit паперів.
+// PriceMark — відома ціна паперу на дату, за BondUnit паперів: ОЗДП або
+// паперу резерву.
 type PriceMark struct {
 	Date  Date
 	Minor int64

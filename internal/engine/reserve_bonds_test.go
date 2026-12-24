@@ -1,0 +1,220 @@
+package engine
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
+	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
+	money "github.com/Rhymond/go-money"
+)
+
+const reserveISIN = "UA4000999999"
+
+// reserveBondStore — папір із купоном 80 ₴, що вже надійшов, і погашенням
+// через місяць: саме в найближчі 30 днів, щоб подвійний рахунок у
+// ліквідності мав де проявитись.
+func reserveBondStore(t *testing.T) (*store.Store, *Engine, domain.Date) {
+	t.Helper()
+	st := testStore(t)
+	today := domain.NewDate(time.Now())
+	pay := func(days int, typ domain.PayType, v int64) domain.Payment {
+		return domain.Payment{ISIN: reserveISIN, PayDate: today.AddDays(days), Type: typ, PerBond: money.New(v, money.UAH)}
+	}
+	if err := st.ReplaceDirectory(context.Background(), []nbu.Security{{
+		Bond: domain.Bond{ISIN: reserveISIN, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(20)},
+		Payments: []domain.Payment{pay(-160, domain.PayCoupon, 80_00), pay(-10, domain.PayCoupon, 80_00),
+			pay(20, domain.PayCoupon, 80_00), pay(20, domain.PayRedemption, 1000_00)},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return st, New(st, testLogger()), today
+}
+
+func reserveLot(on domain.Date) domain.Lot {
+	return domain.Lot{ISIN: reserveISIN, Qty: 10, PricePerBond: money.New(1010_00, money.UAH),
+		Fee: money.New(5_00, money.UAH), BuyDate: on, Channel: "mono", IsReserve: true}
+}
+
+func mustState(t *testing.T, e *Engine) *state.Doc {
+	t.Helper()
+	doc, err := e.BuildState(context.Background(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// buyback — ціна викупу 10 паперів сьогодні.
+func buyback(t *testing.T, e *Engine, lot domain.Lot, today domain.Date) int64 {
+	t.Helper()
+	pays, err := e.st.PaymentsFor(context.Background(), []string{lot.ISIN})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 10 * domain.BuybackPrice(lot, pays, domain.Arrived(nil, today), today)(today)
+}
+
+// Папір резерву — резерв за ціною викупу, доступний сьогодні, і ніде більше:
+// ні в частці ОВДП, ні вдруге в «доступно за 30 днів» своїм погашенням.
+func TestReserveBondIsReserveAtBuybackPrice(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	if err := st.SetSetting(ctx, "monthly_expenses", "1000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(ctx, reserveLot(today.AddDays(-5))); err != nil {
+		t.Fatal(err)
+	}
+	doc := mustState(t, e)
+	worth := buyback(t, e, reserveLot(today.AddDays(-5)), today)
+	if worth <= 10_100_00 {
+		t.Fatalf("викуп %d не виріс за пʼять днів від сплачених 1010000", worth)
+	}
+	if got := doc.ReserveUAH.Minor(); got != worth {
+		t.Errorf("резерв %d, чекали %d", got, worth)
+	}
+	if got := doc.CapitalUAH.Minor(); got != worth {
+		t.Errorf("капітал %d, чекали %d: папір порахований ще десь", got, worth)
+	}
+	if doc.Reserve == nil || doc.Reserve.LiquidUAH.Minor() != worth {
+		t.Errorf("доступно сьогодні: %+v", doc.Reserve)
+	}
+	// Заробіток — те, на скільки викуп вищий за сплачене, мінус комісія.
+	if want := worth - 10_105_00; doc.TotalReturn == nil || doc.TotalReturn.GainUAH.Minor() != want {
+		t.Errorf("зароблено %+v, чекали %d", doc.TotalReturn, want)
+	}
+	if doc.NominalUAHEq.Minor() != 0 {
+		t.Errorf("номінал портфеля %d — папір резерву в частці ОВДП", doc.NominalUAHEq.Minor())
+	}
+	if got := doc.Liquidity.In30UAH.Minor(); got != worth {
+		t.Errorf("за 30 днів %d, чекали %d: погашення пораховане поверх викупу", got, worth)
+	}
+	if doc.Reserve.MovedMonthUAH.Minor() == 0 && today.AddDays(-5).Month() == today.Month() {
+		t.Error("купівля в резерв не порахована відкладеним цього місяця")
+	}
+	if len(doc.Calendar) == 0 {
+		t.Error("виплати паперу резерву зникли з календаря")
+	}
+	rows, err := e.SwitchRows(ctx, time.Now(), nil)
+	if err != nil || len(rows) != 0 {
+		t.Errorf("папір резерву радять обміняти: %+v, %v", rows, err)
+	}
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ahead, err := futureIncome(src, today); err != nil || len(ahead) != 0 {
+		t.Errorf("маршрут планує купівлі за гроші резерву: %+v, %v", ahead, err)
+	}
+}
+
+// Прогноз папір резерву не бачить: ні тіла, ні його виплат.
+func TestReserveBondDoesNotMoveProjection(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	own := reserveLot(today.AddDays(-5))
+	own.IsReserve = false
+	if _, err := st.AddLot(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	before := mustState(t, e)
+	if len(before.Projection) == 0 {
+		t.Fatal("прогнозу немає — тест нічого не перевіряє")
+	}
+	if _, err := st.AddLot(ctx, reserveLot(today.AddDays(-5))); err != nil {
+		t.Fatal(err)
+	}
+	after := mustState(t, e)
+	for i := range before.Projection {
+		b, a := before.Projection[i], after.Projection[i]
+		if b.WithReinvest.Minor() != a.WithReinvest.Minor() {
+			t.Errorf("горизонт %d р.: %.2f → %.2f", b.Years, b.WithReinvest.Major(), a.WithReinvest.Major())
+		}
+	}
+	if b, a := before.NominalUAHEq.Minor(), after.NominalUAHEq.Minor(); a != b {
+		t.Errorf("номінал портфеля %d → %d від лота резерву того самого ISIN", b, a)
+	}
+}
+
+// Купон і виручка лишаються в резерві, а наступна купівля в того самого
+// брокера бере їх звідти — нових грошей зайшло рівно стільки, скільки
+// коштувала перша. Історія резерву сходиться з його сумою.
+func TestReserveBondMoneyStaysInReserve(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	id, err := st.AddLot(ctx, reserveLot(today.AddDays(-30)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want int64) {
+		t.Helper()
+		if got := mustState(t, e).ReserveUAH.Minor(); got != want {
+			t.Errorf("%s: резерв %d, чекали %d", when, got, want)
+		}
+		src, err := e.loadSources(ctx, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := historyOf(src, "reserve", today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := h.value(today)[money.UAH]; got != want {
+			t.Errorf("%s: історія резерву закінчується на %d, чекали %d", when, got, want)
+		}
+	}
+	check("після купона", buyback(t, e, reserveLot(today.AddDays(-30)), today)+800_00)
+
+	if _, err := st.AddSale(ctx, domain.Sale{LotID: id, SaleDate: today.AddDays(-3), Qty: 10,
+		CleanPerBond: money.New(1010_00, money.UAH), Accrued: money.New(0, money.UAH)}); err != nil {
+		t.Fatal(err)
+	}
+	check("після викупу", 10_100_00+800_00)
+
+	if _, err := st.AddLot(ctx, reserveLot(today.AddDays(-2))); err != nil {
+		t.Fatal(err)
+	}
+	check("після нової купівлі", 800_00-5_00+buyback(t, e, reserveLot(today.AddDays(-2)), today))
+
+	ev, err := e.CashEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := SummarizeCash(ev, "1970-01-01", today)
+	if sum.IncomeUAH != 0 || sum.PurchaseUAH != -10_105_00 {
+		t.Errorf("рух грошей: дохід %d, покупки %d — чекали одну першу купівлю", sum.IncomeUAH, sum.PurchaseUAH)
+	}
+}
+
+// Ціна свого брокера веде вартість паперу резерву, чужа — ні; і той самий
+// зріз дає ціну відмітці «без спреду».
+func TestReserveBondFollowsItsBrokerQuote(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	if _, err := st.AddLot(ctx, reserveLot(today.AddDays(-5))); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveQuotes(ctx, []store.Quote{
+		{ISIN: reserveISIN, Source: "mono", Date: today, PriceMinor: 1015_00, Currency: money.UAH, Origin: store.QuoteOriginManual},
+		{ISIN: reserveISIN, Source: "ICU", Date: today, PriceMinor: 990_00, Currency: money.UAH},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustState(t, e).ReserveUAH.Minor(); got != 10_150_00 {
+		t.Errorf("резерв %d, чекали 1015000 за ціною mono", got)
+	}
+	if _, err := st.AddBuybackOffer(ctx, store.BuybackOffer{Broker: "mono", ISIN: reserveISIN}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.ReserveOffers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Price == nil || rows[0].Price.Amount != "1015.00" || rows[0].YTMPct <= 0 {
+		t.Errorf("папір без спреду: %+v", rows)
+	}
+}

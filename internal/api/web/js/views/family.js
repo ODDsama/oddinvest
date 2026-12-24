@@ -35,7 +35,8 @@ function itemHTML(it) {
   const name = esc(it.name || "");
   switch (it.kind) {
   case "bond":
-    return `Облігації ${isExternalBond(it.name) ? "зовнішньої" : "внутрішньої"} державної позики${sub(`${name} · ${it.qty} шт.`)}`;
+    return `Облігації ${isExternalBond(it.name) ? "зовнішньої" : "внутрішньої"} державної позики${sub(`${name} · ${it.qty} шт.${
+      it.reserve ? " · запас на чорний день, брокер викупить будь-коли" : ""}`)}`;
   case "fund":
     return `Сертифікати фонду «${name}»${sub(it.qty ? `${it.qty} шт.` : "")}`;
   case "npf":

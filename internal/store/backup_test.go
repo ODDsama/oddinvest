@@ -24,7 +24,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 	lotID, err := st.AddLot(ctx, domain.Lot{
 		ISIN: "UA4000239016", Qty: 3, PricePerBond: money.New(107715, money.UAH),
-		Fee: money.New(0, money.UAH), BuyDate: "2026-07-16", Channel: "mono", Note: "перший",
+		Fee: money.New(0, money.UAH), BuyDate: "2026-07-16", Channel: "mono", Note: "перший", IsReserve: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 	// перевіряємо, що все на місці й звʼязок лот↔продаж уцілів
 	lots, _ := st2.ListLots(ctx)
-	if len(lots) != 1 || lots[0].ID != lotID || lots[0].Channel != "mono" {
+	if len(lots) != 1 || lots[0].ID != lotID || lots[0].Channel != "mono" || !lots[0].IsReserve {
 		t.Fatalf("лоти не відновились: %+v", lots)
 	}
 	sales, _ := st2.ListSales(ctx)
@@ -1046,6 +1046,33 @@ func TestBackupRoundTripKeepsHiddenRows(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "fund:Inzhur Ocean,npf:ВПФ Династія" {
 		t.Fatalf("приховані рядки після відновлення: %v", got)
+	}
+}
+
+// Папір без спреду відмічає людина — відновлення поверне його з бекапу або
+// не поверне ніхто. Чужа відмітка в цілі при цьому витирається.
+func TestBackupRoundTripKeepsBuybackOffers(t *testing.T) {
+	ctx := context.Background()
+	src, dst := openTest(t), openTest(t)
+	if _, err := src.AddBuybackOffer(ctx, BuybackOffer{Broker: "inzhur", ISIN: "ua4000238976"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.AddBuybackOffer(ctx, BuybackOffer{Broker: "mono", ISIN: "UA4000239081"}); err != nil {
+		t.Fatal(err)
+	}
+	dump, err := src.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.ImportAll(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dst.ListBuybackOffers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Broker != "inzhur" || got[0].ISIN != "UA4000238976" {
+		t.Fatalf("папери без спреду після відновлення: %+v", got)
 	}
 }
 

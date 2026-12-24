@@ -124,6 +124,8 @@ func seedBrokerRef(t *testing.T, db *sql.DB, table string, brokerID int64) {
 		     VALUES((SELECT id FROM npf_accounts LIMIT 1), '2026-01-01', 1000000, 100000, ?)`
 	case "reserve_ops":
 		q = `INSERT INTO reserve_ops(date, amount, broker_id) VALUES('2026-01-01', 100000, ?)`
+	case "buyback_offers":
+		q = `INSERT INTO buyback_offers(portfolio_id, isin, broker_id) VALUES(1, 'UA4000238976', ?)`
 	case "goal_ops":
 		if _, err := db.Exec(`INSERT INTO goals(name, target_amount) VALUES('Ціль', 100000)`); err != nil {
 			t.Fatal(err)

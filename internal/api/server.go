@@ -143,6 +143,11 @@ func (s *Server) routes() http.Handler {
 	// /api/cashflow і перевірок /check перед покупкою) більше немає:
 	// власник їх не веде (ревізія 2026-10-03, schema 4).
 	mux.HandleFunc("GET /api/reserve", s.handleListReserveOps)
+	mux.HandleFunc("GET /api/reserve/bonds", s.handleReserveBonds)
+	mux.HandleFunc("GET /api/reserve/offers", s.handleReserveOffers)
+	mux.HandleFunc("POST /api/reserve/offers", s.handleAddReserveOffer)
+	mux.HandleFunc("PUT /api/reserve/offers/{id}", s.handleUpdateReserveOffer)
+	mux.HandleFunc("DELETE /api/reserve/offers/{id}", s.handleDeleteReserveOffer)
 	mux.HandleFunc("POST /api/reserve", s.handleAddReserveOp)
 	mux.HandleFunc("PUT /api/reserve/{id}", s.handleUpdateReserveOp)
 	mux.HandleFunc("DELETE /api/reserve/{id}", s.handleDeleteReserveOp)

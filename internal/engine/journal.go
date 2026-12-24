@@ -174,14 +174,18 @@ func journalRecords(src *sources, added map[string]map[int64]string) ([]JournalR
 	}
 
 	lots := make(map[int64]domain.Lot, len(src.lots))
-	for _, l := range src.lots {
+	for _, l := range src.allLots() {
 		lots[l.ID] = l
 		cost, err := domain.LotCost(l)
 		if err != nil {
 			return nil, err
 		}
+		what := "купівля"
+		if l.IsReserve {
+			what = "купівля в резерв"
+		}
 		add("lots", l.ID, cost.Amount(), cost.Currency().Code, JournalRow{Date: l.BuyDate, Kind: "bond",
-			What: "купівля", Name: l.ISIN, Qty: l.Qty, Place: l.Channel, Note: l.Note, Item: "bond:" + l.ISIN})
+			What: what, Name: l.ISIN, Qty: l.Qty, Place: l.Channel, Note: l.Note, Item: "bond:" + l.ISIN})
 	}
 	for _, s := range src.sales {
 		l := lots[s.LotID]
@@ -283,7 +287,7 @@ func journalSchedule(src *sources, today domain.Date) ([]JournalRow, error) {
 			Name: name, Place: place, In: true, Amount: ToMoneyJSON(cf.Amount), Item: item,
 			Scheduled: true, minor: cf.Amount.Amount()})
 	}
-	bonds, err := domain.FuturePayments(src.pays, src.lots, src.sales, "1970-01-01")
+	bonds, err := domain.FuturePayments(src.pays, src.allLots(), src.sales, "1970-01-01")
 	if err != nil {
 		return nil, err
 	}

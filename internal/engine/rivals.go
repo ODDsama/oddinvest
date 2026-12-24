@@ -328,7 +328,11 @@ func (e *Engine) rivalFlows(ctx context.Context, level string, ar *asOfRates, fr
 	if err != nil {
 		return nil, err
 	}
-	flows, err := instrumentFlows(flowInputsOf(src, today))
+	in, err := flowInputsOf(src, today)
+	if err != nil {
+		return nil, err
+	}
+	flows, err := instrumentFlows(in)
 	if err != nil {
 		return nil, err
 	}

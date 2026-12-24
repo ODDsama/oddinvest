@@ -55,6 +55,9 @@ func TestMoneyMapAddsUpToCapital(t *testing.T) {
 				_, err := st.AddTermDeposit(ctx, d)
 				must(err)
 			}
+			_, err = st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 7, PricePerBond: money.New(101_500, money.UAH),
+				Fee: money.New(0, money.UAH), BuyDate: day(-20), Channel: "mono", IsReserve: true})
+			must(err)
 			_, err = st.AddReserveOp(ctx, store.ReserveOp{Date: day(-9), Amount: 300_000, Currency: money.UAH, Place: "сейф"})
 			must(err)
 			if resp, b := do(t, "PUT", srv.URL+"/api/settings", `{"report_currency":"`+report+

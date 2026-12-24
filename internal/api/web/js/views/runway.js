@@ -41,7 +41,7 @@ function picker(d) {
 }
 
 const STEP_NAME = {
-  reserve: () => "Резерв, готівка",
+  reserve: () => "Резерв, доступний одразу",
   goals: () => "Відкладене під цілі",
   deposit: (s) => `Вклад${s.name ? " · " + esc(s.name) : ""}`,
   fund: (s) => `Фонд · ${esc(s.name)}`,

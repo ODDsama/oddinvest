@@ -273,7 +273,24 @@ func historyOf(src *sources, item string, today domain.Date) (historySource, err
 			moves = append(moves, cashMove(op.Date, op.Amount, op.Currency,
 				cmp.Or(op.Note, op.Bank, op.Place)))
 		}
-		return savingsHistory(src, moves, func(d domain.Deposit) bool { return d.IsReserve }, today)
+		earned, err := reserveBondEarned(src, domain.Arrived(src.statuses, today), today)
+		if err != nil {
+			return historySource{}, err
+		}
+		hs, err := savingsHistory(src, append(moves, earned...), src.reserveLots,
+			func(d domain.Deposit) bool { return d.IsReserve }, today)
+		if err != nil {
+			return hs, err
+		}
+		paid, drift := hs.value, reserveBondDrift(src, domain.Arrived(src.statuses, today), today)
+		hs.value = func(on domain.Date) map[string]int64 {
+			sum := paid(on)
+			for cur, v := range drift(on) {
+				sum[cur] += v
+			}
+			return sum
+		}
+		return hs, nil
 	case "goal":
 		for _, g := range src.goals {
 			if strconv.FormatInt(g.ID, 10) != key {
@@ -286,7 +303,7 @@ func historyOf(src *sources, item string, today domain.Date) (historySource, err
 						cmp.Or(op.Note, op.Bank, op.Place)))
 				}
 			}
-			return savingsHistory(src, moves, func(d domain.Deposit) bool { return d.GoalID == g.ID }, today)
+			return savingsHistory(src, moves, nil, func(d domain.Deposit) bool { return d.GoalID == g.ID }, today)
 		}
 	}
 	return historySource{}, fmt.Errorf("позиція %q: %w", item, store.ErrNotFound)
@@ -338,10 +355,18 @@ func goneBy(src *sources, isin string, maturity, today domain.Date) func(on doma
 func bondHistory(src *sources, isin string, today domain.Date) (historySource, error) {
 	in := flowInputs{arrived: domain.Arrived(src.statuses, today), today: today}
 	mine := map[int64]bool{}
-	for _, l := range src.lots {
-		if l.ISIN == isin {
-			in.lots = append(in.lots, l)
-			mine[l.ID] = true
+	// Папір, що є лише в резерві, показує свою історію сам по собі, як і
+	// вклад резерву (depositHistory). Є і там, і там — питання про портфель:
+	// частка резерву вже в історії резерву.
+	for _, lots := range [][]domain.Lot{src.lots, src.reserveLots} {
+		for _, l := range lots {
+			if l.ISIN == isin {
+				in.lots = append(in.lots, l)
+				mine[l.ID] = true
+			}
+		}
+		if len(in.lots) > 0 {
+			break
 		}
 	}
 	if len(in.lots) == 0 {
@@ -498,7 +523,7 @@ func depositHistory(src *sources, d domain.Deposit, today domain.Date) (historyS
 // пулу, повернути тіло) її не змінює. Тому пул по днях відтворювати не
 // треба. Нараховані, але ще не виплачені відсотки сюди не входять — так само
 // рахує їх і документ стану.
-func savingsHistory(src *sources, moves []HistoryMove, owns func(domain.Deposit) bool,
+func savingsHistory(src *sources, moves []HistoryMove, bonds []domain.Lot, owns func(domain.Deposit) bool,
 	today domain.Date) (historySource, error) {
 	arrived := domain.Arrived(src.statuses, today)
 	var deps []domain.Deposit
@@ -528,8 +553,12 @@ func savingsHistory(src *sources, moves []HistoryMove, owns func(domain.Deposit)
 			}
 		}
 	}
+	pools, err := buildEarmarkPools(src, arrived, today)
+	if err != nil {
+		return historySource{}, err
+	}
 	external, err := historyMoves(flowInputs{arrived: arrived, today: today, deposits: deps,
-		pools: buildEarmarkPools(src.termDeposits, arrived, today)})
+		reserveLots: bonds, pools: pools})
 	if err != nil {
 		return historySource{}, err
 	}

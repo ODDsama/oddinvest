@@ -25,6 +25,7 @@ type lotJSON struct {
 	BuyDate   string           `json:"buy_date"`
 	Channel   string           `json:"channel"`
 	Note      string           `json:"note"`
+	IsReserve bool             `json:"is_reserve"`
 }
 
 type lotReq struct {
@@ -37,6 +38,8 @@ type lotReq struct {
 	BuyDate  string `json:"buy_date"`
 	Channel  string `json:"channel"`
 	Note     string `json:"note"`
+	// IsReserve — папір резерву (0078): брокер викуповує без спреду.
+	IsReserve bool `json:"is_reserve"`
 }
 
 // lotFromReq — розбір тіла запиту в лот. Спільний для POST і PUT: інакше
@@ -56,7 +59,7 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 		return out, err
 	}
 	return domain.Lot{ISIN: req.ISIN, Qty: req.Qty, PricePerBond: price, Fee: fee,
-		BuyDate: bd, Channel: req.Channel, Note: req.Note}, nil
+		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve}, nil
 }
 
 func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +82,9 @@ func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if cost, cerr := domain.LotCost(lot); cerr == nil {
+	// Папір резерву — не вибір із рейтингу: його беруть за викуп, а не за
+	// дохідність, і в «Ціні моїх рішень» він рахувався б помилкою.
+	if cost, cerr := domain.LotCost(lot); cerr == nil && !lot.IsReserve {
 		s.SaveDecision(r.Context(), snap, now, store.BuyBond, lot.ISIN, cost, id, lot.Note)
 	}
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
@@ -157,7 +162,7 @@ func (s *Server) handleListLots(w http.ResponseWriter, r *http.Request) {
 	out := make([]lotJSON, 0, len(lots))
 	for _, l := range lots {
 		out = append(out, lotJSON{l.ID, l.ISIN, l.Qty, domain.RemainingQtyNow(l, sales),
-			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note})
+			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

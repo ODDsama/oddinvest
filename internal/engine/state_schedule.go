@@ -66,11 +66,11 @@ type schedule struct {
 const scheduleFundMonths = 12
 
 func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, fundMonths int) (schedule, error) {
-	cashflow, err := domain.FuturePayments(src.pays, src.lots, src.sales, from)
+	cashflow, err := domain.FuturePayments(src.pays, src.allLots(), src.sales, from)
 	if err != nil {
 		return schedule{}, err
 	}
-	ladder := domain.Ladder(src.bonds, src.lots, src.sales, today)
+	ladder := domain.Ladder(src.bonds, src.allLots(), src.sales, today)
 
 	// Вклади мають розклад, тож їхні відсотки й повернення тіла входять у
 	// той самий календар і ту саму драбину, що й купони й погашення ОВДП.

@@ -46,6 +46,10 @@ func TestFamilySheetMatchesConcentration(t *testing.T) {
 	_, err = st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПУМБ", Currency: money.UAH, Principal: 700_000,
 		OpenDate: day(-200), MaturityDate: day(-20), Payout: domain.PayoutEnd, IsReserve: true})
 	must(err)
+	// Папір резерву — за ціною викупу, там і там однаково.
+	_, err = st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 7, PricePerBond: money.New(101_500, money.UAH),
+		Fee: money.New(0, money.UAH), BuyDate: day(-20), Channel: "mono", IsReserve: true})
+	must(err)
 	for _, op := range []domain.FundOp{
 		{Date: day(-60), Fund: "REIT", Broker: "inzhur", Kind: domain.FundBuy, Qty: 100, Amount: 100_000, Currency: money.UAH},
 		{Date: day(-50), Fund: "REIT", Broker: "mono", Kind: domain.FundBuy, Qty: 50, Amount: 50_000, Currency: money.UAH},

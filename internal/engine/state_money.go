@@ -34,15 +34,16 @@ type moneyMove struct {
 }
 
 // flowInputsOf — вхід журналу інструментів із уже прочитаних джерел.
-func flowInputsOf(src *sources, today domain.Date) flowInputs {
+func flowInputsOf(src *sources, today domain.Date) (flowInputs, error) {
 	arrived := domain.Arrived(src.statuses, today)
+	pools, err := buildEarmarkPools(src, arrived, today)
 	return flowInputs{
-		lots: src.lots, sales: src.sales, pays: src.pays, arrived: arrived,
+		lots: src.lots, reserveLots: src.reserveLots, sales: src.sales, pays: src.pays, arrived: arrived,
 		fundOps: src.fundOps, npfAccounts: src.npfAccounts, npfOps: src.npfOps,
 		deposits: src.termDeposits,
-		pools:    buildEarmarkPools(src.termDeposits, arrived, today),
+		pools:    pools,
 		today:    today,
-	}
+	}, err
 }
 
 // instrumentMoves — рух на межі інструмента як зовнішні гроші портфеля:
@@ -59,7 +60,11 @@ func instrumentMoves(flows []instrFlow) []moneyMove {
 // цілі. Порядок сталий заради тестів, які звіряють списки; жоден читач на
 // нього не спирається.
 func externalMoves(src *sources, today domain.Date) ([]moneyMove, error) {
-	flows, err := instrumentFlows(flowInputsOf(src, today))
+	in, err := flowInputsOf(src, today)
+	if err != nil {
+		return nil, err
+	}
+	flows, err := instrumentFlows(in)
 	if err != nil {
 		return nil, err
 	}

@@ -49,6 +49,9 @@ type instrFlow struct {
 	// Principal — виплата, що повертає ТІЛО (погашення ОВДП, тіло вкладу):
 	// для звіту це той самий рух, що й купон, а заробітком він не є.
 	Principal bool
+	// Reserve — нові гроші, що пішли в папір резерву (reserve_bonds.go):
+	// місяць рахує їх відкладеними в резерв.
+	Reserve bool
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
 	// виручку продаж-ноги (domain.FundBuyNew). Читає «дохід без діла».
@@ -61,6 +64,7 @@ type instrFlow struct {
 // CashEvents (читає сховище сам).
 type flowInputs struct {
 	lots        []domain.Lot
+	reserveLots []domain.Lot
 	sales       []domain.Sale
 	pays        []domain.Payment
 	arrived     func(string, domain.Date) bool
@@ -109,7 +113,22 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		add(instrFlow{Instr: "bond", Date: l.BuyDate, Amount: -cost.Amount(), Currency: cost.Currency().Code,
 			Kind: flowPurchase, New: cost.Amount(), Label: l.ISIN})
 	}
+	// Папери резерву: зайшло лише те, що понад пул, а виплати й продаж у
+	// пулі й лишаються — те саме правило, що у вкладів резерву нижче.
+	for _, l := range in.reserveLots {
+		cost, cerr := domain.LotCost(l)
+		if cerr != nil {
+			return nil, cerr
+		}
+		if v := cost.Amount() - in.pools.drawn[earmarkDraw{lot: l.ID}]; v > 0 {
+			add(instrFlow{Instr: "bond", Date: l.BuyDate, Amount: -v, Currency: cost.Currency().Code,
+				Kind: flowPurchase, New: v, Label: l.ISIN, Reserve: true})
+		}
+	}
 	for _, sl := range in.sales {
+		if _, own := lotISIN[sl.LotID]; !own {
+			continue // продаж паперу резерву
+		}
 		proceeds, serr := domain.SaleProceeds(sl, lotISIN[sl.LotID])
 		if serr != nil {
 			return nil, serr
