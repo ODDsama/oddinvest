@@ -173,21 +173,21 @@ func journalRecords(src *sources, added map[string]map[int64]string) ([]JournalR
 		return minor, false, to
 	}
 
-	lots := make(map[int64]domain.Lot, len(src.lots))
-	for _, l := range src.allLots() {
+	lots := make(map[int64]domain.Lot, len(src.lotRecords))
+	for _, l := range src.lotRecords {
 		lots[l.ID] = l
 		cost, err := domain.LotCost(l)
 		if err != nil {
 			return nil, err
 		}
 		what := "купівля"
-		if l.IsReserve {
+		if l.IsReserve && l.ReserveSince == "" {
 			what = "купівля в резерв"
 		}
 		add("lots", l.ID, cost.Amount(), cost.Currency().Code, JournalRow{Date: l.BuyDate, Kind: "bond",
 			What: what, Name: l.ISIN, Qty: l.Qty, Place: l.Channel, Note: l.Note, Item: "bond:" + l.ISIN})
 	}
-	for _, s := range src.sales {
+	for _, s := range src.saleRecords {
 		l := lots[s.LotID]
 		got, err := domain.SaleProceeds(s, l.ISIN)
 		if err != nil {

@@ -86,7 +86,8 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		if err != nil {
 			return earmarkPools{}, err
 		}
-		if !l.BuyDate.After(today) {
+		// Переведений лот грошей резерву не бере: він приніс у резерв себе.
+		if l.ReserveSince == "" && !l.BuyDate.After(today) {
 			events = append(events, event{on: l.BuyDate, key: k, amount: -cost.Amount(), draw: earmarkDraw{lot: l.ID}})
 		}
 		cfs, err := domain.FuturePayments(src.pays, []domain.Lot{l}, src.sales, "1970-01-01")

@@ -37,6 +37,61 @@ func splitReserveLots(lots []domain.Lot) (own, reserve []domain.Lot) {
 	return own, reserve
 }
 
+// takeReserveLots відділяє резерв від портфеля.
+//
+// ЛОТ, ПЕРЕВЕДЕНИЙ ПІЗНІШЕ КУПІВЛІ (0080), СТАЄ ДВОМА: портфельний «продано»
+// в день переведення за ціною викупу, резервний тоді ж за неї «куплено». Далі
+// обидва живуть за звичайними правилами — старі купони й продажі лишаються в
+// портфелі, нові йдуть у резерв, а на межі гроші дають нуль, тож ні
+// «внесено», ні XIRR від переведення не ворушаться.
+//
+// Портфельна половина має відʼємний id: справжній лишається в резервної, бо
+// він веде до лота, який ще на руках.
+func (src *sources) takeReserveLots(today domain.Date) {
+	src.lotRecords, src.saleRecords = src.lots, src.sales
+	src.lots, src.reserveLots = splitReserveLots(src.lots)
+	if !slices.ContainsFunc(src.reserveLots, func(l domain.Lot) bool { return l.ReserveSince != "" }) {
+		return
+	}
+	src.sales = slices.Clone(src.sales)
+	arrived := domain.Arrived(src.statuses, today)
+	reserve := src.reserveLots[:0]
+	for _, l := range src.reserveLots {
+		since := l.ReserveSince
+		if since == "" {
+			reserve = append(reserve, l)
+			continue
+		}
+		past := l
+		past.ID, past.IsReserve, past.ReserveSince, past.Quotes = -l.ID, false, "", nil
+		src.lots = append(src.lots, past)
+		qty := l.Qty
+		for i := range src.sales {
+			if s := &src.sales[i]; s.LotID == l.ID && !s.SaleDate.After(since) {
+				s.LotID, qty = past.ID, qty-s.Qty
+			}
+		}
+		price := domain.BuybackPrice(l, src.pays, arrived, today)(since)
+		if qty <= 0 || price <= 0 {
+			// На день переведення від лота нічого не лишилось: продано чи
+			// погашено раніше.
+			for i := range src.sales {
+				if src.sales[i].LotID == l.ID {
+					src.sales[i].LotID = past.ID
+				}
+			}
+			continue
+		}
+		cur := l.PricePerBond.Currency().Code
+		src.sales = append(src.sales, domain.Sale{LotID: past.ID, SaleDate: since, Qty: qty,
+			CleanPerBond: money.New(price, cur), Accrued: money.New(0, cur)})
+		l.BuyDate, l.Qty, l.PricePerBond, l.Fee = since, qty, money.New(price, cur), nil
+		l.Quotes = slices.DeleteFunc(slices.Clone(l.Quotes), func(q domain.PriceMark) bool { return !q.Date.After(since) })
+		reserve = append(reserve, l)
+	}
+	src.reserveLots = reserve
+}
+
 // allLots — і портфель, і резерв.
 func (src *sources) allLots() []domain.Lot {
 	return slices.Concat(src.lots, src.reserveLots)
@@ -85,6 +140,7 @@ type ReserveBondRow struct {
 	// якої вона порахована. Порожньо — від власної купівлі.
 	Price    MoneyJSON `json:"price_per_bond"`
 	QuotedOn string    `json:"quoted_on,omitempty"`
+	Since    string    `json:"since,omitempty"` // переведено з портфеля; порожньо — куплено в резерв
 	Worth    MoneyJSON `json:"worth"`
 	Channel  string    `json:"channel,omitempty"`
 	Maturity string    `json:"maturity,omitempty"`
@@ -99,11 +155,15 @@ func (e *Engine) ReserveBonds(ctx context.Context, now time.Time) ([]ReserveBond
 	}
 	out := []ReserveBondRow{}
 	for _, b := range reserveBonds(src, domain.Arrived(src.statuses, today), today) {
-		row := ReserveBondRow{LotID: b.ID, ISIN: b.ISIN, Qty: b.Remaining, Bought: UnitMoneyJSON(b.PricePerBond, b.ISIN),
-			Price: UnitMoneyJSON(b.price, b.ISIN), Worth: ToMoneyJSON(b.worth),
+		// Ціна купівлі — із запису: у переведеного лота тут стоїть ціна викупу
+		// на день переведення.
+		rec := src.lotRecords[slices.IndexFunc(src.lotRecords, func(l domain.Lot) bool { return l.ID == b.ID })]
+		row := ReserveBondRow{LotID: b.ID, ISIN: b.ISIN, Qty: b.Remaining, Since: string(b.ReserveSince),
+			Bought: UnitMoneyJSON(rec.PricePerBond, b.ISIN),
+			Price:  UnitMoneyJSON(b.price, b.ISIN), Worth: ToMoneyJSON(b.worth),
 			Channel: b.Channel, Maturity: string(b.Bond.Maturity)}
-		if n := len(b.Quotes); n > 0 {
-			row.QuotedOn = string(b.Quotes[n-1].Date)
+		if n := len(rec.Quotes); n > 0 {
+			row.QuotedOn = string(rec.Quotes[n-1].Date)
 		}
 		out = append(out, row)
 	}

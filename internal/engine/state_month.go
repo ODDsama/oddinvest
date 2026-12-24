@@ -170,12 +170,12 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// Папір, куплений у резерв за нові гроші, — таке саме відкладене, лише
 	// записане покупкою: без нього порада «поповнити резерв» просила б ту
 	// саму суму вдруге. Купив за готівку резерву й записав її зняття — рухи
-	// гасять один одного. У «внесено» він уже є (instrumentMoves вище).
+	// гасять один одного. Переведений із портфеля лот — теж. У «внесено» він уже є (instrumentMoves вище).
 	for _, f := range flows {
 		if !f.Reserve || f.Date.Year() != now.Year() || int(f.Date.Month()) != int(now.Month()) {
 			continue
 		}
-		if u, cerr := fx.ToUAH(money.New(f.New, f.Currency), rates); cerr == nil {
+		if u, cerr := fx.ToUAH(money.New(-f.Amount, f.Currency), rates); cerr == nil {
 			out.ReserveMovedUAH += float64(u.Amount()) / 100
 			if sum, aerr := out.OutsideUAH.Add(u); aerr == nil {
 				out.OutsideUAH = sum

@@ -218,3 +218,75 @@ func TestReserveBondFollowsItsBrokerQuote(t *testing.T) {
 		t.Errorf("папір без спреду: %+v", rows)
 	}
 }
+
+// Лот, переведений у резерв пізніше купівлі: старий купон лишається в
+// портфелі, у резерв заходить лише ціна викупу того дня, а загальний
+// результат від переведення не змінюється.
+func TestReserveBondMovedLater(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	lot := reserveLot(today.AddDays(-30))
+	lot.IsReserve = false
+	id, err := st.AddLot(ctx, lot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Три папери продано ще з портфеля — резерву вони не стосуються.
+	if _, err := st.AddSale(ctx, domain.Sale{LotID: id, SaleDate: today.AddDays(-8), Qty: 3,
+		CleanPerBond: money.New(1000_00, money.UAH), Accrued: money.New(0, money.UAH)}); err != nil {
+		t.Fatal(err)
+	}
+	lot.ID, lot.IsReserve, lot.ReserveSince = id, true, today.AddDays(-4)
+	if err := st.UpdateLot(ctx, lot); err != nil {
+		t.Fatal(err)
+	}
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	price := domain.BuybackPrice(lot, src.pays, domain.Arrived(nil, today), today)
+	doc := mustState(t, e)
+	if got, want := doc.ReserveUAH.Minor(), 7*price(today); got < want-7 || got > want+7 {
+		t.Errorf("резерв %d, чекали %d: без купона 80000 і без проданих трьох", got, want)
+	}
+	if doc.NominalUAHEq.Minor() != 0 {
+		t.Errorf("номінал портфеля %d — переведений лот лишився в ньому", doc.NominalUAHEq.Minor())
+	}
+	// Заробіток — по всьому лоту: купон, продаж і викуп проти сплаченого.
+	want := doc.ReserveUAH.Minor() + 800_00 + 3_000_00 - 10_105_00
+	if doc.TotalReturn == nil || doc.TotalReturn.GainUAH.Minor() != want {
+		t.Errorf("зароблено %+v, чекали %d", doc.TotalReturn, want)
+	}
+	h, err := historyOf(src, "reserve", today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := h.value(today)[money.UAH]; got != doc.ReserveUAH.Minor() {
+		t.Errorf("історія резерву закінчується на %d, а він %d", got, doc.ReserveUAH.Minor())
+	}
+	if got := h.value(today.AddDays(-5))[money.UAH]; got != 0 {
+		t.Errorf("до переведення в резерві вже %d", got)
+	}
+	ev, err := e.CashEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := SummarizeCash(ev, "1970-01-01", today)
+	if sum.IncomeUAH != 800_00 || sum.PurchaseUAH != 3_000_00-10_105_00 {
+		t.Errorf("рух грошей: дохід %d, покупки %d — переведення порахувалось грошима", sum.IncomeUAH, sum.PurchaseUAH)
+	}
+	rows, err := journalRecords(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Errorf("у журналі %d записів, а записано купівлю й продаж: %+v", len(rows), rows)
+	}
+	bonds, err := e.ReserveBonds(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bonds) != 1 || bonds[0].LotID != id || bonds[0].Qty != 7 || bonds[0].Bought.Amount != "1010.00" {
+		t.Errorf("папери резерву: %+v", bonds)
+	}
+}

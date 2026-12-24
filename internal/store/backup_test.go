@@ -24,7 +24,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 	lotID, err := st.AddLot(ctx, domain.Lot{
 		ISIN: "UA4000239016", Qty: 3, PricePerBond: money.New(107715, money.UAH),
-		Fee: money.New(0, money.UAH), BuyDate: "2026-07-16", Channel: "mono", Note: "перший", IsReserve: true,
+		Fee: money.New(0, money.UAH), BuyDate: "2026-07-16", Channel: "mono", Note: "перший", IsReserve: true, ReserveSince: "2026-08-01",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 	// перевіряємо, що все на місці й звʼязок лот↔продаж уцілів
 	lots, _ := st2.ListLots(ctx)
-	if len(lots) != 1 || lots[0].ID != lotID || lots[0].Channel != "mono" || !lots[0].IsReserve {
+	if len(lots) != 1 || lots[0].ID != lotID || lots[0].Channel != "mono" || !lots[0].IsReserve || lots[0].ReserveSince != "2026-08-01" {
 		t.Fatalf("лоти не відновились: %+v", lots)
 	}
 	sales, _ := st2.ListSales(ctx)
