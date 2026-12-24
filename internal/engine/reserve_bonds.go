@@ -144,6 +144,8 @@ type ReserveBondRow struct {
 	Worth    MoneyJSON `json:"worth"`
 	Channel  string    `json:"channel,omitempty"`
 	Maturity string    `json:"maturity,omitempty"`
+	// Minor — та сама Worth мінорними: рядок позиції складає лоти паперу.
+	Minor int64 `json:"-"`
 }
 
 // ReserveBonds — папери резерву для його сторінки.
@@ -161,7 +163,7 @@ func (e *Engine) ReserveBonds(ctx context.Context, now time.Time) ([]ReserveBond
 		row := ReserveBondRow{LotID: b.ID, ISIN: b.ISIN, Qty: b.Remaining, Since: string(b.ReserveSince),
 			Bought: UnitMoneyJSON(rec.PricePerBond, b.ISIN),
 			Price:  UnitMoneyJSON(b.price, b.ISIN), Worth: ToMoneyJSON(b.worth),
-			Channel: b.Channel, Maturity: string(b.Bond.Maturity)}
+			Channel: b.Channel, Maturity: string(b.Bond.Maturity), Minor: b.worth.Amount()}
 		if n := len(rec.Quotes); n > 0 {
 			row.QuotedOn = string(rec.Quotes[n-1].Date)
 		}

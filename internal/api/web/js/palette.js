@@ -54,7 +54,12 @@ async function entries(ctx, posData) {
     } else {
       rows = staticRows(t, ctx);
     }
+    const seen = new Set();
     for (const r of rows) {
+      // Папір, що лежить і в портфелі, і в резерві, має два рядки й одну
+      // сторінку.
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
       const panes = panesFor(t.key, r.id);
       for (const p of panes) {
         const name = r.id === "all" ? t.label : r.name;

@@ -85,6 +85,11 @@ const row = (id, name, sub, value, meta, kind, metaTone = "") => ({
   id, name, sub, value, meta, kind, metaTone,
 });
 
+/** У кого лежить папір — окремо портфельні лоти, окремо резервні. */
+const heldAt = (d, isin, reserve) => [...new Set((d.lots || [])
+  .filter((l) => l.isin === isin && !!l.is_reserve === reserve)
+  .map((l) => l.channel).filter(Boolean))].join(", ");
+
 /** Рядки «Портфеля»: зведення плюс по рядку на кожну живу позицію.
  *
  *  Порядок видів сталий (KIND_ORDER), а не за вартістю: список, який
@@ -100,13 +105,14 @@ export function portfolioRows(ctx, d) {
   )];
 
   for (const p of d.positions || []) {
-    const lots = (d.lots || []).filter((l) => l.isin === p.isin);
-    const who = [...new Set(lots.map((l) => l.channel).filter(Boolean))].join(", ");
+    // Частина в резерві сюди не входить: вона стоїть під рядком «Резерв».
+    const own = p.reserve_qty ? p.own : p;
+    if (!own) continue;
     out.push(row(
       `bond:${p.isin}`, p.isin,
-      [bondLabel(p.isin), `${p.qty} шт`, p.reserve_qty === p.qty && "у резерві", who].filter(Boolean).join(" · "),
-      cur2(p.nominal.amount, p.nominal.currency), pct(p.real_pct), "bond",
-      p.real_pct > 0 ? "ok" : "",
+      [bondLabel(p.isin), `${own.qty} шт`, heldAt(d, p.isin, false)].filter(Boolean).join(" · "),
+      cur2(own.nominal.amount, own.nominal.currency), pct(own.real_pct), "bond",
+      own.real_pct > 0 ? "ok" : "",
     ));
   }
 
@@ -154,6 +160,15 @@ export function portfolioRows(ctx, d) {
       // Дохідності в резерву немає ЗА ПРИРОДОЮ — не «поки що немає».
       // Довід цілком лежить у nav.js при PANE_SETS.
       "—", "reserve",
+    ));
+  }
+  // Папери резерву — під ним, за ціною викупу: вона вже в його сумі. Веде
+  // такий рядок на сторінку паперу, де його правлять і продають.
+  for (const p of (d.positions || []).filter((x) => x.reserve_qty)) {
+    out.push(row(
+      `bond:${p.isin}`, p.isin,
+      [bondLabel(p.isin), `${p.reserve_qty} шт`, heldAt(d, p.isin, true)].filter(Boolean).join(" · "),
+      cur2(p.reserve_worth.amount, p.reserve_worth.currency), "", "reserve",
     ));
   }
 
@@ -358,6 +373,14 @@ const KIND_UNIT = {
 export function groupHTML(tabKey, g, { current, summary, open }) {
   const rows = g.rows.map((r) => rowHTML(tabKey, r, current)).join("");
   if (!g.kind || g.rows.length < 2) return rows;
+  // Резерв сам собі заголовок: у нього є сторінка й сума, а папери під ним —
+  // її частини. Пошук міг лишити самі папери — тоді вкладати їх нема в що.
+  if (g.kind === "reserve") {
+    const [head, ...papers] = g.rows;
+    if (head.id !== "reserve") return rows;
+    return `${rowHTML(tabKey, head, current)}<li class="m-grp"><ul class="m-sub">${
+      papers.map((r) => rowHTML(tabKey, r, current)).join("")}</ul></li>`;
+  }
 
   const s = summary || {};
   const sum = KIND_SUM_KEY[g.kind];
