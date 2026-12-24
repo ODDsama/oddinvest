@@ -128,6 +128,12 @@ func PlanUseAllowed(uses, bucket string) bool {
 	return planUsesHas(uses, bucket)
 }
 
+// PlanUseOnly — чи це ЄДИНИЙ дозволений кошик: іншого місця для таких
+// грошей немає.
+func PlanUseOnly(uses, bucket string) bool {
+	return strings.TrimSpace(uses) == bucket
+}
+
 func planUsesHas(uses, bucket string) bool {
 	for _, part := range strings.Split(uses, ",") {
 		if strings.TrimSpace(part) == bucket {

@@ -28,7 +28,7 @@ import { openAllocate } from "./allocate.js";
 import { usesFields, usesPillsHTML } from "./plan-flows.js";
 import { PLAN_USES, KIND_GROUP } from "../constants.js";
 import { routeFor } from "../routes.js";
-import { splitStrip, groupColor, SPENT, RESERVE, GOALS } from "./balancer.js";
+import { splitStrip, groupColor, SPENT, RESERVE, GOALS, FREE } from "./balancer.js";
 
 // ---------- надходження місяця ----------
 //
@@ -138,6 +138,9 @@ function allocBtn(name, m, ref) {
     aria-label="Розкласти «${esc(name)}»">⤵</button>`;
 }
 
+// Копійки округлення — не залишок: смуга малювала б їм окремий шматок.
+const freeOf = (s) => (s.free_uah >= 1 ? s.free_uah : 0);
+
 /** Куди розійдеться саме це надходження (GET /api/month-split): та сама
  *  смуга й ті самі кольори, що в «Балансирі», — і в сумі рівно він. */
 function splitHTML(s) {
@@ -147,7 +150,7 @@ function splitHTML(s) {
     { ...SPENT, uah: s.spent_uah || 0 }, { ...RESERVE, uah: s.reserve_uah || 0 },
     { ...GOALS, uah: s.goals_uah || 0 },
     ...s.kinds.map((k) => ({ label: KIND_GROUP[k.key], color: groupColor(k.key), uah: k.uah })),
-    { label: "Не розписано", color: "var(--oi-border-strong)", uah: s.free_uah || 0 },
+    { ...FREE, uah: freeOf(s) },
   ], `Куди піде ${fmtUAH(s.uah)}`)}${top ? `<div class="sub-xs">${KIND_GROUP[top.key]} ${pct(top.from_pct)} → ${
     pct(top.to_pct)}, ціль ${pct(top.target_pct, 0)}</div>` : ""}`;
 }
@@ -160,7 +163,7 @@ function splitLegend(split) {
   const kinds = [...new Set(all.flatMap((s) => s.kinds.map((k) => k.key)))];
   const any = (k) => all.some((s) => s[k] > 0);
   return legend([any("spent_uah") && SPENT, any("reserve_uah") && RESERVE, any("goals_uah") && GOALS,
-    ...kinds.map((k) => ({ label: KIND_GROUP[k], color: groupColor(k) }))]);
+    ...kinds.map((k) => ({ label: KIND_GROUP[k], color: groupColor(k) })), all.some(freeOf) && FREE]);
 }
 
 // Рядок таблиці. Кнопки правки й зняття стоять лише там, де є що правити:

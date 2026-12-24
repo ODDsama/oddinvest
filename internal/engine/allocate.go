@@ -515,6 +515,13 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	avail := amountUAH
 	if doc.Reserve != nil && doc.Reserve.FillNowUAH.Major() > 0 {
 		want := math.Min(amountUAH, doc.Reserve.FillNowUAH.Major())
+		// Частину стелі закриють гроші, яким дозволено лише в резерв, тож із
+		// решти надходжень її не беремо: інакше аванс 1-го числа віддав би
+		// резерву те, що 14-го однаково принесе подарунок, і цілям не
+		// дісталось би нічого — усупереч смузі під тим самим авансом.
+		if !domain.PlanUseOnly(allow.Uses, domain.UsePlanReserve) {
+			want = math.Min(want, math.Max(0, doc.Reserve.FillMonthUAH.Major()-doc.Reserve.FillOnlyUAH.Major()))
+		}
 		cut := math.Min(want, math.Max(0, allow.ReserveUAH))
 		if blocked := want - cut; blocked > 0.005 {
 			out.ReserveSkipWhy = reserveSkipWhy(mt, doc.Settings, blocked, cut,

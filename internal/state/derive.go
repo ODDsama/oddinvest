@@ -380,6 +380,7 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 				// число означало б поставити на картку знаменник, з якого
 				// чисельник не виводиться.
 				r.FillFromUAH = doc.MonthPlan.PlanReserveUAH
+				r.FillOnlyUAH = doc.MonthPlan.ReserveOnlyUAH
 			}
 		}
 	}

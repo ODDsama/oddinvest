@@ -305,6 +305,9 @@ type routeCarry struct {
 	// його не видно. Читає його розкладка: другий прохід має право обійти
 	// темп і не має права обійти дозвіл.
 	fillFrom float64
+	// fillOnly — скільки з fillMonth принесуть гроші «лише в резерв»
+	// (Reserve.FillOnlyUAH); теж своє на кожен місяць.
+	fillOnly float64
 	// debtCaps — чи діє стеля подушки на час боргу. Прапорцем із документа,
 	// а не перерахунком: правило одне на застосунок (state_debts.go).
 	debtCaps bool
@@ -384,7 +387,7 @@ func newRouteCarry(doc *state.Doc, today domain.Date) *routeCarry {
 	}
 	if r := doc.Reserve; r != nil {
 		c.gapUAH, c.fillMonth, c.fillNow = r.GapUAH.Major(), r.FillMonthUAH.Major(), r.FillNowUAH.Major()
-		c.fillFrom = r.FillFromUAH.Major()
+		c.fillFrom, c.fillOnly = r.FillFromUAH.Major(), r.FillOnlyUAH.Major()
 		// Надбавка, що вже сидить у цьому розриві. Без неї закриття позики
 		// в проході зняло б лише те, що наросло за прохід, а піднята з
 		// самого початку ціль лишилась би піднятою назавжди.
@@ -430,7 +433,7 @@ func (c *routeCarry) doc(carryInUAH float64) *state.Doc {
 	if c.base.Reserve != nil {
 		r := *c.base.Reserve
 		r.GapUAH, r.FillMonthUAH, r.FillNowUAH = state.Major(c.gapUAH, money.UAH), state.Major(c.fillMonth, money.UAH), state.Major(c.fillNow, money.UAH)
-		r.FillFromUAH = state.Major(c.fillFrom, money.UAH)
+		r.FillFromUAH, r.FillOnlyUAH = state.Major(c.fillFrom, money.UAH), state.Major(c.fillOnly, money.UAH)
 		d.Reserve = &r
 	}
 	if c.base.Debt != nil {
@@ -540,6 +543,10 @@ func (c *routeCarry) enterMonth(m int, plans map[string]*state.MonthPlan,
 	// moved = 0: у місяці, який ще не настав, у подушку ще нічого не клали.
 	c.fillMonth, c.fillNow, c.fillFrom = reserveMonthShare(c.set, c.reserveUAH, mp, 0,
 		c.debtCaps, c.debtCover, c.loanInterest)
+	c.fillOnly = 0
+	if mp != nil {
+		c.fillOnly = mp.ReserveOnlyUAH.Major()
+	}
 
 	// ТУТ СКИДАЛАСЬ СТЕЛЯ ДОСТРОКОВОГО ПОГАШЕННЯ — щомісяця, щоб прохід не
 	// віддав річну норму за перші два купони. Пішла разом із самою

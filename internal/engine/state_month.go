@@ -337,7 +337,13 @@ func reserveMonthShare(set *state.SettingsDoc, reserveUAH float64,
 	if room <= 0 {
 		return 0, 0, 0 // ціль зібрана — стеля мовчить, і правильно робить
 	}
-	monthUAH = mp.PlanReserveUAH.Major() * share / 100
+	// ГРОШІ «ТІЛЬКИ В РЕЗЕРВ» ІДУТЬ ТУДИ ЦІЛКОМ. Частка — про швидкість, з
+	// якою резерв ділить гроші з рештою кошиків, а цим ділити нема з ким: усе
+	// понад частку лишалось би «не розписаним» при незібраному резерві
+	// (власник, 2026-12-24: подарунок 1 000 $ лише в резерв, а в резерв
+	// ішло 40%). Вони ж закривають частку першими, тож решта надходжень
+	// докладає лише те, чого до неї бракує.
+	monthUAH = max(mp.PlanReserveUAH.Major()*share/100, mp.ReserveOnlyUAH.Major())
 	monthUAH = min(monthUAH, room)
 	if fillUAH = monthUAH - moved; fillUAH < 0 {
 		fillUAH = 0
@@ -424,7 +430,7 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	// Дозволені суми накопичуються ОКРЕМИМИ лічильниками в тому самому
 	// циклі: другий прохід по тих самих потоках був би другим означенням
 	// «скільки цей потік платить у серпні».
-	incReserve, incGoals := 0.0, 0.0
+	incReserve, incGoals, incOnly := 0.0, 0.0, 0.0
 	for _, it := range monthItems(src, rates, today, m, after) {
 		uah := state.Major(it.UAH, money.UAH)
 		if it.Expense {
@@ -436,6 +442,9 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 		out.GrossUAH = out.GrossUAH.Add(state.Major(it.GrossUAH, money.UAH))
 		if domain.PlanUseAllowed(it.Uses, domain.UsePlanReserve) {
 			incReserve += it.UAH
+		}
+		if domain.PlanUseOnly(it.Uses, domain.UsePlanReserve) {
+			incOnly += it.UAH
 		}
 		if domain.PlanUseAllowed(it.Uses, domain.UsePlanGoals) {
 			incGoals += it.UAH
@@ -514,6 +523,7 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	out.PlanUAH = state.Major(out.IncomeUAH.Major()+out.ExtraUAH.Major()-spent, money.UAH)
 	out.PlanReserveUAH = state.Major(math.Max(0, incReserve-spent), money.UAH)
 	out.PlanGoalsUAH = state.Major(math.Max(0, incGoals-spent), money.UAH)
+	out.ReserveOnlyUAH = state.Major(reserveOnlyNet(incOnly, out.IncomeUAH.Major()+out.ExtraUAH.Major(), spent), money.UAH)
 
 	// Лишилось закинути — проти ВНЕСЕНОГО, а не проти купленого: план
 	// означає «скільки нових грошей принести», а купівля лише переносить їх
@@ -535,6 +545,18 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	// змушують рахувати очима.
 
 	return out
+}
+
+// reserveOnlyNet — скільки з грошей «лише в резерв» лишається після витрат.
+//
+// Тут витрати знімаються ПРОПОРЦІЙНО, а не повністю: саме так їх ділять і
+// смуги під надходженнями (monthSplit), і ноги маршруту, тож усі три
+// називають одну суму. Читачів двоє: план місяця й прогноз (spendOutside).
+func reserveOnlyNet(only, income, spent float64) float64 {
+	if only <= 0 || income <= 0 {
+		return 0
+	}
+	return only * math.Max(0, 1-spent/income)
 }
 
 // monthItem — один рядок грошей місяця: потік плану або позапланове
