@@ -117,7 +117,7 @@ function bondDetailHTML(p, lots, sales) {
   // Ціни продавців — під лотами: спершу «що я маю», далі «почім це
   // зараз». Зворотний порядок ставив би чуже число поперед власного
   // факту.
-  return next + lotsTbl + salesTbl + quotesTableHTML(p.isin);
+  return next + lotsTbl + salesTbl + quotesTableHTML(p.isin, p.currency);
 }
 
 function fundDetailHTML(ctx, f) {

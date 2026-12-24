@@ -11,6 +11,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/nbu"
 )
 
@@ -62,6 +63,28 @@ func TestExternalBondLifecycle(t *testing.T) {
 			}
 		}
 	}
+	// Гривневий екран брокера: 26,10 ₴ за курсом 44,90 — це 0,58129 $.
+	for _, c := range []struct {
+		price, extra, cur, rate, want, wantExtra string
+	}{
+		{"26,10", "449,00", "USD", "44,90", "0.58129", "10.00"},
+		{"26,10", "", "", "44,90", "0.58129", ""},
+		{"0,58129", "", "USD", "", "0.58129", ""},
+		{"26,10", "", "USD", "", "", ""},        // гривня без курсу
+		{"26,10", "", "UAH", "", "", ""},        // не та валюта
+		{"0,58129", "", "USD", "44,90", "", ""}, // курс до доларової ціни
+		{"26,10", "", "USD", "0", "", ""},
+	} {
+		unit, sum, err := New(st, testLogger()).bondPrice(ctx, isin, c.cur, c.rate, c.price, c.extra)
+		if (err != nil) != (c.want == "") {
+			t.Errorf("%+v: %v", c, err)
+			continue
+		}
+		if err == nil && (engine.UnitMoneyJSON(unit, isin) != engine.MoneyJSON{Amount: c.want, Currency: "USD"} ||
+			(c.wantExtra != "" && engine.ToMoneyJSON(sum).Amount != c.wantExtra)) {
+			t.Errorf("%+v: вийшло %v, %v", c, unit.Amount(), sum)
+		}
+	}
 	type amt struct {
 		Amount string `json:"amount"`
 	}
@@ -105,7 +128,7 @@ func TestExternalBondLifecycle(t *testing.T) {
 	}
 	check("3517.25", 3517.25*40, true)
 
-	call("POST", "quotes/manual", map[string]any{"isin": isin, "source": "nord", "price": "0.8"}, nil)
+	call("POST", "quotes/manual", map[string]any{"isin": isin, "source": "nord", "price": "36", "rate": "45"}, nil)
 	check("4000.00", 4000*40, false)
 
 	// Порад на ОЗДП немає: ціни для них джерело не знає.
@@ -115,7 +138,7 @@ func TestExternalBondLifecycle(t *testing.T) {
 	}
 
 	call("POST", "sales", map[string]any{"lot_id": lots[0].ID, "sale_date": string(today), "qty": 1000,
-		"clean_per_bond": "0.80345", "currency": "USD"}, nil)
+		"clean_per_bond": "32,138", "rate": "40", "currency": "USD"}, nil)
 	var sales []struct {
 		Clean  amt `json:"clean_per_bond"`
 		Result amt `json:"realized_result"`
