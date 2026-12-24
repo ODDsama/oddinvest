@@ -37,6 +37,13 @@ export const lotFields = (ctx, row = null) => [
   // часток, прогнозу й порад — так само, як резервний вклад.
   checkField("is_reserve", "Це резерв: брокер викупить без спреду",
     { checked: row ? !!row.is_reserve : false }),
+  // Лише в правці наявного лота: куплений одразу в резерв є ним від купівлі.
+  // Для ще не переведеного — сьогодні, інакше в резерв потрапили б і купони,
+  // давно витрачені.
+  ...(row && row.id ? [dateField("reserve_since", "У резерві з", {
+    value: row.is_reserve ? row.reserve_since || "" : today(),
+    title: "Діє разом із позначкою «Це резерв». Купони до цього дня лишаються в портфелі; порожньо — резерв від купівлі",
+  })] : []),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
 ];
 
@@ -54,6 +61,7 @@ export const lotBody = (f) => ({
   buy_date: f.buy_date.value,
   channel: refValue(f, "channel"),
   is_reserve: f.is_reserve.checked,
+  reserve_since: f.reserve_since ? f.reserve_since.value : "",
   note: f.note.value.trim(),
 });
 

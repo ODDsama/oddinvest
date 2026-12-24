@@ -26,6 +26,8 @@ type lotJSON struct {
 	Channel   string           `json:"channel"`
 	Note      string           `json:"note"`
 	IsReserve bool             `json:"is_reserve"`
+	// ReserveSince — порожньо: резерв від дня купівлі.
+	ReserveSince string `json:"reserve_since,omitempty"`
 }
 
 type lotReq struct {
@@ -40,6 +42,8 @@ type lotReq struct {
 	Note     string `json:"note"`
 	// IsReserve — папір резерву (0078): брокер викуповує без спреду.
 	IsReserve bool `json:"is_reserve"`
+	// ReserveSince — від якого дня (0080); порожньо — від купівлі.
+	ReserveSince string `json:"reserve_since"`
 }
 
 // lotFromReq — розбір тіла запиту в лот. Спільний для POST і PUT: інакше
@@ -54,12 +58,21 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 	if err != nil {
 		return out, err
 	}
+	var since domain.Date
+	if req.IsReserve && req.ReserveSince != "" && req.ReserveSince != req.BuyDate {
+		if since, err = domain.ParseDate(req.ReserveSince); err != nil {
+			return out, err
+		}
+		if since.Before(bd) || since.After(domain.NewDate(time.Now())) {
+			return out, errors.New("дата переведення в резерв має бути від дня купівлі до сьогодні")
+		}
+	}
 	price, fee, err := s.bondPrice(r.Context(), req.ISIN, req.Currency, req.Rate, req.Price, req.Fee)
 	if err != nil {
 		return out, err
 	}
 	return domain.Lot{ISIN: req.ISIN, Qty: req.Qty, PricePerBond: price, Fee: fee,
-		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve}, nil
+		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}, nil
 }
 
 func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +175,7 @@ func (s *Server) handleListLots(w http.ResponseWriter, r *http.Request) {
 	out := make([]lotJSON, 0, len(lots))
 	for _, l := range lots {
 		out = append(out, lotJSON{l.ID, l.ISIN, l.Qty, domain.RemainingQtyNow(l, sales),
-			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve})
+			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve, string(l.ReserveSince)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

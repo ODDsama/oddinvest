@@ -35,6 +35,12 @@ type sources struct {
 	lots, reserveLots []domain.Lot
 
 	sales []domain.Sale
+	// lotRecords, saleRecords — лоти й продажі, як їх записано: переведений у
+	// резерв лот вище розкладений надвоє (takeReserveLots), а журнал показує
+	// записи, а не розрахунок.
+	lotRecords  []domain.Lot
+	saleRecords []domain.Sale
+
 	bonds map[string]domain.Bond
 	pays  []domain.Payment
 
@@ -192,7 +198,6 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	if src.lots, src.sales, src.bonds, src.pays, err = e.Portfolio(ctx); err != nil {
 		return nil, err
 	}
-	src.lots, src.reserveLots = splitReserveLots(src.lots)
 	if src.rates, err = e.Rates(ctx); err != nil {
 		return nil, err
 	}
@@ -230,6 +235,7 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	if src.statuses, err = e.st.PaymentStatuses(ctx); err != nil {
 		return nil, err
 	}
+	src.takeReserveLots(today)
 	for _, code := range []string{money.USD, money.EUR} {
 		d, derr := e.st.LatestRateDate(ctx, code)
 		if derr != nil {

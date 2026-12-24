@@ -673,7 +673,8 @@ type BackupLot struct {
 	Fee      int64  `json:"fee"`
 	Note     string `json:"note"`
 	// omitempty: у бекапах до 0078 поля немає, і такий лот — не резерв.
-	IsReserve bool `json:"is_reserve,omitempty"`
+	IsReserve    bool   `json:"is_reserve,omitempty"`
+	ReserveSince string `json:"reserve_since,omitempty"`
 }
 
 type BackupSale struct {
@@ -733,12 +734,12 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 	// пережив нормалізацію: файли, вивантажені до появи довідників,
 	// відновлюються далі без жодних перетворень.
 	if err := s.scan(ctx, `SELECT l.id,l.isin,l.qty,l.price_per_bond,l.currency,l.buy_date,
-		COALESCE(b.name,''),l.fee,l.note,l.is_reserve
+		COALESCE(b.name,''),l.fee,l.note,l.is_reserve,l.reserve_since
 		FROM lots l LEFT JOIN brokers b ON b.id=l.broker_id
 		WHERE l.portfolio_id=? ORDER BY l.id`,
 		func(scan func(...any) error) error {
 			var r BackupLot
-			if err := scan(&r.ID, &r.ISIN, &r.Qty, &r.Price, &r.Currency, &r.BuyDate, &r.Channel, &r.Fee, &r.Note, &r.IsReserve); err != nil {
+			if err := scan(&r.ID, &r.ISIN, &r.Qty, &r.Price, &r.Currency, &r.BuyDate, &r.Channel, &r.Fee, &r.Note, &r.IsReserve, &r.ReserveSince); err != nil {
 				return err
 			}
 			b.Lots = append(b.Lots, r)
@@ -1509,8 +1510,8 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("лот %d: %w", l.ID, err)
 		}
 		if err := ids.insert(ctx, tx, "lots", l.ID,
-			`INSERT INTO lots (%sportfolio_id,isin,qty,price_per_bond,currency,buy_date,broker_id,fee,note,is_reserve) VALUES (%s?,?,?,?,?,?,?,?,?,?)`,
-			s.pid, l.ISIN, l.Qty, l.Price, l.Currency, l.BuyDate, broker, l.Fee, l.Note, boolInt(l.IsReserve)); err != nil {
+			`INSERT INTO lots (%sportfolio_id,isin,qty,price_per_bond,currency,buy_date,broker_id,fee,note,is_reserve,reserve_since) VALUES (%s?,?,?,?,?,?,?,?,?,?,?)`,
+			s.pid, l.ISIN, l.Qty, l.Price, l.Currency, l.BuyDate, broker, l.Fee, l.Note, boolInt(l.IsReserve), l.ReserveSince); err != nil {
 			return fmt.Errorf("лот %d: %w", l.ID, err)
 		}
 	}

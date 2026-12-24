@@ -395,7 +395,7 @@ export function reserveBondsHTML(rows) {
     cols: [
       { key: "isin", label: "Папір", cell: (b) =>
         `<a class="lnk" href="#/portfolio/${seg("bond:" + b.isin)}/have">${esc(b.isin)}</a>
-        <div class="sub-xs">${esc(b.channel || "")}</div>` },
+        <div class="sub-xs">${esc(b.channel || "")}${b.since ? " · з " + dayMonth(b.since) : ""}</div>` },
       { key: "qty", label: "Шт", num: true, cell: (b) => String(b.qty) },
       { key: "bought", label: "Куплено по", num: true, cls: "nowrap", prio: 3, cell: (b) => fmtMoney(b.bought_per_bond) },
       { key: "price", label: "Викуп сьогодні", num: true, cls: "nowrap", cell: (b) => fmtMoney(b.price_per_bond)

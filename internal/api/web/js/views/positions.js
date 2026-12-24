@@ -82,7 +82,7 @@ function bondDetailHTML(p, lots, sales) {
       { key: "channel", label: "Брокер", prio: 3, cell: (l) => esc(l.channel || "") },
       // Нотатка «чому купив» — вона в лота була завжди (форма пише її
       // з першого дня), але тут не показувалась ніде.
-      { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (l) => (l.is_reserve ? "резерв" + (l.note ? " · " : "") : "") + esc(l.note || "") },
+      { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (l) => (l.is_reserve ? "резерв" + (l.reserve_since ? " з " + esc(l.reserve_since) : "") + (l.note ? " · " : "") : "") + esc(l.note || "") },
       actionsCol("lots", { label: (l) => "лот #" + l.id + " " + l.isin }),
     ],
     rows: myLots,
