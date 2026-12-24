@@ -48,6 +48,7 @@ export function splitStrip(parts, label) {
 
 export const SPENT = { label: "Витрати й борги", color: "var(--oi-series-networth)" };
 export const RESERVE = { label: "Резерв", color: KIND_COLOR.reserve };
+export const FREE = { label: "Не розписано", color: "var(--oi-border-strong)" };
 export const GOALS = { label: "Цілі", color: KIND_COLOR.goal };
 
 let data = null;

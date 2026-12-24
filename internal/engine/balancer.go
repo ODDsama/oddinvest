@@ -352,7 +352,9 @@ func (e *Engine) MonthSplit(ctx context.Context, now time.Time) (*MonthSplitDoc,
 // monthSplit — чиста частина.
 //
 // Витрати знімаються з усіх надходжень пропорційно: яке саме з них їх
-// оплатить, план не знає. Резерв і цілі — лише з тих, кому це дозволено.
+// оплатить, план не знає. Резерв і цілі — лише з тих, кому це дозволено, і
+// СПЕРШУ з тих, кому більше нікуди: інакше в них лишався б нерозписаний
+// хвіст, поки ту саму частку платить зарплата, якій можна й деінде.
 // Кожен крок ділить ціле число копійок, тож сума смуг дорівнює
 // «Балансирові» точно, а не «приблизно».
 func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
@@ -370,10 +372,10 @@ func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
 		}
 	}
 	// take — зняти total з дозволених, не більше ніж у них лишилось.
-	take := func(total int64, bucket string) []int64 {
+	take := func(total int64, from func(uses string) bool) []int64 {
 		w, have := make([]float64, len(in)), int64(0)
 		for i, it := range in {
-			if bucket == "" || domain.PlanUseAllowed(it.Uses, bucket) {
+			if from(it.Uses) {
 				w[i] = float64(left[i])
 				have += left[i]
 			}
@@ -384,10 +386,20 @@ func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
 		}
 		return cut
 	}
+	takeFor := func(total int64, bucket string) []int64 {
+		cut := take(total, func(uses string) bool { return domain.PlanUseOnly(uses, bucket) })
+		for _, v := range cut {
+			total -= v
+		}
+		for i, v := range take(total, func(uses string) bool { return domain.PlanUseAllowed(uses, bucket) }) {
+			cut[i] += v
+		}
+		return cut
+	}
 	whole := append([]int64{}, left...)
-	spent := take(m.SpentUAH.Minor(), "")
-	reserve := take(m.ReserveUAH.Minor(), domain.UsePlanReserve)
-	goals := take(int64(math.Round(goalsMonthUAH(doc.Goals)*100)), domain.UsePlanGoals)
+	spent := take(m.SpentUAH.Minor(), func(string) bool { return true })
+	reserve := takeFor(m.ReserveUAH.Minor(), domain.UsePlanReserve)
+	goals := takeFor(int64(math.Round(goalsMonthUAH(doc.Goals)*100)), domain.UsePlanGoals)
 
 	level, base := splitLevel(doc.Settings), kindBaseUAH(doc)
 	var avail int64

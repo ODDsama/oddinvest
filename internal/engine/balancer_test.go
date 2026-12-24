@@ -7,6 +7,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 )
 
@@ -170,5 +171,71 @@ func TestKindPathKeepsNegativeMonth(t *testing.T) {
 		if want := 1_000 + lead[i].BySleeve[0].NewUAH; math.Abs(sum-want) > 0.001 {
 			t.Errorf("міс %d: види %.2f, лінія %.2f", i, sum, want)
 		}
+	}
+}
+
+// Гроші «лише в резерв» ідуть туди цілком і першими: хвоста в них немає, а
+// зарплата докладає лише те, чого до місячної частки бракує.
+func TestMonthSplitReserveOnlyFirst(t *testing.T) {
+	doc := balancerDoc(nil)
+	doc.MonthPlan.ExpenseUAH, doc.MonthPlan.PlanUAH = uahOf(0), uahOf(30_000)
+	items := splitItems()[:2]
+	items[1].Uses = domain.UsePlanReserve
+	for _, c := range []struct{ reserve, salary float64 }{{5_000, 0}, {8_000, 3_000}} {
+		doc.Reserve.FillMonthUAH = uahOf(c.reserve)
+		sp := monthSplit(doc, items)
+		if g := sp.Sources[1]; g.ReserveUAH.Major() != 5_000 || g.FreeUAH.Minor() != 0 {
+			t.Errorf("резерв %v: подарунок дав %v, хвіст %v", c.reserve, g.ReserveUAH, g.FreeUAH)
+		}
+		if s := sp.Sources[0]; s.ReserveUAH.Major() != c.salary {
+			t.Errorf("резерв %v: зарплата дала %v, чекали %v", c.reserve, s.ReserveUAH, c.salary)
+		}
+	}
+}
+
+// Стеля місяця: частка або гроші «лише в резерв», що більше, — і ніколи
+// понад розрив.
+func TestReserveMonthShareReserveOnly(t *testing.T) {
+	exp, months, share := 10_000.0, 6.0, 40.0
+	set := &state.SettingsDoc{MonthlyExpensesUAH: &exp, ReserveTargetMonths: &months, ReserveFillSharePct: &share}
+	for _, c := range []struct{ only, have, want float64 }{
+		{0, 0, 12_000}, {5_000, 0, 12_000}, {20_000, 0, 20_000}, {20_000, 45_000, 15_000}, {20_000, 60_000, 0},
+	} {
+		mp := &state.MonthPlan{PlanUAH: uahOf(30_000), PlanReserveUAH: uahOf(30_000), ReserveOnlyUAH: uahOf(c.only)}
+		if got, _, _ := reserveMonthShare(set, c.have, mp, 0, false, 0, 0); got != c.want {
+			t.Errorf("лише в резерв %v, зібрано %v: стеля %v, чекали %v", c.only, c.have, got, c.want)
+		}
+	}
+	if got := reserveOnlyNet(10_000, 40_000, 8_000); got != 8_000 {
+		t.Errorf("після витрат лишилось %v, чекали 8000", got)
+	}
+}
+
+// Розкладка каже те саме, що смуга: аванс не віддає резерву того, що
+// принесе подарунок, а сам подарунок іде туди весь.
+func TestAllocateLeavesReserveToReserveOnly(t *testing.T) {
+	doc := balancerDoc(nil)
+	doc.Goals = nil
+	doc.Reserve = &state.Reserve{GapUAH: uahOf(50_000), FillFromUAH: uahOf(30_000),
+		FillMonthUAH: uahOf(20_000), FillNowUAH: uahOf(20_000), FillOnlyUAH: uahOf(18_000)}
+	cut := func(uses string) float64 {
+		p := AllocatePlan(doc, nil, fx.Rates{}, ToMoneyJSON(money.New(1_800_000, money.UAH)), 18_000,
+			AllocAllow{ReserveUAH: 18_000, Uses: uses}, money.UAH, nil)
+		if p.Reserve == nil {
+			return 0
+		}
+		return p.Reserve.AmountUAH.Major()
+	}
+	if got := cut(domain.UsePlanReserve); got != 18_000 {
+		t.Errorf("подарунок дав резерву %v із 18 000", got)
+	}
+	// Без паперів у пораді залишок зарплати теж дійшов би до резерву другим
+	// проходом, тож вид, якому можна, їй лишаємо через ціль.
+	doc.Goals = []state.Goal{{ID: 1, Name: "Авто", GapUAH: uahOf(90_000), FillFromUAH: uahOf(30_000),
+		FillMonthUAH: uahOf(16_000), FillNowUAH: uahOf(16_000)}}
+	p := AllocatePlan(doc, nil, fx.Rates{}, ToMoneyJSON(money.New(1_800_000, money.UAH)), 18_000,
+		AllocAllow{ReserveUAH: 18_000, GoalsUAH: 18_000}, money.UAH, nil)
+	if p.Reserve == nil || p.Reserve.AmountUAH.Major() != 2_000 || p.GoalsUAH.Major() != 16_000 {
+		t.Errorf("зарплата: резерв %v, цілі %v — чекали 2 000 і 16 000", p.Reserve, p.GoalsUAH)
 	}
 }

@@ -317,7 +317,7 @@ func (f sleeveFactory) shareAt(m int) map[string]float64 {
 // прогноз різав увесь платіж із портфельних грошей, не бачив планових
 // витрат зовсім, і місяць 1 кривої розходився з планом наступного місяця.
 func spendOutside(in projectionInput, planTotal, planUAHOnly []float64,
-	planNative map[string][]float64, incReserve, incGoals, expense, onCard []float64) {
+	planNative map[string][]float64, incReserve, incOnly, incGoals, expense, onCard []float64) {
 	resGap, goalGap := in.ReserveGapUAH, in.GoalsGapUAH
 	due := debtDueByMonth(in)
 	resShare, goalShare := 0.0, 0.0
@@ -366,7 +366,10 @@ func spendOutside(in projectionInput, planTotal, planUAHOnly []float64,
 			// витрат, боргу з плану й планових витрат, тобто рівно
 			// PlanReserveUAH цього місяця.
 			base := math.Max(0, incReserve[m]-expense[m]-spent)
-			c := math.Min(base*resShare/100, resGap)
+			// Гроші «лише в резерв» — цілком, як у reserveMonthShare.
+			// planTotal тут уже без витрат, тож дохід місяця — з ними.
+			only := reserveOnlyNet(incOnly[m], planTotal[m]+expense[m], expense[m]+spent)
+			c := math.Min(math.Max(base*resShare/100, only), resGap)
 			resGap -= c
 			cut += c
 		}
@@ -624,6 +627,7 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 	// вигаданим правилом. Довід дослівно той самий, що в шапці
 	// buildMonthPlan.
 	incReserve := make([]float64, goalHorizonMonths)
+	incOnly := make([]float64, goalHorizonMonths)
 	incGoals := make([]float64, goalHorizonMonths)
 	expense := make([]float64, goalHorizonMonths)
 	// onCard — непортфельна частина доходу місяця (валове мінус те, що
@@ -665,6 +669,9 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 				if domain.PlanUseAllowed(fl.Uses, domain.UsePlanReserve) {
 					incReserve[m-1] += v
 				}
+				if domain.PlanUseOnly(fl.Uses, domain.UsePlanReserve) {
+					incOnly[m-1] += v
+				}
 				if domain.PlanUseAllowed(fl.Uses, domain.UsePlanGoals) {
 					incGoals[m-1] += v
 				}
@@ -676,7 +683,7 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 			}
 		}
 	}
-	spendOutside(in, planTotal, planUAHOnly, planNative, incReserve, incGoals, expense, onCard)
+	spendOutside(in, planTotal, planUAHOnly, planNative, incReserve, incOnly, incGoals, expense, onCard)
 	f.planTotal = planTotal
 	f.planNative = planNative
 	f.npfContrib = npfContrib

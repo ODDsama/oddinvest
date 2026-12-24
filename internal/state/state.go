@@ -1128,6 +1128,10 @@ type Reserve struct {
 	FillMonthUAH Money   `json:"fill_month_uah,omitzero"`
 	FillNowUAH   Money   `json:"fill_now_uah,omitzero"`
 	FillMovedUAH Money   `json:"fill_moved_uah,omitzero"`
+	// FillOnlyUAH — MonthPlan.ReserveOnlyUAH того місяця, до якого належить
+	// FillMonthUAH: цю частину стелі закривають гроші, яким більше нікуди, і
+	// розкладка не бере її з решти надходжень. Поза контрактом.
+	FillOnlyUAH Money `json:"-"`
 	// MovedMonthUAH — рух подушки за цей місяць нетто, ЗАВЖДИ (fill_moved
 	// лише при заданій стелі). Читає плитка «Цей місяць»: «внесено» там —
 	// гаманець разом із подушкою, і без цього рядка зняття з матраца
@@ -1740,6 +1744,10 @@ type MonthPlan struct {
 	// його означало б показати відсутність поля там, де є заборона.
 	PlanReserveUAH Money `json:"plan_reserve_uah"`
 	PlanGoalsUAH   Money `json:"plan_goals_uah"`
+	// ReserveOnlyUAH — скільки з плану приносять джерела, яким дозволено
+	// ЛИШЕ в резерв (за вирахуванням їхньої частки витрат). Поза контрактом:
+	// читає його сам розрахунок стелі (reserveMonthShare).
+	ReserveOnlyUAH Money `json:"-"`
 	// PlanDebtUAH ТУТ БІЛЬШЕ НЕМАЄ. Воно означало «скільки з PlanUAH
 	// дозволено на дострокове погашення», і читала його стеля дострокового
 	// — та сама, що тепер міряється від карткових грошей. Портфельних
