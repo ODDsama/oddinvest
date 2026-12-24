@@ -191,7 +191,10 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	arrived := domain.Arrived(src.statuses, today)
 	// Гроші погашених вкладів подушки й цілей — у пулі свого призначення, а
 	// не на рахунку банку (earmark_pool.go).
-	pools := buildEarmarkPools(termDeposits, arrived, today)
+	pools, err := buildEarmarkPools(src, arrived, today)
+	if err != nil {
+		return nil, err
+	}
 	hold := domain.NewHoldings(lots, sales, bonds, fundOps, src.fundPrices, src.payoutDays(), today, arrived)
 
 	positions, err := domain.Positions(bonds, pays, lots, sales, today, arrived)
@@ -204,6 +207,16 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		return nil, err
 	}
 	cashflow, ladder := sch.Cashflow, sch.Ladder
+	// Той самий календар без паперів резерву — прогнозові й ліквідності: там
+	// резерв уже стоїть грошима, і погашення його паперу було б другим разом.
+	ownCashflow := cashflow
+	if len(src.reserveLots) > 0 {
+		own, err := buildSchedule(src.withoutReserveBonds(), hold, today, today, scheduleFundMonths)
+		if err != nil {
+			return nil, err
+		}
+		ownCashflow = own.Cashflow
+	}
 
 	// Тіло діючих вкладів у грн-екв: усього й по валютах — для капіталу й
 	// валютних часток. Розірвані/погашені не рахуємо: їхнє тіло вже не
@@ -386,6 +399,23 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		// Пул лежить у банку погашеного вкладу — довід у buildGoals.
 		heldByBank[cmp.Or(k.bank, "—")] += uv
 	}
+	// Папери резерву — теж доступні сьогодні: брокер викуповує їх без
+	// спреду (reserve_bonds.go), тож вони в «голові», а не в драбині.
+	resBonds := reserveBonds(src, arrived, today)
+	resBondsByBroker := map[string]float64{}
+	for _, b := range resBonds {
+		u, cerr := fx.ToUAH(b.worth, rates)
+		if cerr != nil {
+			continue
+		}
+		uv, cur := float64(u.Amount())/100, b.worth.Currency().Code
+		reserveUAH += uv
+		reserveUAHByCur[cur] = reserveUAHByCur[cur].Add(state.Major(uv, cur))
+		reserveByCur[cur] = reserveByCur[cur].Add(state.Of(b.worth))
+		place := cmp.Or(b.Channel, "без місця")
+		reservePlaces[place] = reservePlaces[place].Add(state.Major(uv, money.UAH))
+		resBondsByBroker[b.Channel] += uv
+	}
 	reserveLiquidUAH := reserveUAH
 	// Резервні вклади — друге джерело тієї самої подушки. Вони входять у її
 	// суму й у валютні частки, але НЕ в готівку вище: рунга, що гаситься
@@ -431,7 +461,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// Рух на межі інструмента — один журнал на документ (state_flows.go).
 	// З нього «внесено» місяця й темп (buildMonth) і дохід без діла нижче.
 	flows, err := instrumentFlows(flowInputs{
-		lots: lots, sales: sales, pays: pays, arrived: arrived, fundOps: fundOps,
+		lots: lots, reserveLots: src.reserveLots, sales: sales, pays: pays, arrived: arrived, fundOps: fundOps,
 		npfAccounts: src.npfAccounts, npfOps: src.npfOps, deposits: termDeposits,
 		pools: pools, today: today,
 	})
@@ -558,6 +588,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		if u, err := fx.ToUAH(money.New(nom, l.Bond.Nominal.Currency().Code), rates); err == nil {
 			addExposure(l.Channel, "папір "+l.ISIN, float64(u.Amount())/100)
 		}
+	}
+	for broker, v := range resBondsByBroker {
+		addExposure(broker, "папір резерву", v)
 	}
 	for bank, v := range depositExposureUAH {
 		addExposure(bank, "вклад", v)
@@ -717,7 +750,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	flowsByCur := map[string][]domain.Flow{}
 	flowsBroken := false
 	for _, cur := range xirrCurrencies {
-		flows, err := domain.PortfolioFlows(bonds, pays, lots, sales, cur, today)
+		flows, err := domain.PortfolioFlows(bonds, pays, src.allLots(), sales, cur, today)
 		if err != nil {
 			// Для валютної плитки мовчазний пропуск нешкідливий: плитки
 			// просто немає, і це видно. Для зведеного числа — ні, воно
@@ -892,7 +925,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// видно — саме тому сюди роками не потрапляли то вклади, то фонди.
 	_, cardDue0 := debtDueParts(src, rates, today, 0)
 	prjIn := projectionInput{
-		Capital: capital, Cashflow: withoutEarmarked(cashflow, termDeposits), Settings: settings,
+		Capital: capital, Cashflow: withoutEarmarked(ownCashflow, termDeposits), Settings: settings,
 		Milestones:       src.milestones,
 		NominalByCur:     nominalByCur,
 		ParByISIN:        parByISIN(hold, today),
@@ -958,7 +991,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 
 	// Процентний ризик, ліквідність і НКД (state_risk.go).
 	rsk := buildRisk(riskInput{
-		Cashflow: cashflow, Holdings: hold, Pays: pays, TermDeposits: termDeposits,
+		Cashflow: ownCashflow, Holdings: hold, Pays: pays, TermDeposits: termDeposits,
 		Rates: rates, YieldPct: portfolioYield, YieldByCur: portfolioYieldByCur,
 		// ЛІКВІДНА частина подушки, а не вся: резервні вклади проходять цю
 		// фазу як звичайні строкові — у «замкнено» або «зламне» за

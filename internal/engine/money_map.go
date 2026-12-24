@@ -108,7 +108,11 @@ func buildMoneyMap(doc *state.Doc, sheet *FamilySheet) *MoneyMap {
 				Spot: it.Place, Until: it.Until}
 			switch it.Kind {
 			case "bond":
-				p.leaf.Over = overPaper[it.Name]
+				if it.Reserve {
+					p.leaf.Kind = "reserve"
+				} else {
+					p.leaf.Over = overPaper[it.Name]
+				}
 			case "fund":
 				p.leaf.Over = overPaper[domain.FundISINPrefix+it.Name]
 				// Сертифікат — не валютна експозиція, хоч би в чому стояла

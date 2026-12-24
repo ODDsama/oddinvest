@@ -49,7 +49,11 @@ func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
 	if err != nil {
 		return nil, err
 	}
-	flows, err := instrumentFlows(flowInputsOf(src, today))
+	in, err := flowInputsOf(src, today)
+	if err != nil {
+		return nil, err
+	}
+	flows, err := instrumentFlows(in)
 	if err != nil {
 		return nil, err
 	}

@@ -31,7 +31,9 @@ import (
 // sources — сирі факти зі сховища, прочитані РІВНО ПО РАЗУ на документ.
 type sources struct {
 	// Портфель ОВДП: лоти, продажі, довідник паперів і графік виплат.
-	lots  []domain.Lot
+	// lots — лише портфель; папери резерву окремо (reserve_bonds.go).
+	lots, reserveLots []domain.Lot
+
 	sales []domain.Sale
 	bonds map[string]domain.Bond
 	pays  []domain.Payment
@@ -190,6 +192,7 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	if src.lots, src.sales, src.bonds, src.pays, err = e.Portfolio(ctx); err != nil {
 		return nil, err
 	}
+	src.lots, src.reserveLots = splitReserveLots(src.lots)
 	if src.rates, err = e.Rates(ctx); err != nil {
 		return nil, err
 	}

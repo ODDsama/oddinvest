@@ -104,7 +104,7 @@ export function portfolioRows(ctx, d) {
     const who = [...new Set(lots.map((l) => l.channel).filter(Boolean))].join(", ");
     out.push(row(
       `bond:${p.isin}`, p.isin,
-      [bondLabel(p.isin), `${p.qty} шт`, who].filter(Boolean).join(" · "),
+      [bondLabel(p.isin), `${p.qty} шт`, p.reserve_qty === p.qty && "у резерві", who].filter(Boolean).join(" · "),
       cur2(p.nominal.amount, p.nominal.currency), pct(p.real_pct), "bond",
       p.real_pct > 0 ? "ok" : "",
     ));

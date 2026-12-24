@@ -173,6 +173,14 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 			continue
 		}
 		rem := RemainingQtyNow(l, sales)
+		// Папір резерву (0078) коштує те, за що брокер його викупить, а не
+		// номінал із НКД: той показав би заробіток уже в день купівлі.
+		// «Надійшло» тут — як у виплатах вище: дата не пізніша за asOf.
+		if l.IsReserve {
+			price := BuybackPrice(l, payments, func(_ string, d Date) bool { return !d.After(asOf) }, asOf)
+			terminal += MinorForQty(price(asOf), rem, l.ISIN)
+			continue
+		}
 		// Після дострокових погашень — лише непогашена частина номіналу:
 		// погашене вже стоїть у потоках виплат.
 		terminal += MinorForQty(b.NominalOn(payments, asOf), rem, l.ISIN)

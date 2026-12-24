@@ -18,6 +18,8 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
@@ -61,8 +63,54 @@ func (e *Engine) Portfolio(ctx context.Context) (lots []domain.Lot, sales []doma
 	if err != nil {
 		return
 	}
-	err = e.markExternal(ctx, lots, bonds, pays)
+	if err = e.markExternal(ctx, lots, bonds, pays); err != nil {
+		return
+	}
+	err = e.markReserve(ctx, lots)
 	return
+}
+
+// quotesBroker — чи ціна цього продавця є ціною мого брокера: зіставленого з
+// джерелом або вписаного руками під власною назвою.
+func quotesBroker(q *store.Quote, b store.Broker) bool {
+	return strings.EqualFold(q.Source, b.Name) || (b.QuoteSource != "" && strings.EqualFold(q.Source, b.QuoteSource))
+}
+
+// markReserve дає лотам резерву ціни їхнього брокера після купівлі. Чужі не
+// годяться: без спреду викуповує лише той, хто продав.
+func (e *Engine) markReserve(ctx context.Context, lots []domain.Lot) error {
+	var isins []string
+	for _, l := range lots {
+		if l.IsReserve && l.Channel != "" {
+			isins = append(isins, l.ISIN)
+		}
+	}
+	if len(isins) == 0 {
+		return nil
+	}
+	quotes, err := e.st.QuoteHistory(ctx, isins)
+	if err != nil {
+		return err
+	}
+	brokers, err := e.st.ListBrokers(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range lots {
+		l := &lots[i]
+		b := slices.IndexFunc(brokers, func(b store.Broker) bool { return strings.EqualFold(b.Name, l.Channel) })
+		if !l.IsReserve || b < 0 {
+			continue
+		}
+		for j := range quotes {
+			q := &quotes[j]
+			if q.ISIN == l.ISIN && q.Date.After(l.BuyDate) && quotesBroker(q, brokers[b]) &&
+				q.Currency == l.PricePerBond.Currency().Code {
+				l.Quotes = append(l.Quotes, domain.PriceMark{Date: q.Date, Minor: q.PriceMinor})
+			}
+		}
+	}
+	return nil
 }
 
 // markExternal дає ОЗДП відомі ціни: власні купівлі й вписані котировки.

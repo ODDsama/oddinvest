@@ -676,7 +676,9 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	// від надходження, не довше: «лишити готівкою» — теж законне рішення, і
 	// задача, що висить вічно, перестала б щось означати.
 	if src != nil {
-		pools := buildEarmarkPools(src.termDeposits, domain.Arrived(src.statuses, today), today)
+		// Помилка тут неможлива без тієї самої помилки в самому документі:
+		// він рахує той самий пул раніше.
+		pools, _ := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today) //nolint:errcheck
 		goalName := map[int64]string{}
 		for _, g := range src.goals {
 			goalName[g.ID] = g.Name
@@ -692,12 +694,21 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				id = fmt.Sprintf("earmark-matured:goal-%d:%s:%s", k.goal, k.bank, k.cur)
 				action, ref = actFillGoal, fmt.Sprintf("goal:%d", k.goal)
 			}
+			title := fmt.Sprintf("Вклад %s у %s погашено — %s лежать готівкою", whose, k.bank,
+				mt.cur(float64(v)/100, k.cur))
+			if k.goal == 0 && slices.ContainsFunc(src.reserveLots, func(l domain.Lot) bool {
+				return l.Channel == k.bank && l.PricePerBond.Currency().Code == k.cur
+			}) {
+				// Пул спільний для вкладів і паперів, тож назвати, що саме
+				// виплатило, тут уже не можна.
+				title = fmt.Sprintf("Гроші резерву в %s лежать готівкою — %s",
+					cmp.Or(k.bank, "брокера"), mt.cur(float64(v)/100, k.cur))
+			}
 			add(state.Task{
 				ID: id, Sev: sevSoon, Rank: 30,
-				Title: fmt.Sprintf("Вклад %s у %s погашено — %s лежать готівкою", whose, k.bank,
-					mt.cur(float64(v)/100, k.cur)),
+				Title: title,
 				Why: "Гроші лишились " + whose + ", а не стали вільними для паперів. Перевклади — " +
-					"новий вклад того самого призначення в цьому банку візьме їх сам, — або лиши готівкою.",
+					"новий вклад чи папір того самого призначення тут же візьме їх сам, — або лиши готівкою.",
 				Action: action,
 				Ref:    ref,
 			})
@@ -881,7 +892,7 @@ func fundRef(s *suggestion) string {
 // сусідню задачу: позначати оцінку нема чого, її справжній запис — операція
 // фонду з виписки.
 func arrivedTodayTask(src *sources, today domain.Date) (state.Task, bool) {
-	cf, err := domain.FuturePayments(src.pays, src.lots, src.sales, today)
+	cf, err := domain.FuturePayments(src.pays, src.allLots(), src.sales, today)
 	if err != nil {
 		return state.Task{}, false
 	}
@@ -934,7 +945,7 @@ func arrivedTodayTask(src *sources, today domain.Date) (state.Task, bool) {
 // купони, погашення й відсотки вкладів.
 func unconfirmedTask(src *sources, today domain.Date) (state.Task, bool) {
 	from := today.AddDays(-taskPastDays)
-	cf, err := domain.FuturePayments(src.pays, src.lots, src.sales, from)
+	cf, err := domain.FuturePayments(src.pays, src.allLots(), src.sales, from)
 	if err != nil {
 		return state.Task{}, false
 	}

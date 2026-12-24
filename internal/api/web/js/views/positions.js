@@ -59,6 +59,10 @@ export const valuedOnHTML = (p) => (p.valued_on
   ? `<div class="sub-xs">${p.valued_by_lot ? "за ціною купівлі" : "за ціною"} від ${
     dayMonth(p.valued_on)}</div>` : "");
 
+/** Скільки паперів позиції куплено в резерв — їхні гроші вже в рядку «Резерв». */
+const reserveQtyText = (p) => (!p.reserve_qty ? ""
+  : p.reserve_qty === p.qty ? " · у резерві" : ` · з них ${p.reserve_qty} у резерві`);
+
 function bondDetailHTML(p, lots, sales) {
   const myLots = lots.filter((l) => l.isin === p.isin);
   const mySales = sales.filter((s) => s.isin === p.isin);
@@ -78,7 +82,7 @@ function bondDetailHTML(p, lots, sales) {
       { key: "channel", label: "Брокер", prio: 3, cell: (l) => esc(l.channel || "") },
       // Нотатка «чому купив» — вона в лота була завжди (форма пише її
       // з першого дня), але тут не показувалась ніде.
-      { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (l) => esc(l.note || "") },
+      { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (l) => (l.is_reserve ? "резерв" + (l.note ? " · " : "") : "") + esc(l.note || "") },
       actionsCol("lots", { label: (l) => "лот #" + l.id + " " + l.isin }),
     ],
     rows: myLots,
@@ -207,7 +211,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
     name: `<b>${esc(p.isin)}</b>${p.unknown
       ? `<div class="sub-xs t-warn">⚠ немає в довіднику НБУ —
          номінал і строк невідомі, оновити можна кнопкою «↻ Оновити НБУ»</div>` : ""}
-      <div class="sub-xs">${p.qty} шт.</div>${p.no_redemption
+      <div class="sub-xs">${p.qty} шт.${reserveQtyText(p)}</div>${p.no_redemption
         ? `<div class="sub-xs t-warn">⚠ НБУ не подає погашення — прогноз неповний</div>` : ""}`,
     invested: fmtMoney(p.invested),
     value: p.unknown ? `<span class="muted">невідомо</span>` : fmtMoney(p.nominal) + valuedOnHTML(p),

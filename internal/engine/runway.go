@@ -243,9 +243,15 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 	arrived := domain.Arrived(src.statuses, today)
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
 		src.payoutDays(), today, arrived)
-	in.steps = runwaySteps(src, hold, arrived, today)
+	steps, err := runwaySteps(src, hold, arrived, today)
+	if err != nil {
+		return nil, err
+	}
+	in.steps = steps
 
-	sch, err := buildSchedule(src, hold, today, today, runwayMonths)
+	// Папери резерву стоять у черзі грошима резерву, тож їхніх виплат у
+	// календарі тут немає.
+	sch, err := buildSchedule(src.withoutReserveBonds(), hold, today, today, runwayMonths)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +327,7 @@ func runwayUAH(rates fx.Rates, minor int64, cur string) float64 {
 
 // runwaySteps складає чергу. Порядок — у шапці файла.
 func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain.Date) bool,
-	today domain.Date) []RunwayStep {
+	today domain.Date) ([]RunwayStep, error) {
 
 	goalName := map[int64]string{}
 	for _, g := range src.goals {
@@ -334,7 +340,14 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 	for _, op := range src.goalOps {
 		goals += runwayUAH(src.rates, op.Amount, op.Currency)
 	}
-	for k, v := range buildEarmarkPools(src.termDeposits, arrived, today).left {
+	for _, b := range reserveBonds(src, arrived, today) {
+		reserve += runwayUAH(src.rates, b.worth.Amount(), b.worth.Currency().Code)
+	}
+	pools, err := buildEarmarkPools(src, arrived, today)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range pools.left {
 		if v <= 0 {
 			continue
 		}
@@ -398,7 +411,7 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 				key: domain.FundISINPrefix + f.Fund}, net, value-net)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // walk проходить місяць за місяцем, доки вистачає. Повертає чергу з датами,

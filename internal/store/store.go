@@ -235,10 +235,10 @@ func (s *Store) AddLot(ctx context.Context, l domain.Lot) (int64, error) {
 		return 0, err
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO lots
-		(portfolio_id, isin, qty, price_per_bond, currency, buy_date, broker_id, note, fee)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
+		(portfolio_id, isin, qty, price_per_bond, currency, buy_date, broker_id, note, fee, is_reserve)
+		VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		s.pid, l.ISIN, l.Qty, l.PricePerBond.Amount(), l.PricePerBond.Currency().Code,
-		string(l.BuyDate), broker, l.Note, fee)
+		string(l.BuyDate), broker, l.Note, fee, boolInt(l.IsReserve))
 	if err != nil {
 		return 0, err
 	}
@@ -261,10 +261,10 @@ func (s *Store) UpdateLot(ctx context.Context, l domain.Lot) error {
 		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE lots SET
-		isin=?, qty=?, price_per_bond=?, currency=?, buy_date=?, broker_id=?, note=?, fee=?
+		isin=?, qty=?, price_per_bond=?, currency=?, buy_date=?, broker_id=?, note=?, fee=?, is_reserve=?
 		WHERE id=? AND portfolio_id=?`,
 		l.ISIN, l.Qty, l.PricePerBond.Amount(), l.PricePerBond.Currency().Code,
-		string(l.BuyDate), broker, l.Note, fee, l.ID, s.pid)
+		string(l.BuyDate), broker, l.Note, fee, boolInt(l.IsReserve), l.ID, s.pid)
 	if err != nil {
 		return err
 	}
@@ -278,7 +278,7 @@ func (s *Store) DeleteLot(ctx context.Context, id int64) error {
 
 func (s *Store) ListLots(ctx context.Context) ([]domain.Lot, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT l.id, l.isin, l.qty, l.price_per_bond,
-		l.currency, l.buy_date, COALESCE(b.name,''), l.note, l.fee
+		l.currency, l.buy_date, COALESCE(b.name,''), l.note, l.fee, l.is_reserve
 		FROM lots l LEFT JOIN brokers b ON b.id = l.broker_id
 		WHERE l.portfolio_id=?
 		ORDER BY l.buy_date, l.id`, s.pid)
@@ -291,7 +291,7 @@ func (s *Store) ListLots(ctx context.Context) ([]domain.Lot, error) {
 		var l domain.Lot
 		var minor, fee int64
 		var cur, bd string
-		if err := rows.Scan(&l.ID, &l.ISIN, &l.Qty, &minor, &cur, &bd, &l.Channel, &l.Note, &fee); err != nil {
+		if err := rows.Scan(&l.ID, &l.ISIN, &l.Qty, &minor, &cur, &bd, &l.Channel, &l.Note, &fee, &l.IsReserve); err != nil {
 			return nil, err
 		}
 		l.PricePerBond = money.New(minor, cur)

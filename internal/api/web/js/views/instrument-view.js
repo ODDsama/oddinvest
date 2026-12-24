@@ -42,16 +42,15 @@ import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { fundOpFormHTML, fundViaStatement, fundLastBroker } from "../fund-ops.js";
 import { wireCrud } from "../crud.js";
-import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
 import {
   positionsTableHTML, loadPositionsData, wirePositionRows, valuedOnHTML,
 } from "./positions.js";
-import { bondBuyFormHTML, bondSaleFormHTML } from "./bonds.js";
+import { bondBuyFormHTML, bondSaleFormHTML, wireBonds } from "./bonds.js";
 import { depositFormHTML } from "./deposits.js";
 import { npfDetailHTML } from "../npf.js";
 import {
-  reserveTilesHTML, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody,
+  reserveTilesHTML, reserveBondsHTML, reserveOffersHTML, wireReserveOffers, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody,
   reserveLoanEditFields, reserveLoanBody,
 } from "./money-cards.js";
 import { reserveFillHTML, wireBought, loadReinvest } from "./now-view.js";
@@ -416,8 +415,11 @@ const EMPTY = {
  *  «резерв», рішення прибрати смугу треба переглянути: тоді вона
  *  перестане бути дублем. */
 export async function reservePane(ctx, main) {
-  const ops = await ctx.soft("reserve", []);
-  main.innerHTML = reservePaneHTML(ctx, ops);
+  const [ops, bonds, offers] = await Promise.all([
+    ctx.soft("reserve", []), ctx.pane === "have" ? ctx.soft("reserve/bonds", []) : [],
+    ctx.pane === "record" ? ctx.soft("reserve/offers", []) : []]);
+  main.innerHTML = reservePaneHTML(ctx, ops, bonds, offers);
+  wireReserveOffers(ctx, main, offers);
   wireCrud(ctx, main, {
     resource: "reserve", form: "#resForm", title: "Рух резерву", rows: ops,
     fields: reserveFields, body: reserveBody,
@@ -436,11 +438,11 @@ export async function reservePane(ctx, main) {
       + "а ціль резерву перестане рости на її відсоток.",
     msg: { edit: "Позику виправлено", del: "Позику знято" },
   });
-  wireRefs(main);
+  wireBonds(ctx, main); // разом із wireRefs
   wireDisclosures(main);
 }
 
-function reservePaneHTML(ctx, ops) {
+function reservePaneHTML(ctx, ops, bonds, offers) {
   switch (ctx.pane) {
   default:
   case "state":
@@ -452,8 +454,9 @@ function reservePaneHTML(ctx, ops) {
       { href: routeFor("portfolio/reserve/record"), label: "Записати рух" })}</div>`)
       + reserveFillHTML(ctx);
   case "have":
-    return reserveJournalHTML(ops);
+    return reserveBondsHTML(bonds) + reserveJournalHTML(ops);
   case "record":
-    return reserveFormHTML(ctx);
+    return reserveFormHTML(ctx) + reserveOffersHTML(ctx, offers)
+      + `<div class="card"><h2>Купити ОВДП у резерв</h2>${bondBuyFormHTML(ctx, { is_reserve: true })}</div>`;
   }
 }

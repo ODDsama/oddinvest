@@ -62,6 +62,12 @@ type Lot struct {
 	BuyDate      Date
 	Channel      string
 	Note         string
+	// IsReserve — лот є резервом (0078): брокер викуповує його без спреду,
+	// тож вартує він ціну викупу (BuybackPrice), а не номінал.
+	IsReserve bool
+	// Quotes — ціни СВОГО брокера після купівлі, за датою; лише в лотів
+	// резерву. Не зі стовпця: їх дописує engine.markReserve.
+	Quotes []PriceMark
 }
 
 // Sale — продаж частини або всього лота на вторинному ринку.

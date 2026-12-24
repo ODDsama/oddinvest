@@ -27,6 +27,7 @@ var scopedTablesLater = []string{
 	"hidden_rows",        // 0060
 	"capital_milestones", // 0074
 	"milestone_etas",     // 0075
+	"buyback_offers",     // 0079
 }
 
 // Міграція 0054 перевіряється НА СТАРИХ ДАНИХ, як 0010: найдорожче в ній —

@@ -119,6 +119,8 @@ func (e *Engine) SwitchRows(ctx context.Context, now time.Time, alt *SwitchAlt) 
 	if err != nil {
 		return nil, err
 	}
+	// Папери резерву міняти на дохідніші не радимо: їх тримають не за це.
+	lots, _ = splitReserveLots(lots)
 	today := domain.NewDate(now)
 	deval := e.Devaluation(ctx)
 	held, err := heldByISIN(lots, sales, bonds, today)

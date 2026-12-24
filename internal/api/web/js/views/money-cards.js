@@ -23,8 +23,9 @@ import {
   pct as pctField, check as checkField,
   formHTML,
 } from "../fields.js";
-import { refSelect, refValue } from "../refs.js";
-import { routeFor } from "../routes.js";
+import { refSelect, refSuggest, refValue } from "../refs.js";
+import { wireCrud } from "../crud.js";
+import { routeFor, seg } from "../routes.js";
 import { disclosure } from "../disclosure.js";
 import { pref } from "../uistate.js";
 
@@ -52,7 +53,7 @@ export function reserveTilesHTML(ctx) {
   const byCur = r.by_currency ? Object.entries(r.by_currency).sort() : [];
   return `<div class="card">
     <h2 class="h-row">Резерв ${infoBtn("reserve")}</h2>
-    <div class="note">Гроші на чорний день. Не інвестиція — але саме тому вони й доступні миттєво, без продажу паперу й розірвання вкладу. У купівельну спроможність не входять.</div>
+    <div class="note">Гроші на чорний день. Не інвестиція — готівка, вклади й папери, які брокер викупить без спреду. У купівельну спроможність не входять.</div>
     <div class="tiles flush">
       <div class="tile"><div class="lbl">Відкладено</div>
         <div class="val">${fmtUAH(r.uah || 0)}</div>
@@ -382,6 +383,79 @@ export function reserveJournalHTML(ops) {
     empty: "Рухів резерву ще немає — перший запис заведе резерв і покаже, на скільки місяців його вистачає.",
   })}
   </div>`;
+}
+
+/** Папери резерву (0078): що лежить у брокера й за скільки він їх викупить.
+ *  Дій тут немає: лот правиться й продається на сторінці свого паперу, і
+ *  другий вхід у ту саму правку розійшовся б із першим. */
+export function reserveBondsHTML(rows) {
+  if (!rows.length) return "";
+  return `<div class="card"><h2>Папери резерву</h2>
+    ${opsGrid({
+    cols: [
+      { key: "isin", label: "Папір", cell: (b) =>
+        `<a class="lnk" href="#/portfolio/${seg("bond:" + b.isin)}/have">${esc(b.isin)}</a>
+        <div class="sub-xs">${esc(b.channel || "")}</div>` },
+      { key: "qty", label: "Шт", num: true, cell: (b) => String(b.qty) },
+      { key: "bought", label: "Куплено по", num: true, cls: "nowrap", prio: 3, cell: (b) => fmtMoney(b.bought_per_bond) },
+      { key: "price", label: "Викуп сьогодні", num: true, cls: "nowrap", cell: (b) => fmtMoney(b.price_per_bond)
+        + `<div class="sub-xs">${b.quoted_on ? "від " + dayMonth(b.quoted_on) : "від купівлі"}</div>` },
+      { key: "worth", label: "Разом", num: true, cls: "nowrap", cell: (b) => fmtMoney(b.worth) },
+      { key: "maturity", label: "Погашення", prio: 3, cls: "nowrap", cell: (b) => esc(b.maturity || "") },
+    ],
+    rows,
+    caption: "Папери резерву: папір і брокер, кількість, ціна викупу, сума, погашення",
+  })}
+  </div>`;
+}
+
+/** Поля й тіло відмітки «без спреду» (0079): умову дає брокер, тож це пара. */
+export const offerFields = (ctx, row = null) => [
+  refSelect(ctx, { name: "broker", ref: "broker", value: row ? row.broker : "", required: true }),
+  refSuggest({ name: "isin", ref: "bond", value: row ? row.isin : "", required: true }),
+];
+export const offerBody = (f) => ({ broker: refValue(f, "broker"), isin: f.isin.value.trim() });
+
+/** Що можна купити в резерв: папери, які брокер продає без спреду. */
+export function reserveOffersHTML(ctx, rows) {
+  return `<div class="card"><h2>Папери без спреду</h2>
+    <div class="note">Брокер викуповує їх за тією ж ціною, що й продає, — такі годяться в резерв.
+      Відмічаєш сам: у джерелі цін цієї умови немає. Скільки штук і чи будь-якого дня візьмуть назад, звір у брокера.</div>
+    ${rows.length ? opsGrid({
+    cols: [
+      { key: "isin", label: "Папір", cell: (o) => esc(o.isin) + `<div class="sub-xs">${esc(o.broker)}</div>` },
+      { key: "price", label: "Ціна", num: true, cls: "nowrap", cell: (o) => (o.price
+        ? fmtMoney(o.price) + `<div class="sub-xs">від ${dayMonth(o.price_on)}</div>` : "—") },
+      { key: "ytm", label: "Дохідність", num: true, cell: (o) => (o.ytm_pct ? pct(o.ytm_pct) : "—") },
+      { key: "maturity", label: "Погашення", prio: 3, cls: "nowrap", cell: (o) => esc(o.maturity || "") },
+      { key: "buy", label: "", cell: (o) =>
+        `<button type="button" class="sm" data-offer-buy="${esc(o.id)}" aria-label="Купити ${esc(o.isin)}">Купити</button>` },
+      actionsCol("reserve-offers", { label: (o) => o.isin + " у " + o.broker }),
+    ],
+    rows,
+    caption: "Папери без спреду: папір і брокер, ціна, дохідність, погашення",
+  }) : ""}
+    ${formHTML({ id: "offerForm", fields: offerFields(ctx), submit: "Відмітити" })}
+  </div>`;
+}
+
+/** «Купити» переносить папір у форму купівлі нижче — лишається кількість. */
+export function wireReserveOffers(ctx, main, rows) {
+  wireCrud(ctx, main, {
+    resource: "reserve-offers", path: (id) => "reserve/offers/" + id, createPath: "reserve/offers",
+    form: "#offerForm", title: "Папір без спреду", rows, fields: offerFields, body: offerBody,
+    confirm: (o) => `Зняти відмітку «без спреду» з ${o.isin} у ${o.broker}? Куплені папери лишаться як є.`,
+    msg: { add: "Папір відмічено", edit: "Відмітку виправлено", del: "Відмітку знято" },
+  });
+  main.querySelectorAll("[data-offer-buy]").forEach((btn) => btn.addEventListener("click", () => {
+    const o = rows.find((r) => String(r.id) === btn.dataset.offerBuy);
+    const f = main.querySelector("#lotForm");
+    f.channel.value = o.broker;
+    f.price_per_bond.value = o.price ? o.price.amount : "";
+    f.isin.value = o.isin;
+    f.isin.dispatchEvent(new Event("change"));
+    f.qty.focus();
+  }));
 }
 
 /** Форма руху резерву. */

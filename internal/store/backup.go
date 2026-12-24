@@ -175,11 +175,14 @@ type Backup struct {
 	// Поля import_profiles більше немає (профілі виписок прибрано в
 	// ревізії 2026-10-03): у старому дампі воно просто пропускається —
 	// невідомі поля Backup не відкидає.
-	Funds         []BackupFund      `json:"funds,omitempty"`
-	Brokers       []BackupBroker    `json:"brokers,omitempty"`
-	Settings      map[string]string `json:"settings"`
-	PaymentStatus []BackupPayStatus `json:"payment_status"`
-	Snapshots     []Snapshot        `json:"snapshots"`
+	Funds   []BackupFund   `json:"funds,omitempty"`
+	Brokers []BackupBroker `json:"brokers,omitempty"`
+	// BuybackOffers (0079) — папери без спреду: відмічені руками, джерело їх
+	// не знає.
+	BuybackOffers []BackupBuybackOffer `json:"buyback_offers,omitempty"`
+	Settings      map[string]string    `json:"settings"`
+	PaymentStatus []BackupPayStatus    `json:"payment_status"`
+	Snapshots     []Snapshot           `json:"snapshots"`
 	// HiddenRows (0060) — рядки лівого списку, які власник відмітив «не
 	// показувати». У бекапі вони Є, і це не самоочевидно: сусідній nav_order
 	// із бекапу свідомо виключений (derivedTables) як «вподобання цієї
@@ -333,6 +336,12 @@ type BackupBroker struct {
 	// відновлення відкрило б ручний запис на брокера з випискою — до першого
 	// імпорту, який поставить позначку назад.
 	Entry string `json:"entry,omitempty"`
+}
+
+// BackupBuybackOffer — папір, який брокер продає без спреду.
+type BackupBuybackOffer struct {
+	Broker string `json:"broker"`
+	ISIN   string `json:"isin"`
 }
 
 // BackupReserveOp — рух резерву. Резерв невідновний так само, як лоти:
@@ -663,6 +672,8 @@ type BackupLot struct {
 	Channel  string `json:"channel"`
 	Fee      int64  `json:"fee"`
 	Note     string `json:"note"`
+	// omitempty: у бекапах до 0078 поля немає, і такий лот — не резерв.
+	IsReserve bool `json:"is_reserve,omitempty"`
 }
 
 type BackupSale struct {
@@ -722,12 +733,12 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 	// пережив нормалізацію: файли, вивантажені до появи довідників,
 	// відновлюються далі без жодних перетворень.
 	if err := s.scan(ctx, `SELECT l.id,l.isin,l.qty,l.price_per_bond,l.currency,l.buy_date,
-		COALESCE(b.name,''),l.fee,l.note
+		COALESCE(b.name,''),l.fee,l.note,l.is_reserve
 		FROM lots l LEFT JOIN brokers b ON b.id=l.broker_id
 		WHERE l.portfolio_id=? ORDER BY l.id`,
 		func(scan func(...any) error) error {
 			var r BackupLot
-			if err := scan(&r.ID, &r.ISIN, &r.Qty, &r.Price, &r.Currency, &r.BuyDate, &r.Channel, &r.Fee, &r.Note); err != nil {
+			if err := scan(&r.ID, &r.ISIN, &r.Qty, &r.Price, &r.Currency, &r.BuyDate, &r.Channel, &r.Fee, &r.Note, &r.IsReserve); err != nil {
 				return err
 			}
 			b.Lots = append(b.Lots, r)
@@ -1108,6 +1119,13 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 	if b.AddedAt, err = s.AddedAt(ctx); err != nil {
 		return nil, err
 	}
+	offers, err := s.ListBuybackOffers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range offers {
+		b.BuybackOffers = append(b.BuybackOffers, BackupBuybackOffer{Broker: o.Broker, ISIN: o.ISIN})
+	}
 	hidden, err := s.HiddenRows(ctx)
 	if err != nil {
 		return nil, err
@@ -1172,6 +1190,7 @@ var importAllTables = []string{
 	"plan_receipts", "plan_actions", "plan_expenses", "milestone_etas", "capital_milestones",
 	"decisions",
 	"settings", "payment_status", "snapshots", "hidden_rows",
+	"buyback_offers",
 	"funds", "brokers",
 	"ovdp_quotes",
 }
@@ -1490,8 +1509,8 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("лот %d: %w", l.ID, err)
 		}
 		if err := ids.insert(ctx, tx, "lots", l.ID,
-			`INSERT INTO lots (%sportfolio_id,isin,qty,price_per_bond,currency,buy_date,broker_id,fee,note) VALUES (%s?,?,?,?,?,?,?,?,?)`,
-			s.pid, l.ISIN, l.Qty, l.Price, l.Currency, l.BuyDate, broker, l.Fee, l.Note); err != nil {
+			`INSERT INTO lots (%sportfolio_id,isin,qty,price_per_bond,currency,buy_date,broker_id,fee,note,is_reserve) VALUES (%s?,?,?,?,?,?,?,?,?,?)`,
+			s.pid, l.ISIN, l.Qty, l.Price, l.Currency, l.BuyDate, broker, l.Fee, l.Note, boolInt(l.IsReserve)); err != nil {
 			return fmt.Errorf("лот %d: %w", l.ID, err)
 		}
 	}
@@ -1853,6 +1872,16 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 	for k, v := range settings.Canonical(b.Settings) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (portfolio_id,key,value) VALUES (?,?,?)`, s.pid, k, v); err != nil {
 			return fmt.Errorf("налаштування %q: %w", k, err)
+		}
+	}
+	for _, o := range b.BuybackOffers {
+		id, err := brokerRef(o.Broker)
+		if err != nil {
+			return fmt.Errorf("папір без спреду %s: %w", o.ISIN, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO buyback_offers (portfolio_id, broker_id, isin) VALUES (?,?,?)`, s.pid, id, o.ISIN); err != nil {
+			return fmt.Errorf("папір без спреду %s: %w", o.ISIN, err)
 		}
 	}
 	// Приховані рядки: «fund:Inzhur Ocean» адресує позицію назвою, а

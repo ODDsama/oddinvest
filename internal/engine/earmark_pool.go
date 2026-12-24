@@ -41,10 +41,10 @@ func earmarkKeyOf(d domain.Deposit) earmarkKey {
 	return earmarkKey{goal: d.GoalID, bank: d.Bank, cur: d.Currency}
 }
 
-// earmarkDraw — яке списання вкладу з рахунку: розміщення (topup 0) чи
-// поповнення (id поповнення).
+// earmarkDraw — яке списання з рахунку: розміщення вкладу (topup 0), його
+// поповнення (id поповнення) чи купівля паперу резерву (lot).
 type earmarkDraw struct {
-	dep, topup int64
+	dep, topup, lot int64
 }
 
 type earmarkPools struct {
@@ -59,16 +59,20 @@ type earmarkPools struct {
 }
 
 // fromPool — частина списання, яку покрив пул.
-func (p earmarkPools) fromPool(dep, topup int64) int64 { return p.drawn[earmarkDraw{dep, topup}] }
+func (p earmarkPools) fromPool(dep, topup int64) int64 {
+	return p.drawn[earmarkDraw{dep: dep, topup: topup}]
+}
 
-// buildEarmarkPools — пул за хронологією подій earmarked-вкладів.
+// buildEarmarkPools — пул за хронологією подій earmarked-вкладів і паперів
+// резерву (reserve_bonds.go): їхні купони, погашення й виручка лишаються
+// резервом, а нова купівля в того самого брокера спершу бере з пулу.
 //
 // arrived — та сама умова «надійшло», що й у гаманці (дата минула чи
 // позначка «Отримано»); дата надходження — ArrivalDate, як у гаманці.
 // У один день спершу надходження, потім списання: вклад, погашений і
 // перевкладений того самого дня, — це пролонгація, а не нова готівка.
-func buildEarmarkPools(deposits []domain.Deposit, arrived func(string, domain.Date) bool,
-	today domain.Date) earmarkPools {
+func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
+	today domain.Date) (earmarkPools, error) {
 	type event struct {
 		on     domain.Date
 		key    earmarkKey
@@ -76,7 +80,36 @@ func buildEarmarkPools(deposits []domain.Deposit, arrived func(string, domain.Da
 		draw   earmarkDraw
 	}
 	var events []event
-	for _, d := range deposits {
+	for _, l := range src.reserveLots {
+		k := earmarkKey{bank: l.Channel, cur: l.PricePerBond.Currency().Code}
+		cost, err := domain.LotCost(l)
+		if err != nil {
+			return earmarkPools{}, err
+		}
+		if !l.BuyDate.After(today) {
+			events = append(events, event{on: l.BuyDate, key: k, amount: -cost.Amount(), draw: earmarkDraw{lot: l.ID}})
+		}
+		cfs, err := domain.FuturePayments(src.pays, []domain.Lot{l}, src.sales, "1970-01-01")
+		if err != nil {
+			return earmarkPools{}, err
+		}
+		for _, cf := range cfs {
+			if arrived(cf.ISIN, cf.Date) {
+				events = append(events, event{on: domain.ArrivalDate(cf.Date, today), key: k, amount: cf.Amount.Amount()})
+			}
+		}
+		for _, s := range src.sales {
+			if s.LotID != l.ID {
+				continue
+			}
+			got, err := domain.SaleProceeds(s, l.ISIN)
+			if err != nil {
+				return earmarkPools{}, err
+			}
+			events = append(events, event{on: s.SaleDate, key: k, amount: got.Amount()})
+		}
+	}
+	for _, d := range src.termDeposits {
 		if !d.Earmarked() {
 			continue
 		}
@@ -130,5 +163,5 @@ func buildEarmarkPools(deposits []domain.Deposit, arrived func(string, domain.Da
 			out.drawn[ev.draw] += take
 		}
 	}
-	return out
+	return out, nil
 }

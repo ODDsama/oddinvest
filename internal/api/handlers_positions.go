@@ -30,15 +30,17 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type posJSON struct {
-		ISIN      string           `json:"isin"`
-		Currency  string           `json:"currency"`
-		Qty       int64            `json:"qty"`
-		Invested  engine.MoneyJSON `json:"invested"`
-		Nominal   engine.MoneyJSON `json:"nominal"`
-		Maturity  string           `json:"maturity"`
-		DaysToMat int              `json:"days_to_maturity"`
-		NextDate  string           `json:"next_pay_date,omitempty"`
-		NextAmt   engine.MoneyJSON `json:"next_pay_amount"`
+		ISIN     string `json:"isin"`
+		Currency string `json:"currency"`
+		Qty      int64  `json:"qty"`
+		// ReserveQty — скільки з них куплено в резерв (0078).
+		ReserveQty int64            `json:"reserve_qty,omitempty"`
+		Invested   engine.MoneyJSON `json:"invested"`
+		Nominal    engine.MoneyJSON `json:"nominal"`
+		Maturity   string           `json:"maturity"`
+		DaysToMat  int              `json:"days_to_maturity"`
+		NextDate   string           `json:"next_pay_date,omitempty"`
+		NextAmt    engine.MoneyJSON `json:"next_pay_amount"`
 		// YTMPct — дохідність до погашення за ТВОЄЮ собівартістю (з
 		// комісією), а не за сьогоднішньою ціною довідника: питання тут
 		// «скільки заробляю я», а не «скільки платить папір».
@@ -79,7 +81,11 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 	deval := s.Devaluation(ctx)
 	rc := s.NewRateContext(ctx, deval)
 	ytmByISIN := map[string][]domain.YTMLot{}
+	reserveQty := map[string]int64{}
 	for _, l := range lots {
+		if l.IsReserve {
+			reserveQty[l.ISIN] += domain.RemainingQtyNow(l, sales)
+		}
 		b, ok := bonds[l.ISIN]
 		if !ok || b.Maturity.Before(today) {
 			continue
@@ -97,7 +103,7 @@ func (s *Server) handlePositions(w http.ResponseWriter, r *http.Request) {
 			Invested: engine.ToMoneyJSON(p.Invested), Nominal: engine.ToMoneyJSON(p.Nominal),
 			Maturity: string(p.Maturity), DaysToMat: p.DaysToMat,
 			NextDate: string(p.NextPayDate), NextAmt: engine.ToMoneyJSON(p.NextPayAmt),
-			Unknown: p.Unknown}
+			Unknown: p.Unknown, ReserveQty: reserveQty[p.ISIN]}
 		if m := bonds[p.ISIN].MarkOn(today); m != nil {
 			row.ValuedOn, row.ValuedByLot = string(m.Date), m.Bought
 		}

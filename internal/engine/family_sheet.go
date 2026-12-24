@@ -102,15 +102,17 @@ func (e *Engine) FamilySheet(ctx context.Context, now time.Time) (*FamilySheet, 
 	if err != nil {
 		return nil, err
 	}
-	out := buildFamilySheet(src, today)
-	return &out, nil
+	return buildFamilySheet(src, today)
 }
 
 func goalItem(id int64) string { return "goal:" + strconv.FormatInt(id, 10) }
 
-func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
+func buildFamilySheet(src *sources, today domain.Date) (*FamilySheet, error) {
 	arrived := domain.Arrived(src.statuses, today)
-	pools := buildEarmarkPools(src.termDeposits, arrived, today)
+	pools, err := buildEarmarkPools(src, arrived, today)
+	if err != nil {
+		return nil, err
+	}
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
 		src.payoutDays(), today, arrived)
 	goalName := map[int64]string{}
@@ -161,6 +163,25 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 			it.accrued = inUAH(domain.MinorForQty(acc.Amount(), n, k.isin), acc.Currency().Code)
 		}
 		add(k.place, it, domain.MinorForQty(l.Bond.Worth(today), n, k.isin), l.Bond.Nominal.Currency().Code)
+	}
+
+	// Папери резерву — за ціною викупу й без накопиченого купона, як у
+	// капіталі (reserve_bonds.go).
+	resQty, resWorth := map[paper]int64{}, map[paper]*money.Money{}
+	resUntil := map[string]domain.Date{}
+	for _, b := range reserveBonds(src, arrived, today) {
+		k := paper{cmp.Or(b.Channel, "—"), b.ISIN}
+		resQty[k] += b.Remaining
+		resUntil[b.ISIN] = b.Bond.Maturity
+		if resWorth[k] == nil {
+			resWorth[k] = b.worth
+		} else if resWorth[k], err = resWorth[k].Add(b.worth); err != nil {
+			return nil, err
+		}
+	}
+	for k, w := range resWorth {
+		add(k.place, FamilyItem{Kind: "bond", Name: k.isin, Qty: resQty[k], Until: resUntil[k.isin],
+			Reserve: true, id: "reserve"}, w.Amount(), w.Currency().Code)
 	}
 
 	bought := fundBoughtByBroker(src.fundOps)
@@ -324,7 +345,7 @@ func buildFamilySheet(src *sources, today domain.Date) FamilySheet {
 		out.Debts = append(out.Debts, row)
 	}
 	out.DebtUAH = ToMoneyJSON(money.New(owedUAH, money.UAH))
-	return out
+	return &out, nil
 }
 
 // fundBoughtByBroker — скільки вкладено в кожен фонд через кожного брокера,

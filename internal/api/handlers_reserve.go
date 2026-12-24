@@ -250,6 +250,98 @@ func (s *Server) handleListReserveOps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// handleReserveBonds — ОВДП, позначені резервом, за ціною викупу. Самі лоти
+// правляться там, де й решта, — у рядку паперу.
+func (s *Server) handleReserveBonds(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.ReserveBonds(r.Context(), time.Now())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+// --- папери без спреду (0079) ---
+
+type reserveOfferReq struct {
+	Broker string `json:"broker"`
+	ISIN   string `json:"isin"`
+}
+
+func (s *Server) handleReserveOffers(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.ReserveOffers(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+// reserveOfferFromReq — спільний для POST і PUT. Папір мусить бути в
+// довіднику: описка в ISIN інакше стояла б у списку «можна купити» назавжди
+// без ціни.
+func (s *Server) reserveOfferFromReq(r *http.Request) (store.BuybackOffer, error) {
+	var req reserveOfferReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		return store.BuybackOffer{}, err
+	}
+	isin := strings.ToUpper(strings.TrimSpace(req.ISIN))
+	b, err := s.st.GetBond(r.Context(), isin)
+	if err != nil {
+		return store.BuybackOffer{}, err
+	}
+	if b == nil {
+		return store.BuybackOffer{}, engine.BadRequestf("паперу %q немає в довіднику", req.ISIN)
+	}
+	return store.BuybackOffer{Broker: req.Broker, ISIN: isin}, nil
+}
+
+func (s *Server) handleAddReserveOffer(w http.ResponseWriter, r *http.Request) {
+	o, err := s.reserveOfferFromReq(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	id, err := s.st.AddBuybackOffer(r.Context(), o)
+	if err != nil {
+		writeStoreErr(w, err, http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+func (s *Server) handleUpdateReserveOffer(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	o, err := s.reserveOfferFromReq(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	o.ID = id
+	if err := s.st.UpdateBuybackOffer(r.Context(), o); err != nil {
+		writeStoreErr(w, err, http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleDeleteReserveOffer(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.st.DeleteBuybackOffer(r.Context(), id); err != nil {
+		writeStoreErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- позики в самого себе (0057) ---
 
 // reserveLoanReq — умови позики. Тіла й дати тут немає: вони живуть у
