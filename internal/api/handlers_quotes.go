@@ -202,6 +202,7 @@ type manualQuoteReq struct {
 	// Currency порожня = валюта паперу з довідника. Питати її в людини
 	// означало б дати їй помилитись там, де відповідь уже відома.
 	Currency string `json:"currency,omitempty"`
+	Rate     string `json:"rate,omitempty"` // курс брокера, коли ціна в гривні
 }
 
 // handleSetManualQuote — вписати ціну руками.
@@ -226,19 +227,9 @@ func (s *Server) handleSetManualQuote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, engine.BadRequestf("паперу %q немає в довіднику", req.ISIN))
 		return
 	}
-	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
-	if cur == "" {
-		cur = b.Nominal.Currency().Code
-	}
-	if cur != b.Nominal.Currency().Code {
-		writeErr(w, http.StatusBadRequest, engine.BadRequestf(
-			"%s випущений у %s — ціна в %s стосується іншого паперу",
-			isin, b.Nominal.Currency().Code, cur))
-		return
-	}
-	price, err := engine.ParseUnitPrice(req.Price, cur, isin)
+	price, _, err := s.bondPrice(r.Context(), isin, req.Currency, req.Rate, req.Price, "")
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, engine.BadRequestf("ціна: %v", err))
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	date := domain.Date(strings.TrimSpace(req.Date))
@@ -251,7 +242,7 @@ func (s *Server) handleSetManualQuote(w http.ResponseWriter, r *http.Request) {
 	// несумісною між рядками.
 	q := store.Quote{
 		ISIN: isin, Source: strings.TrimSpace(req.Source), Date: date,
-		PriceMinor: price.Amount(), Currency: cur, Origin: store.QuoteOriginManual,
+		PriceMinor: price.Amount(), Currency: price.Currency().Code, Origin: store.QuoteOriginManual,
 	}
 	if err := s.st.SaveQuotes(r.Context(), []store.Quote{q}); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)

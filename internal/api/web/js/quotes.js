@@ -15,7 +15,7 @@
 
 import { esc, money as fmtMoney, dayMonth } from "./format.js";
 import { opsGrid } from "./grid.js";
-import { formHTML, text as textField, money as moneyField, date as dateField } from "./fields.js";
+import { formHTML, text as textField, money as moneyField, date as dateField, fxRate } from "./fields.js";
 import { onSubmit, onDelete } from "./forms.js";
 import { isExternalBond } from "./constants.js";
 
@@ -52,14 +52,14 @@ export function quotesBarHTML(at = DOC.fetched_at) {
  *  Показуємо й тих, у кого рахунку немає: як орієнтир «де взагалі дешевше»
  *  це чесно, доки поруч написано, що рахунку там немає. У квиток така ціна
  *  не потрапляє — відбір іде лише по зіставлених (quotes_pick.go). */
-export function quotesTableHTML(isin) {
+export function quotesTableHTML(isin, currency) {
   const rows = rowsFor(isin);
   if (!rows.length) {
     return `<h4 class="mt">Ціни брокерів</h4>
       <p class="fine-xs muted">Цін для цього паперу ще немає.
       ${isExternalBond(isin) ? "ОЗДП джерело не веде — впиши ціну руками нижче."
     : "Натисни «Оновити ціни» вгорі списку або впиши ціну руками нижче."}</p>`
-      + manualFormHTML(isin);
+      + manualFormHTML(isin, currency);
   }
   return `<h4 class="mt">Ціни брокерів</h4>` + opsGrid({
     cols: [
@@ -89,7 +89,7 @@ export function quotesTableHTML(isin) {
     ],
     rows: rows.map((q, i) => ({ ...q, id: i })),
     caption: `Ціни ${esc(isin)}: продавець, ціна за штуку, дата, походження`,
-  }) + manualFormHTML(isin);
+  }) + manualFormHTML(isin, currency);
 }
 
 /** Форма ручної ціни.
@@ -98,7 +98,7 @@ export function quotesTableHTML(isin) {
  *  не публікує ніде. Підпис поля каже, ЯКУ ціну вписувати — брудну, разом
  *  із НКД, тобто те, що спишуть за штуку. Дві різні за складом ціни в
  *  одній таблиці зробили б дохідність несумісною між рядками. */
-function manualFormHTML(isin) {
+function manualFormHTML(isin, currency) {
   return `<details class="mt"><summary class="fine-xs">Вписати ціну руками</summary>`
     + formHTML({
       id: "",
@@ -107,6 +107,7 @@ function manualFormHTML(isin) {
       fields: [
         textField("source", "Продавець", { ph: "mono", required: true }),
         moneyField("price", "Ціна за 1 шт, брудна (з накопиченим купоном)", { required: true }),
+        currency && currency !== "UAH" ? fxRate() : "",
         dateField("date", "На дату"),
       ],
       submit: "Зберегти ціну",
@@ -164,6 +165,7 @@ export function wireQuotes(ctx, main) {
         isin: f.dataset.quoteForm,
         source: f.elements.source.value.trim(),
         price: f.elements.price.value.trim(),
+        rate: f.elements.rate ? f.elements.rate.value.trim() : "",
         date: f.elements.date.value,
       },
       msg: "Ціну збережено",

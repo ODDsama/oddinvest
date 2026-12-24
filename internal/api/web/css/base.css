@@ -1450,6 +1450,10 @@ form {
   flex-wrap: wrap;
   margin-top: var(--oi-gap-xs);
 }
+/* Курс брокера (fields.js:fxRate) зайвий, поки папір гривневий або ще не
+   вибраний: валюту каже випадайка валюти, у продажі — вибраний лот. */
+form:has([name="currency"] option:checked:is([value=""], [value="UAH"])) .fx-rate,
+form:has([name="lot_id"] option:checked:is([value=""], [data-cur="UAH"])) .fx-rate { display: none; }
 label { display: flex; flex-direction: column; gap: var(--oi-gap-xs); font-size: var(--oi-fs-sm); color: var(--oi-muted); }
 /* Поле, під яким випадає список підказок. .suggest позиціюється
    абсолютно, тож йому потрібен позиціонований предок — саме це, і нічого

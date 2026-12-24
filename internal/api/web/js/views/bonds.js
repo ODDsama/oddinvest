@@ -3,7 +3,7 @@
 import { esc, money as fmtMoney, today } from "../format.js";
 import {
   money as moneyField, num as numField, date as dateField,
-  note as noteField, formHTML,
+  note as noteField, fxRate, formHTML,
 } from "../fields.js";
 import { refSelect, refSuggest, refValue, refAttr, wireRefs, wireSuggest } from "../refs.js";
 import { wireCrud, inlineEdit } from "../crud.js";
@@ -29,6 +29,7 @@ export const lotFields = (ctx, row = null) => [
     name: "currency", ref: "currency", blank: "авто (з довідника)",
     value: row ? row.price_per_bond.currency : "",
   }),
+  fxRate(),
   dateField("buy_date", "Дата купівлі", row ? { value: row.buy_date } : {}),
   refSelect(ctx, { name: "channel", ref: "broker", value: row ? row.channel || "" : "" }),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
@@ -44,6 +45,7 @@ export const lotBody = (f) => ({
   price_per_bond: f.price_per_bond.value.trim(),
   fee: f.fee.value.trim(),
   currency: refValue(f, "currency"),
+  rate: f.rate.value.trim(),
   buy_date: f.buy_date.value,
   channel: refValue(f, "channel"),
   note: f.note.value.trim(),
@@ -79,6 +81,7 @@ export const saleFields = (ctx, row = null, lots = []) => [
   moneyField("clean_per_bond", "Чиста ціна/папір", {
     ph: "1001.50", required: true, value: row ? row.clean_per_bond.amount : "",
   }),
+  fxRate(),
   moneyField("accrued", "Накопичений купон (сумарно)", { value: row ? row.accrued.amount : "" }),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
 ];
@@ -92,6 +95,7 @@ export const saleBody = (f) => ({
   // Валюта продажу — з ЛОТА, а не з форми: продати можна лише те, що є, і
   // окреме поле валюти тут дозволяло б відповісти неправильно.
   currency: refAttr(f, "lot_id", "data-cur") || CURRENCIES[0],
+  rate: f.rate.value.trim(),
   note: f.note.value.trim(),
 });
 

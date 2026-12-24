@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/store"
-	money "github.com/Rhymond/go-money"
 )
 
 type lotJSON struct {
@@ -34,7 +32,8 @@ type lotReq struct {
 	Qty      int64  `json:"qty"`
 	Price    string `json:"price_per_bond"` // десятковий рядок
 	Currency string `json:"currency"`
-	Fee      string `json:"fee"` // сумарна комісія за лот, десятковий рядок; опційно
+	Rate     string `json:"rate"` // курс брокера, коли ціна й комісія в гривні; опційно
+	Fee      string `json:"fee"`  // сумарна комісія за лот, десятковий рядок; опційно
 	BuyDate  string `json:"buy_date"`
 	Channel  string `json:"channel"`
 	Note     string `json:"note"`
@@ -52,23 +51,9 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 	if err != nil {
 		return out, err
 	}
-	cur := req.Currency
-	if cur == "" { // валюту беремо з довідника, якщо папір відомий
-		if b, _ := s.st.GetBond(r.Context(), req.ISIN); b != nil { //nolint:errcheck // папір може бути невідомий — валюта тоді береться з запиту
-			cur = b.Nominal.Currency().Code
-		} else {
-			return out, errors.New("папір не в довіднику — вкажіть currency явно")
-		}
-	}
-	price, err := engine.ParseUnitPrice(req.Price, cur, req.ISIN)
+	price, fee, err := s.bondPrice(r.Context(), req.ISIN, req.Currency, req.Rate, req.Price, req.Fee)
 	if err != nil {
 		return out, err
-	}
-	var fee *money.Money
-	if strings.TrimSpace(req.Fee) != "" {
-		if fee, err = engine.ParseMoney(req.Fee, cur); err != nil {
-			return out, err
-		}
 	}
 	return domain.Lot{ISIN: req.ISIN, Qty: req.Qty, PricePerBond: price, Fee: fee,
 		BuyDate: bd, Channel: req.Channel, Note: req.Note}, nil

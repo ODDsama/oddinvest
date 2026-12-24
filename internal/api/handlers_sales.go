@@ -19,6 +19,7 @@ type saleReq struct {
 	Clean    string `json:"clean_per_bond"`
 	Accrued  string `json:"accrued"` // сумарний НКД, опційно
 	Currency string `json:"currency"`
+	Rate     string `json:"rate"` // курс брокера, коли ціна й НКД у гривні; опційно
 	Note     string `json:"note"`
 }
 
@@ -44,15 +45,12 @@ func (s *Server) saleFromReq(ctx context.Context, req saleReq) (domain.Sale, err
 			isin = l.ISIN
 		}
 	}
-	clean, err := engine.ParseUnitPrice(req.Clean, req.Currency, isin)
+	clean, accrued, err := s.bondPrice(ctx, isin, req.Currency, req.Rate, req.Clean, req.Accrued)
 	if err != nil {
 		return out, err
 	}
-	accrued := money.New(0, req.Currency)
-	if req.Accrued != "" {
-		if accrued, err = engine.ParseMoney(req.Accrued, req.Currency); err != nil {
-			return out, err
-		}
+	if accrued == nil {
+		accrued = money.New(0, clean.Currency().Code)
 	}
 	return domain.Sale{LotID: req.LotID, SaleDate: sd, Qty: req.Qty,
 		CleanPerBond: clean, Accrued: accrued, Note: req.Note}, nil
