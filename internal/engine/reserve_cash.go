@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
@@ -35,4 +37,25 @@ func (c reserveCash) rows() []state.ReserveHolding {
 			cmp.Compare(a.Place, b.Place), cmp.Compare(a.Currency, b.Currency))
 	})
 	return out
+}
+
+// reserveYield — річна наперед по всьому резерву, зважена сумами. m — папери,
+// вже зважені (reserveBondsYield). Вклад без ставки не входить: невідома — не
+// нульова (те саме правило, що у вкладів портфеля). nil — резерву немає.
+func reserveYield(m yieldMix, cash []state.ReserveHolding, deps []domain.Deposit, rates fx.Rates,
+	deval float64, today domain.Date) (nominal, real *float64) {
+	for _, h := range cash {
+		m.add(0, RealYield(0, h.Currency, deval)*100, h.UAH.Major(), false, "")
+	}
+	for _, d := range deps {
+		if u, err := fx.ToUAH(money.New(d.BalanceAt(today), d.Currency), rates); err == nil && d.RateBP > 0 {
+			y := d.EffectiveNetRate()
+			m.add(y*100, RealYield(y, d.Currency, deval)*100, float64(u.Amount())/100, false, "")
+		}
+	}
+	n, r, base, _ := m.result()
+	if base == 0 {
+		return nil, nil
+	}
+	return &n, &r
 }

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -321,6 +322,20 @@ func TestReserveBondStaysInBlendedYield(t *testing.T) {
 	}
 	if worth := buyback(t, e, lot, today); after.BlendedYieldBaseUAH.Minor() != worth || after.Reserve.BondsUAH.Minor() != worth {
 		t.Errorf("база %v, папери резерву %v, викуп %d", after.BlendedYieldBaseUAH, after.Reserve.BondsUAH, worth)
+	}
+	// Дохідність резерву — по всій сумі: папери, гривня (мінус знецінення) і
+	// долар (нуль).
+	if err := st.SaveRate(ctx, money.USD, 40_0000, today); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today, Amount: 125_00, Currency: money.USD, Place: "сейф"}); err != nil {
+		t.Fatal(err)
+	}
+	r := mustState(t, e).Reserve
+	paper, idle := r.BondsUAH.Major(), (1/(1+defaultDevaluationPct/100)-1)*100
+	want := (paper*r.BondsYieldRealPct + 5000*idle) / (paper + 5000 + 5000)
+	if r.YieldRealPct == nil || math.Abs(*r.YieldRealPct-want) > 0.01 {
+		t.Errorf("дохідність резерву %v, чекали %.2f", r.YieldRealPct, want)
 	}
 }
 
