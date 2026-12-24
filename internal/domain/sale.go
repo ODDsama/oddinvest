@@ -7,8 +7,8 @@ import (
 )
 
 // SaleProceeds — виручка від продажу: чиста ціна × кількість + НКД.
-func SaleProceeds(s Sale) (*money.Money, error) {
-	p := s.CleanPerBond.Multiply(s.Qty)
+func SaleProceeds(s Sale, isin string) (*money.Money, error) {
+	p := MoneyForQty(s.CleanPerBond, s.Qty, isin)
 	if s.Accrued != nil && !s.Accrued.IsZero() {
 		return p.Add(s.Accrued)
 	}
@@ -29,11 +29,11 @@ func RealizedResult(lot Lot, s Sale, payments []Payment) (*money.Money, error) {
 	if s.Qty > lot.Qty {
 		return nil, fmt.Errorf("продано %d > куплено %d", s.Qty, lot.Qty)
 	}
-	proceeds, err := SaleProceeds(s)
+	proceeds, err := SaleProceeds(s, lot.ISIN)
 	if err != nil {
 		return nil, err
 	}
-	cost := lot.PricePerBond.Multiply(s.Qty)
+	cost := MoneyForQty(lot.PricePerBond, s.Qty, lot.ISIN)
 	fee, err := Apportion(lot.Fee, s.Qty, lot.Qty)
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func RealizedResult(lot Lot, s Sale, payments []Payment) (*money.Money, error) {
 			continue
 		}
 		if p.PayDate.After(lot.BuyDate) && !p.PayDate.After(s.SaleDate) {
-			res, err = res.Add(p.PerBond.Multiply(s.Qty))
+			res, err = res.Add(MoneyForQty(p.PerBond, s.Qty, lot.ISIN))
 			if err != nil {
 				return nil, err
 			}

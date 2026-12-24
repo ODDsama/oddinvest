@@ -90,7 +90,7 @@ func accruedOf(hold domain.Holdings, pays []domain.Payment, today domain.Date, r
 			continue
 		}
 		cur := acc.Currency().Code
-		if u, err := fx.ToUAH(money.New(acc.Amount()*l.Remaining, cur), rates); err == nil {
+		if u, err := fx.ToUAH(domain.MoneyForQty(acc, l.Remaining, l.ISIN), rates); err == nil {
 			out.TotalMinor += u.Amount()
 			out.ByCur[cur] += u.Amount()
 		}

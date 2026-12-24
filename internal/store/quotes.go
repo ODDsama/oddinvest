@@ -162,10 +162,20 @@ func (s *Store) DeleteManualQuote(ctx context.Context, isin, source string, date
 // «у кого дешевше», і дві однакові ціни впорядковуються назвою, щоб
 // відповідь не мінялась від запуску до запуску.
 func (s *Store) LatestQuotes(ctx context.Context, isins []string) ([]Quote, error) {
+	return s.quotesWhere(ctx, `quote_date = (SELECT MAX(quote_date) FROM ovdp_quotes AS m
+		                    WHERE m.isin=q.isin AND m.source=q.source)`,
+		isins, "isin, price_minor, source")
+}
+
+// QuoteHistory — усі ціни названих паперів за датою; одного дня дешевша
+// остання. Для вартості ОЗДП (engine.markExternal).
+func (s *Store) QuoteHistory(ctx context.Context, isins []string) ([]Quote, error) {
+	return s.quotesWhere(ctx, "1=1", isins, "isin, quote_date, price_minor DESC, source")
+}
+
+func (s *Store) quotesWhere(ctx context.Context, where string, isins []string, order string) ([]Quote, error) {
 	q := `SELECT isin, source, quote_date, price_minor, currency, origin, fetched_at
-		FROM ovdp_quotes AS q
-		WHERE quote_date = (SELECT MAX(quote_date) FROM ovdp_quotes AS m
-		                    WHERE m.isin=q.isin AND m.source=q.source)`
+		FROM ovdp_quotes AS q WHERE ` + where
 	var args []any
 	if len(isins) > 0 {
 		q += " AND isin IN (" + placeholders(len(isins)) + ")"
@@ -173,7 +183,7 @@ func (s *Store) LatestQuotes(ctx context.Context, isins []string) ([]Quote, erro
 			args = append(args, strings.ToUpper(strings.TrimSpace(s)))
 		}
 	}
-	q += " ORDER BY isin, price_minor, source"
+	q += " ORDER BY " + order
 	var out []Quote
 	err := s.scan(ctx, q, func(scan func(...any) error) error {
 		var v Quote

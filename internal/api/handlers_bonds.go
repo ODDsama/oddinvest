@@ -39,7 +39,7 @@ func bondsJSON(bonds []domain.Bond) []map[string]any {
 	out := make([]map[string]any, 0, len(bonds))
 	for _, b := range bonds {
 		out = append(out, map[string]any{
-			"isin": b.ISIN, "nominal": engine.ToMoneyJSON(b.Nominal),
+			"isin": b.ISIN, "nominal": engine.UnitMoneyJSON(b.Nominal, b.ISIN),
 			"rate_pct": fmt.Sprintf("%d.%02d", b.RateBP/100, b.RateBP%100),
 			"maturity": string(b.Maturity), "descr": b.Descr,
 		})

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -25,13 +26,25 @@ type saleReq struct {
 // за тією ж причиною, що й lotFromReq: дві копії правил (дата, валюта,
 // НКД) розійшлись би, і редагування почало б приймати не те, що
 // створення.
-func saleFromReq(req saleReq) (domain.Sale, error) {
+//
+// Метод, бо масштаб ціни залежить від паперу, а папір знає лише лот.
+func (s *Server) saleFromReq(ctx context.Context, req saleReq) (domain.Sale, error) {
 	var out domain.Sale
 	sd, err := domain.ParseDate(req.SaleDate)
 	if err != nil {
 		return out, err
 	}
-	clean, err := engine.ParseMoney(req.Clean, req.Currency)
+	lots, err := s.st.ListLots(ctx)
+	if err != nil {
+		return out, err
+	}
+	isin := ""
+	for _, l := range lots {
+		if l.ID == req.LotID {
+			isin = l.ISIN
+		}
+	}
+	clean, err := engine.ParseUnitPrice(req.Clean, req.Currency, isin)
 	if err != nil {
 		return out, err
 	}
@@ -51,7 +64,7 @@ func (s *Server) handleAddSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sale, err := saleFromReq(req)
+	sale, err := s.saleFromReq(r.Context(), req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -83,7 +96,7 @@ func (s *Server) handleUpdateSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sale, err := saleFromReq(req)
+	sale, err := s.saleFromReq(r.Context(), req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -154,7 +167,7 @@ func (s *Server) handleListSales(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out = append(out, saleJSON{sl.ID, sl.LotID, lot.ISIN, string(sl.SaleDate),
-			sl.Qty, engine.ToMoneyJSON(sl.CleanPerBond), engine.ToMoneyJSON(sl.Accrued), engine.ToMoneyJSON(res),
+			sl.Qty, engine.UnitMoneyJSON(sl.CleanPerBond, lot.ISIN), engine.ToMoneyJSON(sl.Accrued), engine.ToMoneyJSON(res),
 			sl.Note})
 	}
 	writeJSON(w, http.StatusOK, out)

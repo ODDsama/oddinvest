@@ -79,7 +79,7 @@ func (s *Server) handleListQuotes(w http.ResponseWriter, r *http.Request) {
 	doc := quotesDoc{FetchedAt: book.FetchedAt, Rows: []quoteRow{}}
 	seen := map[string]bool{}
 	for _, q := range book.All {
-		doc.Rows = append(doc.Rows, quoteRow{Quote: q, Mine: book.Mine[q.Source], Price: engine.ToMoneyJSON(q.Money())})
+		doc.Rows = append(doc.Rows, quoteRow{Quote: q, Mine: book.Mine[q.Source], Price: engine.UnitMoneyJSON(q.Money(), q.ISIN)})
 		seen[q.Source] = true
 	}
 	// Зіставлені джерела показуються навіть тоді, коли ціни від них ще
@@ -171,7 +171,8 @@ func (s *Server) quoteISINs(ctx context.Context, now time.Time) ([]string, error
 		return nil, err
 	}
 	for _, p := range pos {
-		if p.Qty > 0 {
+		// ОЗДП джерело не знає взагалі (404 на кожен).
+		if p.Qty > 0 && !domain.IsExternal(p.ISIN) {
 			add(p.ISIN)
 		}
 	}
@@ -235,7 +236,7 @@ func (s *Server) handleSetManualQuote(w http.ResponseWriter, r *http.Request) {
 			isin, b.Nominal.Currency().Code, cur))
 		return
 	}
-	minor, err := domain.ParseDecimalToMinor(req.Price, cur)
+	price, err := engine.ParseUnitPrice(req.Price, cur, isin)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, engine.BadRequestf("ціна: %v", err))
 		return
@@ -250,7 +251,7 @@ func (s *Server) handleSetManualQuote(w http.ResponseWriter, r *http.Request) {
 	// несумісною між рядками.
 	q := store.Quote{
 		ISIN: isin, Source: strings.TrimSpace(req.Source), Date: date,
-		PriceMinor: minor, Currency: cur, Origin: store.QuoteOriginManual,
+		PriceMinor: price.Amount(), Currency: cur, Origin: store.QuoteOriginManual,
 	}
 	if err := s.st.SaveQuotes(r.Context(), []store.Quote{q}); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)

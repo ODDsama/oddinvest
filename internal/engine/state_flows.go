@@ -110,7 +110,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			Kind: flowPurchase, New: cost.Amount(), Label: l.ISIN})
 	}
 	for _, sl := range in.sales {
-		proceeds, serr := domain.SaleProceeds(sl)
+		proceeds, serr := domain.SaleProceeds(sl, lotISIN[sl.LotID])
 		if serr != nil {
 			return nil, serr
 		}

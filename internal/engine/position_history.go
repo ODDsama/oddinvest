@@ -381,7 +381,7 @@ func bondHistory(src *sources, isin string, today domain.Date) (historySource, e
 		if acc, aerr := domain.EstimateAccrued(in.pays, isin, on); aerr == nil && acc != nil {
 			per += acc.Amount()
 		}
-		return map[string]int64{cur: per * qty}
+		return map[string]int64{cur: domain.MinorForQty(per, qty, isin)}
 	}}, nil
 }
 

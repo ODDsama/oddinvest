@@ -140,9 +140,9 @@ func (e *Engine) SwitchRows(ctx context.Context, now time.Time, alt *SwitchAlt) 
 		cur := b.Nominal.Currency().Code
 		row := SwitchRow{ISIN: isin, Currency: cur, Qty: h.qty,
 			Maturity:    string(b.Maturity),
-			CostPerBond: ToMoneyJSON(avgPerBond(h.cost, h.qty))}
+			CostPerBond: UnitMoneyJSON(avgPerBond(h.cost, h.qty, isin), isin)}
 		if acc, aerr := domain.EstimateAccrued(pays, isin, today); aerr == nil {
-			row.Accrued = ToMoneyJSON(acc)
+			row.Accrued = UnitMoneyJSON(acc, isin)
 		}
 		if y, ok := domain.WeightedYTM(h.ytm, pays); ok {
 			row.HoldRealPct = domain.Round2(RealYield(y/100, cur, deval) * 100)
@@ -173,7 +173,7 @@ func (e *Engine) SwitchRows(ctx context.Context, now time.Time, alt *SwitchAlt) 
 			rows = append(rows, row)
 			continue
 		}
-		row.BreakEven = ToMoneyJSON(be)
+		row.BreakEven = UnitMoneyJSON(be, isin)
 		if b.Nominal != nil && b.Nominal.Amount() > 0 {
 			row.BreakEvenPct = domain.Round2(float64(be.Amount()) / float64(b.Nominal.Amount()) * 100)
 		}
@@ -210,7 +210,7 @@ func heldByISIN(lots []domain.Lot, sales []domain.Sale,
 		if q == 0 {
 			continue
 		}
-		cost := l.PricePerBond.Multiply(q)
+		cost := domain.MoneyForQty(l.PricePerBond, q, l.ISIN)
 		if l.Fee != nil && !l.Fee.IsZero() {
 			fee, err := domain.Apportion(l.Fee, q, l.Qty)
 			if err != nil {
@@ -243,9 +243,9 @@ func heldByISIN(lots []domain.Lot, sales []domain.Sale,
 // число для показу, а не сума, з якою щось звірятимуть, — тож залишок від
 // ділення відкидається, і жити такому діленню варто тут, а не поруч із
 // точною арифметикою.
-func avgPerBond(m *money.Money, qty int64) *money.Money {
+func avgPerBond(m *money.Money, qty int64, isin string) *money.Money {
 	if m == nil || qty <= 0 {
 		return m
 	}
-	return money.New(m.Amount()/qty, m.Currency().Code)
+	return money.New(m.Amount()*domain.BondUnit(isin)/qty, m.Currency().Code)
 }

@@ -15,7 +15,7 @@ import { opsGrid } from "../grid.js";
 import { infoBtn } from "../info.js";
 import { portfolioRows } from "../master.js";
 import { seg, routeFor } from "../routes.js";
-import { KIND_LABEL } from "../constants.js";
+import { KIND_LABEL, bondLabel } from "../constants.js";
 
 const TITLE = `Журнал ${infoBtn("journal")}`;
 const KINDS = ["bond", "fund", "deposit", "reserve", "goal", "npf", "debt"];
@@ -72,7 +72,7 @@ function what(r, known) {
     r.scheduled ? "пораховано за графіком" : "",
     r.repeat ? `<span class="t-warn">є такий самий запис</span>` : "",
   ].filter(Boolean).join(" · ");
-  return `${kindPill(r.kind)} ${href ? `<a class="lnk" href="${href}">${name}</a>` : name}
+  return `${r.kind === "bond" ? kindPill("bond", bondLabel(r.name)) : kindPill(r.kind)} ${href ? `<a class="lnk" href="${href}">${name}</a>` : name}
     ${sub ? `<div class="sub-xs">${sub}</div>` : ""}`;
 }
 

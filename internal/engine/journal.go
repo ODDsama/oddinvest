@@ -184,11 +184,11 @@ func journalRecords(src *sources, added map[string]map[int64]string) ([]JournalR
 			What: "купівля", Name: l.ISIN, Qty: l.Qty, Place: l.Channel, Note: l.Note, Item: "bond:" + l.ISIN})
 	}
 	for _, s := range src.sales {
-		got, err := domain.SaleProceeds(s)
+		l := lots[s.LotID]
+		got, err := domain.SaleProceeds(s, l.ISIN)
 		if err != nil {
 			return nil, err
 		}
-		l := lots[s.LotID]
 		add("sales", s.ID, got.Amount(), got.Currency().Code, JournalRow{Date: s.SaleDate, Kind: "bond",
 			What: "продаж", Name: l.ISIN, Qty: s.Qty, Place: l.Channel, In: true, Note: s.Note, Item: "bond:" + l.ISIN})
 	}

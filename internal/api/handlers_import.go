@@ -539,8 +539,8 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 					// ділення кладемо в комісію, щоб сумарна вартість лота
 					// збіглася з випискою до копійки. Зазвичай там і справді
 					// сидить комісія брокера, вшита в ціну.
-					per := row.Amount / row.Qty
-					fee := row.Amount - per*row.Qty
+					per := row.Amount * domain.BondUnit(row.Fund) / row.Qty
+					fee := row.Amount - domain.MinorForQty(per, row.Qty, row.Fund)
 					cur := money.UAH
 					if b, berr := s.st.GetBond(ctx, row.Fund); berr == nil && b != nil {
 						cur = b.Nominal.Currency().Code

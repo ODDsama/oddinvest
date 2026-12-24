@@ -368,7 +368,7 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		if rerr != nil {
 			continue
 		}
-		proceeds, _ := domain.SaleProceeds(sl) //nolint:errcheck // RealizedResult вище вже відсіяв биті продажі
+		proceeds, _ := domain.SaleProceeds(sl, lot.ISIN) //nolint:errcheck // RealizedResult вище вже відсіяв биті продажі
 		row("продаж", sl.SaleDate, lot.ISIN, "", fmt.Sprintf("%d", sl.Qty),
 			proceeds, 0,
 			"результат "+engine.ToMoneyJSON(res).Amount+" "+res.Currency().Code)

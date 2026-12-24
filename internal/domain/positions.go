@@ -29,7 +29,7 @@ func Positions(bonds map[string]Bond, payments []Payment, lots []Lot, sales []Sa
 			byISIN[l.ISIN] = a
 		}
 		a.qty += rem
-		cost := l.PricePerBond.Multiply(rem)
+		cost := MoneyForQty(l.PricePerBond, rem, l.ISIN)
 		fee, err := Apportion(l.Fee, rem, l.Qty)
 		if err != nil {
 			return nil, err
@@ -95,7 +95,7 @@ func Positions(bonds map[string]Bond, payments []Payment, lots []Lot, sales []Sa
 			Currency:  b.Nominal.Currency().Code,
 			Qty:       a.qty,
 			Invested:  a.invested,
-			Nominal:   b.Nominal.Multiply(a.qty),
+			Nominal:   money.New(MinorForQty(b.Worth(asOf), a.qty, isin), b.Nominal.Currency().Code),
 			Maturity:  b.Maturity,
 			DaysToMat: DaysBetween(asOf, b.Maturity),
 		}
@@ -105,7 +105,7 @@ func Positions(bonds map[string]Bond, payments []Payment, lots []Lot, sales []Sa
 			}
 			if pos.NextPayDate == "" || p.PayDate.Before(pos.NextPayDate) {
 				pos.NextPayDate = p.PayDate
-				pos.NextPayAmt = p.PerBond.Multiply(a.qty)
+				pos.NextPayAmt = MoneyForQty(p.PerBond, a.qty, isin)
 			}
 		}
 		out = append(out, pos)

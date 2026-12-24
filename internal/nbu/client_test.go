@@ -297,3 +297,29 @@ func TestRateOnRejectsWrongCurrencyAndZero(t *testing.T) {
 		})
 	}
 }
+
+// ОЗДП: номінал 1 і купон 0,0225 $ лягають на тисячу паперів без втрат.
+func TestParseSecuritiesExternalScale(t *testing.T) {
+	raw := `[{"cpcode":"XS2895055981","val_code":"USD","nominal":1,"auk_proc":4.5,"pgs_date":"2029-02-01",
+	  "payments":[{"pay_date":"2025-02-01","pay_type":"1","pay_val":0.00875},
+	   {"pay_date":"2027-02-01","pay_type":"1","pay_val":0.0225},
+	   {"pay_date":"2029-02-01","pay_type":"2","pay_val":1}]}]`
+	var rs []rawSecurity
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&rs); err != nil {
+		t.Fatal(err)
+	}
+	secs, skipped := parseSecurities(rs)
+	if len(secs) != 1 || len(skipped) != 0 {
+		t.Fatalf("маємо %+v, пропущено %v", secs, skipped)
+	}
+	if secs[0].Bond.Nominal.Amount() != 100000 {
+		t.Errorf("номінал: %d", secs[0].Bond.Nominal.Amount())
+	}
+	for i, want := range []int64{875, 2250, 100000} {
+		if got := secs[0].Payments[i].PerBond.Amount(); got != want {
+			t.Errorf("виплата %d: %d, чекали %d", i, got, want)
+		}
+	}
+}

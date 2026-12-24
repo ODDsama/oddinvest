@@ -17,7 +17,7 @@
 // таблиці особливо велика — і це рівно та копія арифметики, через яку
 // плитка з карткою вже одного разу розійшлись.
 
-import { esc, pct, pp, cur2 as fmtCur, curSym, REAL_FX } from "../format.js";
+import { esc, pct, pp, money as fmtMoney, REAL_FX } from "../format.js";
 import { empty } from "../components.js";
 import { opsGrid } from "../grid.js";
 import { money as moneyField, formHTML } from "../fields.js";
@@ -141,5 +141,5 @@ function verdictHTML(v) {
 // не одруківка, а хибне число.
 function amt(m) {
   if (!m || !m.amount) return "—";
-  return fmtCur(Number(m.amount), curSym(m.currency));
+  return fmtMoney(m);
 }

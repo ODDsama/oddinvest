@@ -29,7 +29,7 @@ import (
 // дохідність, тож ховати її означало б завищувати результат.
 func YTMLot(l domain.Lot, qty int64) domain.YTMLot {
 	cost := l.PricePerBond
-	if fee, err := domain.Apportion(l.Fee, 1, l.Qty); err == nil && !fee.IsZero() {
+	if fee, err := domain.Apportion(l.Fee, domain.BondUnit(l.ISIN), l.Qty); err == nil && !fee.IsZero() {
 		if c2, aerr := cost.Add(fee); aerr == nil {
 			cost = c2
 		}
@@ -97,9 +97,9 @@ func buildBonds(hold domain.Holdings, pays []domain.Payment,
 		cur := b.Nominal.Currency().Code
 		// Номінал — після дострокових погашень (domain.Bond.NominalOn):
 		// погашене вже лежить у гаманці.
-		nom := b.NominalOn(pays, today)
-		out.NominalByCur[cur] += nom * q
-		if n, err := fx.ToUAH(money.New(nom*q, cur), rates); err == nil {
+		nom := domain.MinorForQty(b.NominalOn(pays, today), q, l.ISIN)
+		out.NominalByCur[cur] += nom
+		if n, err := fx.ToUAH(money.New(nom, cur), rates); err == nil {
 			out.NominalUAH += n.Amount()
 			out.NominalByISIN[l.ISIN] += n.Amount()
 		}
@@ -109,10 +109,10 @@ func buildBonds(hold domain.Holdings, pays []domain.Payment,
 		// Для зведеної цифри вагу переводимо в гривню, щоб валюти
 		// складались коректно, а самі ставки лишались нативними.
 		if y, ok := domain.WeightedYTM([]domain.YTMLot{lot}, pays); ok {
-			if n, err := fx.ToUAH(money.New(b.Nominal.Amount()*q, cur), rates); err == nil {
+			if n, err := fx.ToUAH(money.New(domain.MinorForQty(b.Worth(today), q, l.ISIN), cur), rates); err == nil {
 				ytmNominalUAH += float64(n.Amount())
 			}
-			if w, err := fx.ToUAH(money.New(cost.Amount()*q, cur), rates); err == nil {
+			if w, err := fx.ToUAH(domain.MoneyForQty(cost, q, l.ISIN), rates); err == nil {
 				ytmWeightUAH += float64(w.Amount())
 				ytmWeightedUAH += float64(w.Amount()) * y
 				// Реальну зважуємо тут само, лотом за лотом, а не ділимо

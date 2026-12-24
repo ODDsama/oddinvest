@@ -223,9 +223,11 @@ export const cur2 = (v, c) => dec2(v) + " " + curSym(c);
  *  Це той самий довід, що записаний нижче при pct: доти кожен розділ
  *  форматував сам, і те саме поле показувалось по-різному залежно від
  *  того, де на нього дивишся. Різниця лише в тому, що там розходились
- *  знаки після коми, а тут — сама валюта. */
+ *  знаки після коми, а тут — сама валюта.
+ *
+ *  До пʼяти знаків, бо ціна ОЗДП — 0,70345 $; решта сум приходить із двома. */
 export const money = (m) =>
-  m ? `${Number(m.amount).toLocaleString("uk", { minimumFractionDigits: 2 })} ${curSym(m.currency)}` : "—";
+  m ? `${Number(m.amount).toLocaleString("uk", { minimumFractionDigits: 2, maximumFractionDigits: 5 })} ${curSym(m.currency)}` : "—";
 
 /** Відсоток одним способом на весь застосунок.
  *

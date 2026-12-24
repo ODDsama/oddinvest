@@ -30,6 +30,7 @@ import { adoptStyles } from "./styles.js";
 import { createStore } from "./store.js";
 import { current as currentPortfolio, set as setPortfolio } from "./portfolio.js";
 import { skeleton } from "./skeleton.js";
+import { bondLabel } from "./constants.js";
 import { fitCharts } from "./charts.js";
 import { parseRoute, ANCHORS, markerKind, seg } from "./routes.js";
 import {
@@ -1461,7 +1462,8 @@ export class OddInvestApp extends HTMLElement {
     // при KIND_COLOR у master.js — зібране ім'я не звіряється перевіркою
     // токенів, тобто описка у виді дала б пігулку без кольору мовчки.
     const pill = KIND_ONE[kind]
-      ? `<span class="insp-k" style="--oi-c:${KIND_COLOR[kind]}">${esc(KIND_ONE[kind])}</span>`
+      ? `<span class="insp-k" style="--oi-c:${KIND_COLOR[kind]}">${
+        esc(kind === "bond" ? bondLabel(String(this._item).slice("bond:".length)) : KIND_ONE[kind])}</span>`
       : "";
     // Рейка з одного елемента показувала б вибір там, де вибору немає, —
     // лишається сама лінійка.

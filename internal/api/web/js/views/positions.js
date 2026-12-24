@@ -10,7 +10,7 @@ import {
   esc, curSym, dayMonth, pct, daysUntil,
   uah2 as fmtUAH, money as fmtMoney,
 } from "../format.js";
-import { PAYOUT_LABEL } from "../constants.js";
+import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { infoBtn } from "../info.js";
 import { yieldPair, empty, kindPill } from "../components.js";
 import { opsGrid, actionsCol, rowActions } from "../grid.js";
@@ -53,6 +53,11 @@ function realCell(real, nominal, basis, parts = null) {
   return `<td class="num col-yield" data-col="yield" data-label="Дохідність">${
     yieldPair(real, nominal, basis, parts)}</td>`;
 }
+
+/** Звідки вартість ОЗДП: в ОВДП це номінал, а тут — відома ціна з датою. */
+export const valuedOnHTML = (p) => (p.valued_on
+  ? `<div class="sub-xs">${p.valued_by_lot ? "за ціною купівлі" : "за ціною"} від ${
+    dayMonth(p.valued_on)}</div>` : "");
 
 function bondDetailHTML(p, lots, sales) {
   const myLots = lots.filter((l) => l.isin === p.isin);
@@ -194,7 +199,7 @@ function depositDetailHTML(d) {
 // там вона й лишилась.
 function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only = "") {
   const bonds = positions.map((p) => ({
-    key: "bond:" + p.isin, kind: "bond",
+    key: "bond:" + p.isin, kind: "bond", kindLabel: bondLabel(p.isin),
     // Паперу немає в довіднику НБУ — номінал, строк і виплати приходять
     // нулями. Кажемо це вголос: інакше нуль читається як «нічого не
     // повернеться», а насправді це «ми не знаємо». Так буває, коли папір
@@ -202,9 +207,10 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
     name: `<b>${esc(p.isin)}</b>${p.unknown
       ? `<div class="sub-xs t-warn">⚠ немає в довіднику НБУ —
          номінал і строк невідомі, оновити можна кнопкою «↻ Оновити НБУ»</div>` : ""}
-      <div class="sub-xs">${p.qty} шт.</div>`,
+      <div class="sub-xs">${p.qty} шт.</div>${p.no_redemption
+        ? `<div class="sub-xs t-warn">⚠ НБУ не подає погашення — прогноз неповний</div>` : ""}`,
     invested: fmtMoney(p.invested),
-    value: p.unknown ? `<span class="muted">невідомо</span>` : fmtMoney(p.nominal),
+    value: p.unknown ? `<span class="muted">невідомо</span>` : fmtMoney(p.nominal) + valuedOnHTML(p),
     pct: p.real_pct, nominal: p.ytm_pct, basis: p.yield_basis, rateParts: p.rate_parts,
     term: p.unknown
       ? `<span class="muted">невідомо</span>`
@@ -404,7 +410,7 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
             title="Показати, звідки взялася позиція">▸</button>`
       : "";
     return `<tr>
-      <td class="col-kind" data-col="kind" data-label="Тип">${caret}${kindPill(it.kind)}</td>
+      <td class="col-kind" data-col="kind" data-label="Тип">${caret}${kindPill(it.kind, it.kindLabel)}</td>
       <td data-col="name" data-label="Назва">${it.name}</td>
       <td class="num" data-col="invested" data-label="Вкладено" data-prio="3">${it.invested}</td>
       <td class="num" data-col="value" data-label="Вартість" data-prio="2">${it.value}</td>

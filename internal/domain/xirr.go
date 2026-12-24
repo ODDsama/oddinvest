@@ -133,8 +133,7 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 		if !ok {
 			continue // лот іншої валюти
 		}
-		_ = lot
-		proceeds, err := SaleProceeds(s)
+		proceeds, err := SaleProceeds(s, lot.ISIN)
 		if err != nil {
 			return nil, err
 		}
@@ -176,9 +175,9 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 		rem := RemainingQtyNow(l, sales)
 		// Після дострокових погашень — лише непогашена частина номіналу:
 		// погашене вже стоїть у потоках виплат.
-		terminal += b.NominalOn(payments, asOf) * rem
+		terminal += MinorForQty(b.NominalOn(payments, asOf), rem, l.ISIN)
 		if acc, aerr := EstimateAccrued(payments, l.ISIN, asOf); aerr == nil && acc != nil && !acc.IsZero() {
-			terminal += acc.Amount() * rem
+			terminal += MinorForQty(acc.Amount(), rem, l.ISIN)
 		}
 	}
 	if terminal > 0 {
