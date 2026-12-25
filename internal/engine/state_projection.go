@@ -164,6 +164,9 @@ type projectionInput struct {
 	// дострокового погашення взагалі, тож вимикати нема чого.
 	// ActualMonthly — фактичний темп поповнень, ₴/міс (0 = історії замало).
 	ActualMonthly float64
+	// ContribIndexed — внесок росте разом із курсом (domain.Sleeve). Вмикає
+	// його лише «Машина часу»: решта прогнозів лишається на сталій сумі.
+	ContribIndexed bool
 	// IncomeMonthlyNow — скільки портфель приносить УЖЕ, ₴/міс. Готове
 	// число з фази доходу, а не порахуване вдруге: те саме значення на
 	// двох сусідніх картках мусить бути тим самим.
@@ -819,7 +822,7 @@ func (f sleeveFactory) build(contribTotal, ratePP float64) []domain.Sleeve {
 			Currency: cur, Nominal0: nom, RatePct: rate,
 			RateTerminalPct: terminal, GlideYears: f.glideYears,
 			Threshold: in.ReinvestMinByCur[cur].Major(), Coupon: f.coupon[cur],
-			Redeem: f.redeem[cur], ContribUAH: contrib, Rate0: rate0,
+			Redeem: f.redeem[cur], ContribUAH: contrib, ContribIndexed: in.ContribIndexed, Rate0: rate0,
 			Accum: accum, Dist: dist,
 			ContribByMonth: planVec, ContribNativeByMonth: nativeVec, Lock: lockMap,
 		})

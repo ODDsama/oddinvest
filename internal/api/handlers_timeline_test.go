@@ -22,7 +22,12 @@ type timelineDoc struct {
 		Key    string
 		Values []float64
 	}
+	Origin []struct {
+		Key    string
+		Values []float64
+	}
 	Pace    bool
+	Indexed bool
 	Missing []string
 }
 
@@ -90,6 +95,11 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 				if !near(bands, p.Value, 0.06) {
 					t.Fatalf("%s: смуги %.2f, вартість %.2f", p.Date, bands, p.Value)
 				}
+				if d.Pace {
+					if o := d.Origin[0].Values[i] + d.Origin[1].Values[i]; !near(o, p.Value, 0.021) {
+						t.Fatalf("%s: внесене з нарослим %.2f, вартість %.2f", p.Date, o, p.Value)
+					}
+				}
 				if m := i - d.Today; m > 0 {
 					want := look.Points[m].Amount
 					if !d.Pace {
@@ -99,6 +109,20 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 						t.Fatalf("%s: %.2f, а прогноз %.2f", p.Date, p.Value, want)
 					}
 				}
+			}
+			if !d.Pace || d.Indexed {
+				t.Fatalf("pace=%v indexed=%v: типово темп є, а внесок сталий", d.Pace, d.Indexed)
+			}
+			var grow timelineDoc
+			get("/api/timeline?contrib=indexed", &grow)
+			if !grow.Indexed || grow.Points[grow.Today].Value != now.Value {
+				t.Errorf("внесок, що росте, сьогоднішнього не міняє: %+v", grow.Points[grow.Today])
+			}
+			if a, b := d.Points[d.Today+60].Value, grow.Points[grow.Today+60].Value; b <= a {
+				t.Errorf("за пʼять років %.2f, а за сталого внеску %.2f", b, a)
+			}
+			if resp, _ := do(t, "GET", srv.URL+"/api/timeline?contrib=x", ""); resp.StatusCode != 400 {
+				t.Errorf("чужий contrib: %d", resp.StatusCode)
 			}
 			matures := 0
 			for i, p := range d.Points {

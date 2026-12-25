@@ -311,7 +311,7 @@ export function svgBandLine(xlabels, bands, lines, goal, {
   // з кроком кривої.
   const all = lines.flatMap((s) => s.values)
     .concat(bands.hi || [], [goal || 0], areas.length ? base : [], dots.map((d) => d.v));
-  const scale = niceScale(all, { zero: true });
+  const scale = niceScale(all, { zero: true, parts: axisParts(H) });
   // Місце під числа осі — з них самих, як у svgLine.
   const Pl = axisWidth(scale.ticks, compact), Pr = 12, Pt = 14, Pb = 28;
   const iw = W - Pl - Pr, ih = H - Pt - Pb;
@@ -688,6 +688,9 @@ function niceStep(v) {
   return step * pow;
 }
 
+/** Скільки проміжків уміщає вісь на полотні такої висоти. */
+const axisParts = (h) => (h >= 320 ? 8 : 4);
+
 /** Межі осі Y разом із поділками: {lo, hi, ticks}.
  *
  *  zero: true — нуль ЛЕЖИТЬ НА ШКАЛІ. Так читаються СУМИ: стовпчик росте
@@ -708,14 +711,18 @@ function niceStep(v) {
  *  називає, без них вона бреше. Друге страхування — підпис зі зміною у
  *  відсотках поруч із полотном (див. dateCurve).
  *
+ *  parts — на скільки проміжків ділити. Високе полотно (axisParts) дістає
+ *  дрібніший крок: за чотирьох проміжків вісь для 212 тис. сягала 400, і
+ *  половина висоти стояла порожня, а крива здавалась пласкою.
+ *
  *  Межі й крок повертаються разом, бо рахуються з одного числа: якби
  *  викликач добирав поділки сам, вони розʼїхались би з межами на першому
  *  ж заокругленні. */
-function niceScale(values, { zero = false } = {}) {
+function niceScale(values, { zero = false, parts = 4 } = {}) {
   const nums = values.filter((v) => v != null && isFinite(v));
   let lo = nums.length ? Math.min(...nums) : 0;
   let hi = nums.length ? Math.max(...nums) : 1;
-  if (zero && lo >= 0) {
+  if (zero && lo >= 0 && parts === 4) {
     // Рівно те, що робила niceMax: нуль унизу, «приємний» максимум угорі,
     // чотири однакові проміжки між ними.
     // Частки в сумі дають 100.00000001, і без цієї крихти шкала стрибала
@@ -727,7 +734,11 @@ function niceScale(values, { zero = false } = {}) {
   // Нуль на шкалі при відʼємних даних — розтягуємо межі до нього, а далі
   // та сама кратна кроку сітка, що й нижче. Межі кратні кроку, тож нуль
   // сам виходить поділкою, і лінію нуля видно (axisY її виділяє).
-  if (zero) hi = Math.max(hi, 0);
+  if (zero) {
+    lo = Math.min(lo, 0);
+    // Та сама крихта, що вище: 100.00000001 не мусить додати поділку.
+    hi = Math.max(hi, 0) * (1 - 1e-9);
+  }
   // Рівна серія — не привід ділити на нуль: розсуваємо межі на відсоток
   // від самого значення, і лінія лягає рівно посередині полотна.
   if (hi <= lo) {
@@ -735,7 +746,7 @@ function niceScale(values, { zero = false } = {}) {
     lo -= pad;
     hi += pad;
   }
-  const step = niceStep((hi - lo) / 4);
+  const step = niceStep((hi - lo) / parts);
   lo = Math.floor(lo / step) * step;
   hi = Math.ceil(hi / step) * step;
   const ticks = [];
@@ -832,7 +843,7 @@ export function seriesChart(dates, series, { width = 760, height = 300, minWidth
   // взагалі; тепер це один механізм, а zero: true каже, що капітал
   // справді росте від нуля.
   const scale = niceScale(
-    stackTop.concat(...lines.map((s) => s.values)), { zero: true });
+    stackTop.concat(...lines.map((s) => s.values)), { zero: true, parts: axisParts(height) });
 
   const x = (i) => P.l + (n <= 1 ? iw / 2 : (iw * i) / (n - 1));
   const y = (v) => P.t + ih - (ih * (v - scale.lo)) / (scale.hi - scale.lo);

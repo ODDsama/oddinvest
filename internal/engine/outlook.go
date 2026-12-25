@@ -295,7 +295,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 			pt.Income = state.Major(domain.Round2(actual[i].IncomeUAH), money.UAH)
 			pt.Nominal = state.Major(domain.Round2(actual[i].NominalUAH+extraNominal), money.UAH)
 			pt.Contributed = state.Major(domain.Round2(
-				domain.RealContributed(p0, in.ActualMonthly, in.Deval, p.Month)+extra), money.UAH)
+				in.paceContributed(p0, p.Month)+extra), money.UAH)
 			pt.Gain = state.Major(pt.Amount.Major()-pt.Contributed.Major(), money.UAH)
 		}
 		out.Points = append(out.Points, pt)
@@ -314,6 +314,17 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	// actual_months документа стану; тут рахується з тих самих рухів.
 	out.Pace.Months = paceSpanMonths(tap.moves, in.Today)
 	return out
+}
+
+// paceContributed — старт і внески темпом за months місяців, у сьогоднішніх
+// гривнях. Внесок, що росте разом із курсом, купівельної спроможності не
+// втрачає, тож знецінювати його нема на що.
+func (in projectionInput) paceContributed(start float64, months int) float64 {
+	deval := in.Deval
+	if in.ContribIndexed {
+		deval = 0
+	}
+	return domain.RealContributed(start, in.ActualMonthly, deval, months)
 }
 
 // Ключі смуг розрізів. Види — ті самі рядки, що в rebalance[].key і в

@@ -35,7 +35,7 @@ func TestTimelinePast(t *testing.T) {
 		BuyDate: "2026-10-05", Channel: "mono"}); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := New(st, slog.New(slog.DiscardHandler)).Timeline(ctx, now)
+	doc, err := New(st, slog.New(slog.DiscardHandler)).Timeline(ctx, now, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +60,24 @@ func TestTimelinePast(t *testing.T) {
 		t.Fatalf("листопад 2027 (%s): %+v", due.Date, due.Events)
 	}
 	near(t, "погашення без купона", due.Events[0].Amount.Major(), 10_000)
+}
+
+// Внесок, що росте з курсом, не втрачає ваги: внесене — рівно темп × місяці,
+// лінія вища, а мета ближча.
+func TestTimelineIndexedContrib(t *testing.T) {
+	in := mixedInput(t)
+	flat := buildOutlook(projectionTap{in: in}, 120, OutlookPortfolio)
+	flatGoal := goalYM(in)
+	in.ContribIndexed = true
+	grow := buildOutlook(projectionTap{in: in}, 120, OutlookPortfolio)
+	near(t, "внесено за десять років",
+		grow.Points[120].Contributed.Major()-projectionStart(in.Capital), in.ActualMonthly*120)
+	if a, b := flat.Points[120].Amount.Major(), grow.Points[120].Amount.Major(); b <= a {
+		t.Errorf("капітал %.2f, а за сталого внеску %.2f", b, a)
+	}
+	if g := goalYM(in); g == 0 || g > flatGoal {
+		t.Errorf("мета в %d, а за сталого внеску в %d", g, flatGoal)
+	}
 }
 
 // Рубежі стоять у тих самих місяцях, що їх називає прогноз.

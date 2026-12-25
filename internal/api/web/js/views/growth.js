@@ -126,7 +126,7 @@ function chartHTML() {
   const list = series();
   const frame = fluid((w, h) => seriesChart(snaps.map((s) => s.date), list,
     { width: w, height: h, label: view() === "share" ? "Частки по днях" : "Капітал по днях" }).svg,
-  { cls: "tall", onMount: (box) => {
+  { cls: "xtall", onMount: (box) => {
     wireChartTips(box.closest(".chart-wrap"), tipHTML);
     box.querySelectorAll(".chart-hit").forEach((h) => h.addEventListener("click", () => pick(+h.dataset.i)));
     placeCut();

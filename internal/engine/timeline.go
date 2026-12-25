@@ -24,6 +24,12 @@
 // решта. Не «сьогоднішнє наросле плюс приріст прогнозу»: купон, накопичений
 // до сьогодні, у ньому вже є, і прогноз, виплативши його, порахував би вдруге.
 //
+// ВНЕСОК, ЩО РОСТЕ З КУРСОМ (indexed) — єдине, чим стрічка може відійти від
+// «Прогнозу капіталу». Сталі гривні за десять років втрачають чи не половину
+// ваги, і саме це, а не відсутність складного відсотка, випрямляє лінію.
+// Рубежі тоді теж рахуються з такого внеску, інакше мета стояла б не там, де
+// її сягає намальована лінія.
+//
 // ВАЛЮТА — одразу валюта звітності, без презентера, з доводу в шапці
 // position_history.go: внесок мусить іти курсом свого дня, а не дня точки.
 package engine
@@ -77,6 +83,9 @@ type TimePoint struct {
 	// прогноз окремо не рахує.
 	Put   state.Money `json:"put"`
 	Grown state.Money `json:"grown"`
+	// GrownPct — яку частку вартості наростило, %. Порожньо, коли ділити
+	// нема на що або портфель у мінусі.
+	GrownPct *float64 `json:"grown_pct,omitempty"`
 	// Income — у минулому: скільки виплачено за місяць; у майбутньому:
 	// скільки можна буде забирати щомісяця, не проїдаючи тіла.
 	Income state.Money `json:"income"`
@@ -99,13 +108,25 @@ type TimelineDoc struct {
 	// Today — індекс сьогоднішньої точки: до неї минуле, після — прогноз.
 	Today int        `json:"today"`
 	Bands []TimeBand `json:"bands"`
+	// Origin — та сама вартість двома смугами: внесене й наросле. Коли
+	// портфель у мінусі, внесене обрізане вартістю: смуги складаються в
+	// лінію завжди. Порожньо без темпу: внесків на лінії плану немає.
+	Origin []TimeBand `json:"origin"`
 	// Pace — прогноз іде за виміряним темпом; false — темпу немає, і лінія
 	// стоїть на плані.
 	Pace bool `json:"pace"`
+	// Indexed — внесок росте разом із курсом, а не стоїть сталою сумою.
+	Indexed bool `json:"indexed"`
 	// Missing — папери, яких немає в довіднику: їхньої вартості по днях не
 	// порахувати, тож у минулому їх немає зовсім.
 	Missing []string `json:"missing"`
 }
+
+// Ключі смуг TimelineDoc.Origin.
+const (
+	originPut   = "put"
+	originGrown = "grown"
+)
 
 // timelineItem — одна позиція: чия вона смуга і як її назвати в події.
 type timelineItem struct {
@@ -263,10 +284,11 @@ func timelineLandmarks(tap projectionTap) map[int][]TimeEvent {
 	return out
 }
 
-// Timeline складає стрічку.
-func (e *Engine) Timeline(ctx context.Context, now time.Time) (*TimelineDoc, error) {
+// Timeline складає стрічку; indexed — внесок росте разом із курсом.
+func (e *Engine) Timeline(ctx context.Context, now time.Time, indexed bool) (*TimelineDoc, error) {
 	today := domain.NewDate(now)
-	out := &TimelineDoc{Points: []TimePoint{}, Bands: []TimeBand{}, Missing: []string{}}
+	out := &TimelineDoc{Points: []TimePoint{}, Bands: []TimeBand{},
+		Origin: []TimeBand{}, Missing: []string{}, Indexed: indexed}
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
 		return nil, err
@@ -287,6 +309,7 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time) (*TimelineDoc, err
 	if err != nil {
 		return nil, err
 	}
+	tap.in.ContribIndexed = indexed
 
 	rows := timelinePast(items, conv, today)
 	out.Today, out.Pace = len(rows)-1, tap.in.ActualMonthly > 0
@@ -316,8 +339,7 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time) (*TimelineDoc, err
 		if out.Pace {
 			// Самі внески, без старту: у Contributed прогнозу сидить ще й
 			// резерв, що знецінюється, — і внесене падало б щомісяця.
-			r.put = putNow + uah(state.Major(domain.RealContributed(
-				0, tap.in.ActualMonthly, tap.in.Deval, p.Month), money.UAH))
+			r.put = putNow + uah(state.Major(tap.in.paceContributed(0, p.Month), money.UAH))
 		} else {
 			r.value, r.income = uah(p.Plan), uah(p.IncomePlan)
 		}
@@ -365,6 +387,11 @@ func (d *TimelineDoc) fill(rows []timelineRow, report string) {
 			Events: append([]TimeEvent{}, r.events...)}
 		if i <= d.Today || d.Pace {
 			p.Grown = m(r.value - r.put)
+			if r.value > 0 && r.value >= r.put {
+				// Забрано більше, ніж внесено, — наросле все, а не 120 %.
+				pct := domain.Round2(min(float64(r.value-r.put)/float64(r.value)*100, 100))
+				p.GrownPct = &pct
+			}
 		}
 		var dated []TimeEvent
 		for id, v := range r.eventMinor {
@@ -377,6 +404,15 @@ func (d *TimelineDoc) fill(rows []timelineRow, report string) {
 		})
 		p.Events = append(p.Events, dated...)
 		d.Points = append(d.Points, p)
+	}
+	if d.Pace {
+		put := TimeBand{Key: originPut, Values: make([]state.Money, len(rows))}
+		grown := TimeBand{Key: originGrown, Values: make([]state.Money, len(rows))}
+		for i := range rows {
+			v := max(0, min(rows[i].put, rows[i].value))
+			put.Values[i], grown.Values[i] = m(v), m(rows[i].value-v)
+		}
+		d.Origin = append(d.Origin, put, grown)
 	}
 	for _, key := range timelineBands {
 		b, any := TimeBand{Key: key, Values: make([]state.Money, len(rows))}, false
