@@ -46,11 +46,16 @@ const weakest = () => data.months.reduce((w, _, m) => (total(m) < total(w) ? m :
  *  для доларів, без окремого правила на валюту. */
 const goalStep = (v) => 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1);
 
+function setGoal(v) {
+  const step = goalStep(v);
+  goal = Math.max(step, Math.round(v / step) * step);
+}
+
+/** Старт — найкращий місяць портфеля, а не місячні витрати: доки портфель
+ *  платить лише малу їх частку, лінія витрат притискала б стовпчики до дна.
+ *  До витрат веде кнопка під повзунком. */
 function initGoal() {
-  if (goal > 0) return;
-  goal = data.expenses_uah || Math.max(...data.months.map((m) => m.income_uah));
-  const step = goalStep(goal);
-  goal = Math.max(step, Math.round(goal / step) * step);
+  if (goal <= 0) setGoal(Math.max(...data.months.map((m) => m.income_uah)));
 }
 
 function readoutHTML() {
@@ -109,6 +114,13 @@ const payMonths = (p) => {
   const on = data.months.filter((_, m) => p.pays_uah[m] > 0);
   return on.length === data.months.length ? "щомісяця" : on.map((m) => monthShort(m.month).split(" ")[0]).join(", ");
 };
+
+/** Межі повзунка потреби йдуть за нею самою: витрати бувають удесятеро
+ *  більші за найкращий місяць, і на спільній шкалі він не мав би ходу. */
+function goalRange() {
+  const step = goalStep(goal);
+  return { min: step, max: Math.max(step * 10, goal * 2), step, value: goal };
+}
 
 /** Стеля повзунка — стільки, щоб папір сам закрив увесь місяць. Далі тягнути
  *  нема куди: решта пішла б понад потребу. */
@@ -232,28 +244,34 @@ export async function drawSalary(ctx, main) {
   initGoal();
   if (!picks.size) month = weakest();
   all = false;
-  const step = goalStep(goal);
   main.innerHTML = `<div class="card">
     <h2 class="h-row">${TITLE}</h2>
     <div class="tiles flush" data-salary-read></div>
     ${legend([{ color: C_HAVE, label: "платить портфель" }, { color: C_ADD, label: "додаєш зараз" },
     { color: "var(--oi-muted)", label: "потрібно на місяць" }])}
     ${chartHTML()}
-    <div class="salary-need">${range("salary_goal", "Потрібно на місяць",
-    { min: step, max: Math.max(step * 10, goal * 2), step, value: goal })}<b data-salary-goal></b></div>
-    ${data.expenses_uah ? "" : `<div class="sub">Місячні витрати не задані, тож потреба — це найкращий
-      місяць портфеля. <a href="${routeFor("policy/money/main")}">Задати витрати</a></div>`}
+    <div class="salary-need">${range("salary_goal", "Потрібно на місяць", goalRange())}<b data-salary-goal></b></div>
+    <div class="sub">Спершу тут найкращий місяць портфеля. ${data.expenses_uah
+    ? `<button type="button" class="sm quiet" data-salary-expenses>Порівняти з витратами: ${uah0(data.expenses_uah)}</button>`
+    : `<a href="${routeFor("policy/money/main")}">Задати витрати</a>`}</div>
     <div data-salary-month></div>
     ${quotesHTML()}
     <div data-salary-papers></div>
   </div>`;
-  main.querySelector('input[name="salary_goal"]').addEventListener("input", (e) => {
-    goal = +e.target.value;
+  const slider = main.querySelector('input[name="salary_goal"]');
+  slider.addEventListener("input", () => {
+    goal = +slider.value;
     refresh();
   });
   // Стелі повзунків паперів залежать від потреби — оновлюються, коли її
   // відпустили.
-  main.querySelector('input[name="salary_goal"]').addEventListener("change", drawPapers);
+  slider.addEventListener("change", drawPapers);
+  main.querySelector("[data-salary-expenses]")?.addEventListener("click", () => {
+    setGoal(data.expenses_uah);
+    Object.assign(slider, goalRange());
+    refresh();
+    drawPapers();
+  });
   main.querySelectorAll(".salary-m").forEach((b) => b.addEventListener("click", () => {
     month = +b.dataset.m;
     all = false;
