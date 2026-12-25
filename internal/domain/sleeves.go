@@ -34,6 +34,10 @@ type Sleeve struct {
 	// («що якщо вносити X/міс»), і саме його підбирає бісекція в
 	// RequiredMonthlySleeves.
 	ContribUAH float64
+	// ContribIndexed — флет-внесок росте разом із курсом: щомісяця та сама
+	// сума в СЬОГОДНІШНІХ гривнях, а не та сама цифра на папері. Стосується
+	// лише ContribUAH: план (ContribByMonth) несе власні суми з датами.
+	ContribIndexed bool
 	// ContribByMonth — РЕАЛЬНИЙ план: скільки гривень цей рукав отримує
 	// на місяці m (індекс m-1), поверх ContribUAH. nil або коротший за m
 	// = нуль на цьому місяці — план не обіцяє нічого далі обрію, який
@@ -171,6 +175,9 @@ func (s Sleeve) baseContribUAH(m int) float64 {
 func (s Sleeve) contribAt(m int, dM float64) float64 {
 	native := s.nativeContribAt(m)
 	total := s.baseContribUAH(m)
+	if s.ContribIndexed {
+		total += s.ContribUAH * (math.Pow(1+dM, float64(m)) - 1)
+	}
 	if s.isUAH() {
 		return total + native
 	}

@@ -9,12 +9,13 @@
 // припущень майбутнього, тут — рух між ними.
 
 import {
-  esc, uah0, signedUAH, compact, humanMonths, monthYear, dayMonth, TODAY_FX,
+  esc, uah0, signedUAH, pct, compact, humanMonths, monthYear, dayMonth, TODAY_FX,
 } from "../format.js";
 import { tile, empty, legend } from "../components.js";
 import { range } from "../fields.js";
 import { infoBtn } from "../info.js";
 import { KIND_GROUP } from "../constants.js";
+import { pref, setPref } from "../uistate.js";
 import { fluid, fitCharts, svgBandLine, moveBandMark } from "../charts.js";
 import { sym, currency } from "../currency.js";
 import { current } from "../portfolio.js";
@@ -32,6 +33,19 @@ const BAND = {
   new: { label: "Реінвест і внески", color: "var(--oi-series-invested)" },
   outside: { label: "Резерв і цілі", color: "var(--oi-series-reserve)" },
 };
+
+// Кольори — ті самі, що у «Звідки взялось» на «Як росте».
+const ORIGIN = {
+  put: { label: "Внесено", color: "var(--oi-series-invested)" },
+  grown: { label: "Наросло", color: "var(--oi-series-plan)" },
+};
+
+// Чим зафарбовано графік. Числа під ним показують обидва розрізи завжди.
+const AREA_KEY = "oi.time.areas";
+const AREAS = { origin: "Внесено й наросло", kinds: "За видами" };
+// Що далі з місячним внеском: рахує сервер, тож перемикання — новий запит.
+const CONTRIB_KEY = "oi.time.contrib";
+const CONTRIBS = { flat: "Внесок сталий", indexed: "Росте разом із курсом" };
 
 // Порядок подій — із сервера: спершу рубежі, далі рухи за сумою.
 const EVENT = {
@@ -54,6 +68,16 @@ let date = "";  // вибраний день: сторінка перемаль�
 let scope = ""; // чий це вибір: портфель і валюта звітності
 let playing = 0;
 let near = false;
+
+/** Смуги графіка. Без темпу внесків наперед немає, лишаються види. */
+const areas = () => (data.origin.length && pref(AREA_KEY, Object.keys(AREAS), "origin") === "origin"
+  ? data.origin.map((b) => ({ ...ORIGIN[b.key], values: b.values }))
+  : data.bands.map((b) => ({ ...BAND[b.key], values: b.values })));
+const contrib = () => pref(CONTRIB_KEY, Object.keys(CONTRIBS), "flat");
+
+const segHTML = (label, attr, items, on) => `<div class="seg" role="group" aria-label="${label}">${
+  Object.keys(items).map((k) =>
+    `<button type="button" ${attr}="${k}" aria-pressed="${k === on}">${items[k]}</button>`).join("")}</div>`;
 
 const last = () => data.points.length - 1;
 /** Край видимої частини. «Ближче» — минуле й стільки ж уперед: за далекої
@@ -91,7 +115,8 @@ function readHTML() {
   const p = data.points[at];
   const future = at > data.today;
   return (future && !data.pace ? "" : tile("Внесено", uah0(p.put), sub("куплене мінус усе, що повернулось"))
-      + tile("Наросло", signedUAH(p.grown), sub("від самого початку"), { tone: p.grown < 0 ? "t-warn" : "" }))
+      + tile("Наросло", signedUAH(p.grown),
+        sub(p.grown_pct == null ? "від самого початку" : `${pct(p.grown_pct, 0)} усієї вартості`), { tone: p.grown < 0 ? "t-warn" : "" }))
     + (future
       ? tile("Приноситиме", `${uah0(p.income)}<span class="muted fine">/міс</span>`, sub("не проїдаючи тіла"))
       : tile("Виплатив за місяць", p.income ? uah0(p.income) : "—", sub("купони, відсотки, дивіденди")))
@@ -140,7 +165,7 @@ function drawChart(w, h) {
     (p.events.some((e) => LANDMARK.includes(e.kind)) ? [{ i, v: p.value }] : []));
   return svgBandLine(axis(w), {}, [{ color: "var(--oi-text)", values: value }], 0, {
     W: w, H: h, hits: true, mark: at, split: data.today, dots,
-    areas: data.bands.map((b) => ({ color: BAND[b.key].color, values: b.values.slice(0, pts.length) })),
+    areas: areas().map((b) => ({ color: b.color, values: b.values.slice(0, pts.length) })),
   });
 }
 
@@ -207,7 +232,7 @@ function wireDrag(box) {
 export async function drawTimeline(ctx, main) {
   cancelAnimationFrame(playing);
   playing = 0;
-  data = await ctx.soft("timeline", null);
+  data = await ctx.soft(`timeline?contrib=${contrib()}`, null);
   root = main;
   if (!data || !data.points.length) {
     main.innerHTML = `<div class="card"><h2 class="h-row">${TITLE}</h2>${empty("", data
@@ -216,22 +241,28 @@ export async function drawTimeline(ctx, main) {
     return;
   }
   const here = `${current()}/${currency()}`;
-  const kept = here === scope ? data.points.findIndex((p) => p.date === date) : -1;
+  // Перемикач внеску може вкоротити стрічку (мета ближча): вибраний за її
+  // краєм місяць стає на край, а не скидається на сьогодні.
+  const kept = here !== scope ? -1
+    : date > data.points[last()].date ? last() : data.points.findIndex((p) => p.date === date);
   scope = here;
   at = kept >= 0 ? kept : data.today;
   near = near && nearEnd() < last() && at <= nearEnd();
   main.innerHTML = `<div class="card">
     <h2 class="h-row">${TITLE}</h2>
     <div class="tiles flush" data-time-hero></div>
-    <div class="time-chart">${fluid(drawChart, { cls: "tall" })}</div>
+    ${data.pace ? `<div class="time-segs">${
+    segHTML("Чим зафарбувати графік", "data-time-area", AREAS, pref(AREA_KEY, Object.keys(AREAS), "origin"))}${
+    segHTML("Місячний внесок далі", "data-time-contrib", CONTRIBS, contrib())}</div>` : ""}
+    <div class="time-chart">${fluid(drawChart, { cls: "xtall" })}</div>
     <div class="time-ctl"><button type="button" data-time-play>▶ Програти</button>
       ${range("time_at", "Час", { max: last(), value: at })}
       <button type="button" class="quiet" data-time-near${
   nearEnd() < last() ? "" : " hidden"}>Ближче</button></div>
+    <div data-time-legend>${legend(areas())}</div>
     <div class="seg time-jumps" role="group" aria-label="Перейти до">${jumps().map((j) =>
     `<button type="button" data-jump="${j.i}">${esc(j.label)}</button>`).join("")}</div>
     <div class="tiles flush" data-time-read></div>
-    ${legend(data.bands.map((b) => BAND[b.key]))}
     <div class="time-cols"><div data-time-mix></div><div data-time-events></div></div>
     ${data.pace ? "" : `<div class="sub">Темпу поповнень ще немає, тож майбутнє стоїть на плані.</div>`}
     ${data.missing.length ? `<div class="sub">Без ${esc(data.missing.join(", "))}: цих паперів немає в
@@ -249,5 +280,15 @@ export async function drawTimeline(ctx, main) {
   });
   main.querySelectorAll("[data-jump]").forEach((b) =>
     b.addEventListener("click", () => { stop(); show(+b.dataset.jump); }));
+  main.querySelectorAll("[data-time-area]").forEach((b) => b.addEventListener("click", () => {
+    setPref(AREA_KEY, b.dataset.timeArea);
+    main.querySelectorAll("[data-time-area]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    main.querySelector("[data-time-legend]").innerHTML = legend(areas());
+    fitCharts(main);
+  }));
+  main.querySelectorAll("[data-time-contrib]").forEach((b) => b.addEventListener("click", () => {
+    setPref(CONTRIB_KEY, b.dataset.timeContrib);
+    drawTimeline(ctx, main);
+  }));
   wireDrag(main.querySelector(".time-chart"));
 }
