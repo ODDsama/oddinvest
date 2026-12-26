@@ -1921,6 +1921,13 @@ td.num .sale-f { text-align: right; }
 .salary-head { display: flex; justify-content: space-between; gap: var(--oi-gap); }
 .salary-paper .range-row { margin: var(--oi-gap-sm) 0 0; }
 
+/* «Потрібні гроші»: сума й дата поруч, а ціна викупу — дрібним полем у рядку
+   паперу, бо вписують її зрідка. */
+.need-ask { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--oi-gap); }
+.need-sum { white-space: nowrap; }
+.need-bid { display: inline-flex; flex-direction: row; align-items: center; gap: var(--oi-gap-sm); color: var(--oi-muted); font-size: var(--oi-fs-xs); }
+.need-bid input { width: 110px; }
+
 /* «Машина часу». По графіку їздять пальцем: горизонтальний рух — його,
    вертикальний лишається прокруткою сторінки. */
 .time-chart { touch-action: pan-y; user-select: none; }
