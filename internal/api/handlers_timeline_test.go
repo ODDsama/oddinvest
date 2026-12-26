@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
+	money "github.com/Rhymond/go-money"
+
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 type timelineDoc struct {
@@ -39,6 +43,14 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 		t.Run(report, func(t *testing.T) {
 			srv, st := testServer(t)
 			richPortfolio(t, srv.URL, st)
+			// Фікстура стоїть на goldenNow, а стрічка рахує від сьогодні: без
+			// свіжого внеску темп зникає, щойно липень 2026-го виходить із
+			// піврічного вікна.
+			if _, err := st.AddReserveOp(context.Background(), store.ReserveOp{
+				Date: domain.NewDate(time.Now().AddDate(0, 0, -10)), Amount: 10_000_000, Currency: money.UAH,
+			}); err != nil {
+				t.Fatal(err)
+			}
 			if resp, b := do(t, "PUT", srv.URL+"/api/settings",
 				`{"report_currency":"`+report+`"}`); resp.StatusCode >= 300 {
 				t.Fatalf("валюта: %d %s", resp.StatusCode, b)
