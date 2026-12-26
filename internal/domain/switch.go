@@ -93,7 +93,7 @@ type SwitchResult struct {
 // віднімається тим самим EstimateAccrued, яким його рахує решта
 // застосунку, — щоб поріг і НКД у картці позиції не розійшлись.
 func BreakEvenClean(in SwitchInput) (*money.Money, error) {
-	pv, err := switchPV(in)
+	pv, err := SwitchPV(in)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func SwitchVerdict(in SwitchInput, clean *money.Money) (SwitchResult, error) {
 	if err != nil {
 		return SwitchResult{}, err
 	}
-	pv, err := switchPV(in)
+	pv, err := SwitchPV(in)
 	if err != nil {
 		return SwitchResult{}, err
 	}
@@ -143,7 +143,7 @@ func SwitchVerdict(in SwitchInput, clean *money.Money) (SwitchResult, error) {
 	return SwitchResult{HoldRatePct: rate * 100, GainPerBond: gain}, nil
 }
 
-// switchPV — теперішня вартість решти виплат на один папір за ставкою
+// SwitchPV — теперішня вартість решти виплат на один папір за ставкою
 // альтернативи.
 //
 // День рахується так само, як у XIRR (ACT/365), і це не дрібниця: поріг
@@ -154,7 +154,7 @@ func SwitchVerdict(in SwitchInput, clean *money.Money) (SwitchResult, error) {
 // Заокруглення до мінорної одиниці — половина вгору за модулем. Це поріг,
 // а не сума в журналі: копійка тут не з чим не звіряється, а лишити його
 // дробовим означало б завести другий вид грошей у пакеті, де гроші цілі.
-func switchPV(in SwitchInput) (*money.Money, error) {
+func SwitchPV(in SwitchInput) (*money.Money, error) {
 	r := in.AltRatePct / 100
 	if r <= -1 {
 		return nil, fmt.Errorf("перекладання: ставка альтернативи %.2f%% поза межами", in.AltRatePct)

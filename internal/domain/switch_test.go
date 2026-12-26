@@ -121,7 +121,7 @@ func TestSwitchRefusesNonPositivePrice(t *testing.T) {
 // вона й так твоя, і дисконтувати її як «майбутню» означало б заплатити
 // покупцеві за те, що лишається тобі.
 //
-// Перевіряємо саме switchPV, а не поріг: у порозі поруч стоїть НКД, і
+// Перевіряємо саме SwitchPV, а не поріг: у порозі поруч стоїть НКД, і
 // купон сьогодні законно зсуває ЙОГО (з'являється попередня виплата, від
 // якої період рахується наново — див. EstimateAccrued). Це поведінка НКД,
 // а не перекладання, і змішувати два твердження в одному тесті означало б
@@ -133,11 +133,11 @@ func TestSwitchPVExcludesPaymentOnSaleDay(t *testing.T) {
 		Payment{ISIN: "UA1", PayDate: today, Type: PayCoupon,
 			PerBond: money.New(8_000, money.UAH)})
 
-	a, err := switchPV(SwitchInput{ISIN: "UA1", Payments: withToday, Today: today, AltRatePct: 18})
+	a, err := SwitchPV(SwitchInput{ISIN: "UA1", Payments: withToday, Today: today, AltRatePct: 18})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := switchPV(SwitchInput{ISIN: "UA1", Payments: base, Today: today, AltRatePct: 18})
+	b, err := SwitchPV(SwitchInput{ISIN: "UA1", Payments: base, Today: today, AltRatePct: 18})
 	if err != nil {
 		t.Fatal(err)
 	}

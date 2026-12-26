@@ -1,0 +1,704 @@
+// «Потрібні гроші»: звідки найдешевше дістати конкретну суму зараз або до дати.
+//
+// ЧИМ ЦЕ НЕ Є «Якщо зникне дохід» (runway.go). Там питання про строк, і черга
+// йде місяць за місяцем. Тут — про ОДНУ суму, тож кожне місце має ціну, і
+// портфель упорядкований за нею.
+//
+// ПОРЯДОК — рішення власника (2026-12-26): спершу те, що до дати прийде само,
+// далі резерв і цілі, і лише потім портфель. Готівка резерву й папери без
+// спреду нічого не коштують: повернути їх можна за ті самі гроші.
+//
+// ЦІНА = втрачене зараз + втрачене майбутнє.
+//
+//	зараз    — спред ОВДП, податок виходу з фонду, згорілі відсотки вкладу;
+//	майбутнє — теперішня вартість решти виплат за ставкою найкращого, що
+//	           зараз можна купити (SwitchAlternative), мінус сьогоднішня
+//	           вартість. Відʼємне законне: гроші лежать гірше, ніж могли б.
+//
+// Горизонт вибирати не треба — довід у шапці domain/switch.go. Виняток —
+// безстроковий фонд: погашення в нього немає, тож для нього це РІК різниці
+// ставок.
+//
+// ПРИПУЩЕННЯ:
+//
+//  1. Ціна викупу ОВДП невідома: брокери публікують, за скільки продають.
+//     Тому це їхня ціна мінус спред — виміряний на власних продажах у того
+//     самого брокера, а без них needSpreadPct. Введена людиною ціна сильніша
+//     за оцінку; вона ніде не зберігається, бо живе годину.
+//
+//  2. Відкличний вклад розривають цілком, і нараховане з останньої виплати
+//     згорає все. Штрафної ставки застосунок не знає (domain.Deposit).
+//
+//  3. Валюта — за курсом НБУ, без спреду обмінника.
+//
+//  4. До майбутньої дати все лишається як є: ціни рухаються за своєю
+//     дохідністю, курс стоїть.
+//
+// Готівки в брокерів тут немає: рахунків застосунок не веде.
+//
+// НІЧОГО НЕ ЗАПИСУЄТЬСЯ: це порада, а не продаж.
+package engine
+
+import (
+	"cmp"
+	"context"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
+)
+
+const (
+	// needSpreadPct — спред брокера, у якого власних продажів ще не було.
+	// Припущення, і на екрані воно так і назване.
+	needSpreadPct = 1.0
+	// needSpreadMaxPct — більший «спред» означає не брокера, а продаж за
+	// старою ціною чи помилку в записі.
+	needSpreadMaxPct = 10.0
+	// needWaitMonths — з чим порівнюється обрана дата.
+	needWaitMonths = 3
+	needMaxMonths  = 36
+	// needWholeMax — скільки вкладів перебирається всіма поєднаннями.
+	needWholeMax = 12
+)
+
+// Звідки взято спред рядка.
+const (
+	needSpreadOwn     = "sales"
+	needSpreadDefault = "default"
+	needSpreadNone    = "none"
+	needSpreadBid     = "bid"
+)
+
+// NeedRow — одне місце, звідки можна взяти гроші, у порядку черги.
+type NeedRow struct {
+	// Kind — inflow / reserve / reserve_bond / goal / deposit / bond / fund.
+	Kind string `json:"kind"`
+	// Name — ISIN, банк, фонд чи ціль; у надходження — coupon, redemption,
+	// deposit, dividend.
+	Name   string      `json:"name,omitempty"`
+	Broker string      `json:"broker,omitempty"`
+	Until  domain.Date `json:"until,omitempty"`
+	// Reserve / Goal — призначення вкладу.
+	Reserve bool   `json:"reserve,omitempty"`
+	Goal    string `json:"goal,omitempty"`
+
+	HaveUAH state.Money `json:"have_uah"`
+	TakeUAH state.Money `json:"take_uah"`
+	HaveQty int64       `json:"have_qty,omitempty"`
+	TakeQty int64       `json:"take_qty,omitempty"`
+	// LossUAH — втрачене зараз, LaterUAH — втрачене майбутнє, CostUAH — разом.
+	// Усе — за взяте.
+	LossUAH  state.Money `json:"loss_uah,omitzero"`
+	LaterUAH state.Money `json:"later_uah,omitzero"`
+	CostUAH  state.Money `json:"cost_uah,omitzero"`
+
+	// Лише ОВДП портфеля. Bid — скільки дадуть за один папір; Quoted — від
+	// якої дати ціна брокера, з якої це пораховано, порожньо — від власної
+	// купівлі.
+	Bid        *MoneyJSON  `json:"bid,omitempty"`
+	Quoted     domain.Date `json:"quoted,omitempty"`
+	SpreadPct  float64     `json:"spread_pct,omitempty"`
+	SpreadFrom string      `json:"spread_from,omitempty"`
+
+	// На все місце, грн.
+	net, loss, later float64
+	unit             float64 // найменша порція; 0 — будь-яка сума
+	whole            bool    // лише цілком
+	take             float64
+}
+
+func (r *NeedRow) ratio() float64 { return (r.loss + r.later) / r.net }
+
+// NeedDoc — відповідь GET /api/need.
+type NeedDoc struct {
+	AmountUAH state.Money `json:"amount_uah"`
+	Today     domain.Date `json:"today"`
+	By        domain.Date `json:"by"`
+	// MaxUAH — усе, що можна дістати до дати.
+	MaxUAH state.Money `json:"max_uah"`
+
+	CostUAH  state.Money `json:"cost_uah"`
+	LossUAH  state.Money `json:"loss_uah"`
+	LaterUAH state.Money `json:"later_uah"`
+	ShortUAH state.Money `json:"short_uah,omitzero"`
+	// OverUAH — на скільки взято більше: папір неподільний, вклад рветься
+	// цілком.
+	OverUAH state.Money `json:"over_uah,omitzero"`
+
+	ReserveWasUAH  state.Money `json:"reserve_was_uah"`
+	ReserveLeftUAH state.Money `json:"reserve_left_uah"`
+	// ReserveWasMonths / ReserveLeftMonths — те саме місяцями витрат; немає —
+	// витрати не задані.
+	ReserveWasMonths  *float64 `json:"reserve_was_months,omitempty"`
+	ReserveLeftMonths *float64 `json:"reserve_left_months,omitempty"`
+
+	// WaitBy / WaitCostUAH — та сама сума, якщо почекати до цієї дати. Немає —
+	// обрана дата не раніша.
+	WaitBy       domain.Date `json:"wait_by,omitempty"`
+	WaitCostUAH  state.Money `json:"wait_cost_uah,omitzero"`
+	WaitShortUAH state.Money `json:"wait_short_uah,omitzero"`
+
+	// AltLabel — з чим порівняне майбутнє; порожньо — нема з чим, і майбутнє
+	// в ціну не входить.
+	AltLabel   string  `json:"alt_label,omitempty"`
+	AltRealPct float64 `json:"alt_real_pct,omitempty"`
+
+	Rows []NeedRow `json:"rows"`
+
+	// Чого в черзі немає.
+	LockedUAH state.Money `json:"locked_uah,omitzero"`
+	NPFUAH    state.Money `json:"npf_uah,omitzero"`
+}
+
+// NeedQuery — запит: сума у валюті Currency (відʼємна — чверть досяжного),
+// дата (порожня — сьогодні) і ціни викупу, введені людиною.
+type NeedQuery struct {
+	Amount   int64
+	Currency string
+	By       domain.Date
+	Bids     map[string]string // NeedBidKey → ціна одного паперу
+}
+
+// NeedBidKey — ключ введеної ціни: у двох брокерів той самий папір коштує
+// по-різному.
+func NeedBidKey(isin, broker string) string { return isin + "|" + broker }
+
+// Need рахує, звідки дістати суму.
+func (e *Engine) Need(ctx context.Context, now time.Time, q NeedQuery) (*NeedDoc, error) {
+	today := domain.NewDate(now)
+	by := cmp.Or(q.By, today)
+	if by.Before(today) || by.After(today.AddMonths(needMaxMonths)) {
+		return nil, BadRequestf("дата: %s — потрібна від сьогодні й не далі трьох років", by)
+	}
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, err
+	}
+	alt, err := e.SwitchAlternative(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	market, err := e.needMarket(ctx, src, today, q.Bids)
+	if err != nil {
+		return nil, err
+	}
+	stages, err := needStages(src, market, alt, today, by)
+	if err != nil {
+		return nil, err
+	}
+
+	reach := 0.0
+	for _, st := range stages {
+		for _, r := range st {
+			reach += r.net
+		}
+	}
+	amount := math.Round(reach / 4)
+	if q.Amount >= 0 {
+		u, err := fx.ToUAH(money.New(q.Amount, q.Currency), src.rates)
+		if err != nil {
+			return nil, BadRequestf("сума: немає курсу %s", q.Currency)
+		}
+		amount = float64(u.Amount()) / 100
+	}
+	short := takeStages(amount, stages)
+
+	uah := func(v float64) state.Money { return state.Major(v, money.UAH) }
+	out := &NeedDoc{AmountUAH: uah(amount), Today: today, By: by, MaxUAH: uah(reach),
+		ShortUAH: uah(short), Rows: []NeedRow{}}
+	taken, loss, later, reserve, reserveTaken := 0.0, 0.0, 0.0, 0.0, 0.0
+	for _, st := range stages {
+		for _, r := range st {
+			k := r.take / r.net
+			taken, loss, later = taken+r.take, loss+r.loss*k, later+r.later*k
+			if r.Kind == "reserve" || r.Kind == "reserve_bond" || r.Reserve {
+				reserve, reserveTaken = reserve+r.net, reserveTaken+r.take
+			}
+			r.HaveUAH, r.TakeUAH = uah(r.net), uah(r.take)
+			r.LossUAH, r.LaterUAH, r.CostUAH = uah(r.loss*k), uah(r.later*k), uah((r.loss+r.later)*k)
+			if r.unit > 0 {
+				r.TakeQty = int64(math.Round(r.take / r.unit))
+			}
+			out.Rows = append(out.Rows, *r)
+		}
+	}
+	out.LossUAH, out.LaterUAH, out.CostUAH = uah(loss), uah(later), uah(loss+later)
+	out.OverUAH = uah(math.Max(0, taken-amount))
+	// Безвідкличний вклад резерву взяти не можна, але запасом він є.
+	for _, d := range src.termDeposits {
+		if d.IsReserve && !d.Revocable && d.Active(by) && d.MaturityDate.After(by) {
+			reserve += runwayUAH(src.rates, d.BalanceAt(by), d.Currency)
+		}
+	}
+	out.ReserveWasUAH, out.ReserveLeftUAH = uah(reserve), uah(reserve-reserveTaken)
+	if v := src.settings.MonthlyExpensesUAH; v != nil && *v > 0 {
+		was, left := domain.Round2(reserve / *v), domain.Round2((reserve-reserveTaken) / *v)
+		out.ReserveWasMonths, out.ReserveLeftMonths = &was, &left
+	}
+	if alt != nil {
+		out.AltLabel, out.AltRealPct = alt.Label, alt.RealPct
+	}
+	locked, npf := lockedMoney(src, by, by.AddDays(1))
+	out.LockedUAH, out.NPFUAH = uah(locked), uah(npf)
+
+	if wait := today.AddMonths(needWaitMonths); by.Before(wait) {
+		ws, err := needStages(src, market, alt, today, wait)
+		if err != nil {
+			return nil, err
+		}
+		waitShort, waitCost := takeStages(amount, ws), 0.0
+		for _, st := range ws {
+			for _, r := range st {
+				waitCost += (r.loss + r.later) * r.take / r.net
+			}
+		}
+		out.WaitBy, out.WaitCostUAH, out.WaitShortUAH = wait, uah(waitCost), uah(waitShort)
+	}
+	return out, nil
+}
+
+// takeStages бере суму з черги місць і повертає, скільки не вистачило.
+func takeStages(need float64, stages [][]*NeedRow) float64 {
+	for _, st := range stages {
+		need = takeCheapest(need, st)
+	}
+	if need < 0.005 {
+		return 0
+	}
+	return need
+}
+
+// takeCheapest бере need найдешевше й повертає, скільки не вистачило. Рядки
+// лишає впорядкованими за ціною.
+//
+// ЧОМУ НЕ ПРОСТО «ЗА ЦІНОЮ». Вклад рветься цілком: дешевий у відсотках, він
+// може коштувати більше за десяток дорожчих паперів, коли бракує дрібниці.
+// Тож вклади перебираються всіма поєднаннями, а решту кожне добирає
+// подільними місцями за ціною. Поєднання, у якому якийсь вклад зайвий,
+// відкидається: інакше відʼємна ціна радила б рвати вклад, якого сума не
+// потребує.
+func takeCheapest(need float64, rows []*NeedRow) float64 {
+	slices.SortStableFunc(rows, func(a, b *NeedRow) int { return cmp.Compare(a.ratio(), b.ratio()) })
+	if need < 0.005 {
+		return 0
+	}
+	var whole, parts, extra []*NeedRow
+	for _, r := range rows {
+		switch {
+		case !r.whole:
+			parts = append(parts, r)
+		case len(whole) < needWholeMax:
+			whole = append(whole, r)
+		default:
+			extra = append(extra, r)
+		}
+	}
+	fill := func(left float64, set bool) (cost, short float64) {
+		for _, r := range parts {
+			t := math.Max(0, math.Min(left, r.net))
+			if r.unit > 0 && t > 0 {
+				t = math.Min(r.net, math.Ceil(t/r.unit-1e-9)*r.unit)
+			}
+			if set {
+				r.take = t
+			}
+			left -= t
+			cost += t * r.ratio()
+		}
+		return cost, math.Max(0, left)
+	}
+	best, bestCost, bestShort := 0, math.Inf(1), math.Inf(1)
+	for mask := range 1 << len(whole) {
+		sum, least, cost := 0.0, math.Inf(1), 0.0
+		for i, r := range whole {
+			if mask>>i&1 == 1 {
+				sum, least, cost = sum+r.net, math.Min(least, r.net), cost+r.loss+r.later
+			}
+		}
+		if mask != 0 && sum-least >= need {
+			continue
+		}
+		c, short := fill(need-sum, false)
+		cost += c
+		if short < bestShort-0.005 || (short < bestShort+0.005 && cost < bestCost-0.005) {
+			best, bestCost, bestShort = mask, cost, short
+		}
+	}
+	for i, r := range whole {
+		if best>>i&1 == 1 {
+			r.take = r.net
+			need -= r.net
+		}
+	}
+	_, short := fill(need, true)
+	// Вклади понад межу перебору — найдорожчі: черга до них доходить, лише
+	// коли всього іншого не вистачило.
+	for _, r := range extra {
+		if short > 0.005 {
+			r.take = r.net
+			short = math.Max(0, short-r.net)
+		}
+	}
+	return short
+}
+
+// needMarket — що відомо про ціни викупу ОВДП.
+type needMarket struct {
+	quotes  []store.Quote // за датою
+	brokers []store.Broker
+	noGap   map[string]bool    // NeedBidKey паперів без спреду (0079)
+	spreads map[string]float64 // брокер → виміряний спред, %
+	bids    map[string]string
+}
+
+func (e *Engine) needMarket(ctx context.Context, src *sources, today domain.Date, bids map[string]string) (needMarket, error) {
+	m := needMarket{noGap: map[string]bool{}, bids: bids}
+	var isins []string
+	for _, l := range src.lotRecords {
+		isins = append(isins, l.ISIN)
+	}
+	if len(isins) == 0 {
+		return m, nil
+	}
+	slices.Sort(isins)
+	var err error
+	if m.quotes, err = e.st.QuoteHistory(ctx, slices.Compact(isins)); err != nil {
+		return m, err
+	}
+	if m.brokers, err = e.st.ListBrokers(ctx); err != nil {
+		return m, err
+	}
+	offers, err := e.st.ListBuybackOffers(ctx)
+	if err != nil {
+		return m, err
+	}
+	for _, o := range offers {
+		m.noGap[NeedBidKey(o.ISIN, o.Broker)] = true
+	}
+	m.quotes = slices.DeleteFunc(m.quotes, func(q store.Quote) bool { return q.Date.After(today) })
+	m.spreads, err = ownSpreads(src, m)
+	return m, err
+}
+
+// marks — ціни паперу після купівлі лота: свого брокера, а як він цін не
+// публікує — будь-чиї.
+func (m needMarket) marks(l domain.Lot, nominal int64) []domain.PriceMark {
+	cur := l.PricePerBond.Currency().Code
+	b := slices.IndexFunc(m.brokers, func(b store.Broker) bool { return strings.EqualFold(b.Name, l.Channel) })
+	var own, other []domain.PriceMark
+	for i := range m.quotes {
+		q := &m.quotes[i]
+		if q.ISIN != l.ISIN || q.Currency != cur || !q.Date.After(l.BuyDate) ||
+			math.Abs(float64(q.PriceMinor)/float64(nominal)-1) > quoteSaneBand {
+			continue
+		}
+		mark := domain.PriceMark{Date: q.Date, Minor: q.PriceMinor}
+		if b >= 0 && quotesBroker(q, m.brokers[b]) {
+			own = append(own, mark)
+		} else {
+			other = append(other, mark)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return other
+}
+
+// ownSpreads — спред кожного брокера з власних продажів: на скільки виручка
+// менша за його ж ціну продажу тих днів. Медіана, бо один невдалий запис не
+// має міняти оцінку всіх паперів.
+func ownSpreads(src *sources, m needMarket) (map[string]float64, error) {
+	lots := map[int64]domain.Lot{}
+	for _, l := range src.lotRecords {
+		lots[l.ID] = l
+	}
+	seen := map[string][]float64{}
+	for _, s := range src.saleRecords {
+		l, ok := lots[s.LotID]
+		b := slices.IndexFunc(m.brokers, func(b store.Broker) bool { return strings.EqualFold(b.Name, l.Channel) })
+		if !ok || l.IsReserve || b < 0 || m.noGap[NeedBidKey(l.ISIN, l.Channel)] {
+			continue
+		}
+		var ask *store.Quote
+		for i := range m.quotes {
+			q := &m.quotes[i]
+			if q.ISIN == l.ISIN && quotesBroker(q, m.brokers[b]) && quoteFresh(q, s.SaleDate) {
+				ask = q
+			}
+		}
+		if ask == nil {
+			continue
+		}
+		got, err := domain.SaleProceeds(s, l.ISIN)
+		if err != nil {
+			return nil, err
+		}
+		full := domain.MinorForQty(ask.PriceMinor, s.Qty, l.ISIN)
+		if got.Currency().Code != ask.Currency || full <= 0 {
+			continue
+		}
+		if gap := (1 - float64(got.Amount())/float64(full)) * 100; math.Abs(gap) <= needSpreadMaxPct {
+			seen[l.Channel] = append(seen[l.Channel], math.Max(0, gap))
+		}
+	}
+	out := map[string]float64{}
+	for broker, v := range seen {
+		slices.Sort(v)
+		out[broker] = domain.Round2((v[(len(v)-1)/2] + v[len(v)/2]) / 2)
+	}
+	return out, nil
+}
+
+// needStages складає чергу на дату by: місця однієї сходинки змагаються
+// ціною, наступна починається, коли попередня вичерпана.
+func needStages(src *sources, m needMarket, alt *SwitchAlt, today, by domain.Date) ([][]*NeedRow, error) {
+	arrivedNow := domain.Arrived(src.statuses, today)
+	// На дату by усе, що мало прийти до неї, вже прийшло.
+	arrived := func(isin string, d domain.Date) bool { return !d.After(by) || arrivedNow(isin, d) }
+
+	inflows, err := needInflows(src, arrivedNow, today, by)
+	if err != nil {
+		return nil, err
+	}
+
+	cash, goalCash, err := earmarkedCash(src, arrived, by)
+	if err != nil {
+		return nil, err
+	}
+	var reserve, bonds, reserveDeps, goalDeps, own []*NeedRow
+	add := func(to *[]*NeedRow, r NeedRow) {
+		if r.net >= 0.005 {
+			*to = append(*to, &r)
+		}
+	}
+	add(&reserve, NeedRow{Kind: "reserve", net: cash})
+	for _, b := range reserveBonds(src, arrived, by) {
+		v := runwayUAH(src.rates, b.worth.Amount(), b.worth.Currency().Code)
+		add(&bonds, NeedRow{Kind: "reserve_bond", Name: b.ISIN, Broker: b.Channel, Until: b.Bond.Maturity,
+			HaveQty: b.Remaining, net: v, unit: v / float64(b.Remaining)})
+	}
+
+	// Цілі без дати й далекі — першими: їм є коли назбирати знову.
+	goals := slices.Clone(src.goals)
+	slices.SortStableFunc(goals, func(a, b store.Goal) int {
+		return cmp.Or(cmp.Compare(cmp.Or(b.DueDate, "9999"), cmp.Or(a.DueDate, "9999")),
+			cmp.Compare(b.Priority, a.Priority))
+	})
+	stages := [][]*NeedRow{inflows, reserve, bonds}
+	goalName := map[int64]string{}
+	for _, g := range goals {
+		goalName[g.ID] = g.Name
+		var one []*NeedRow
+		add(&one, NeedRow{Kind: "goal", Name: g.Name, Until: g.DueDate, net: goalCash[g.ID]})
+		stages = append(stages, one)
+	}
+
+	for _, d := range src.termDeposits {
+		if !d.Revocable || !d.Active(by) || arrived(d.SyntheticISIN(), d.MaturityDate) {
+			continue
+		}
+		r := NeedRow{Kind: "deposit", Name: d.Bank, Until: d.MaturityDate, Reserve: d.IsReserve,
+			Goal: goalName[d.GoalID], whole: true,
+			net:  runwayUAH(src.rates, d.BalanceAt(by), d.Currency),
+			loss: runwayUAH(src.rates, d.AccruedNet(by), d.Currency)}
+		if alt != nil {
+			rate := NominalYield(alt.RealPct/100, d.Currency, src.deval)
+			pv := 0.0
+			for _, cf := range domain.DepositSchedule(d, by) {
+				if !arrived(cf.ISIN, cf.Date) {
+					pv += float64(cf.Amount.Amount()) / math.Pow(1+rate, float64(domain.DaysBetween(by, cf.Date))/365)
+				}
+			}
+			r.later = runwayUAH(src.rates, int64(math.Round(pv)), d.Currency) - r.net - r.loss
+		}
+		switch {
+		case d.IsReserve:
+			add(&reserveDeps, r)
+		case d.GoalID != 0:
+			add(&goalDeps, r)
+		default:
+			add(&own, r)
+		}
+	}
+
+	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
+		src.payoutDays(), by, arrived)
+	bondRows, err := needBonds(src, m, alt, hold, arrived, by)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range bondRows {
+		add(&own, r)
+	}
+	for i := range hold.Funds {
+		add(&own, needFund(src, &hold.Funds[i].FundPosition, alt, by))
+	}
+	return append(stages, reserveDeps, goalDeps, own), nil
+}
+
+// needInflows — що до дати прийде само: купони, погашення, вклади, дивіденди.
+// Виплати вкладів і паперів резерву тут не стоять: вони лягають у резерв і
+// цілі, і earmarkedCash їх уже порахував.
+func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by domain.Date) ([]*NeedRow, error) {
+	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
+		src.payoutDays(), today, arrived)
+	sch, err := buildSchedule(src.withoutReserveBonds(), hold, today, today, MonthOffsetRaw(today, by)+1)
+	if err != nil {
+		return nil, err
+	}
+	skip := map[string]bool{}
+	for _, d := range src.termDeposits {
+		skip[d.SyntheticISIN()] = d.Earmarked()
+	}
+	for name, f := range src.fundRefs {
+		// Рента, яку фонд перевкладає сам, на рахунок не приходить.
+		skip[domain.FundISINPrefix+name] = f.Kind == store.FundReinvesting
+	}
+	sums := map[string]float64{}
+	for _, cf := range sch.Cashflow {
+		if cf.Date.After(by) || arrived(cf.ISIN, cf.Date) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
+			continue
+		}
+		name := "coupon"
+		switch {
+		case domain.IsDepositISIN(cf.ISIN):
+			name = "deposit"
+		case strings.HasPrefix(cf.ISIN, domain.FundISINPrefix):
+			name = "dividend"
+		case cf.Type == domain.PayRedemption:
+			name = "redemption"
+		}
+		sums[name] += runwayUAH(src.rates, cf.Amount.Amount(), cf.Amount.Currency().Code)
+	}
+	var out []*NeedRow
+	for _, name := range []string{"coupon", "redemption", "deposit", "dividend"} {
+		if sums[name] >= 0.005 {
+			out = append(out, &NeedRow{Kind: "inflow", Name: name, net: sums[name]})
+		}
+	}
+	return out, nil
+}
+
+// needBonds — папери портфеля: рядок на пару «папір × брокер».
+func needBonds(src *sources, m needMarket, alt *SwitchAlt, hold domain.Holdings,
+	arrived func(string, domain.Date) bool, by domain.Date) ([]NeedRow, error) {
+	type held struct {
+		lot domain.LotHolding // найновіший: його ціна ближча до сьогоднішньої
+		qty int64
+	}
+	groups := map[string]*held{}
+	var keys []string
+	for _, l := range hold.Lots {
+		if !l.Held() {
+			continue
+		}
+		k := NeedBidKey(l.ISIN, l.Channel)
+		g := groups[k]
+		if g == nil {
+			g = &held{lot: l}
+			groups[k], keys = g, append(keys, k)
+		}
+		if l.BuyDate.After(g.lot.BuyDate) {
+			g.lot = l
+		}
+		g.qty += l.Remaining
+	}
+	slices.Sort(keys)
+
+	var out []NeedRow
+	for _, k := range keys {
+		g := groups[k]
+		l := g.lot.Lot
+		cur := l.PricePerBond.Currency().Code
+		l.Quotes = m.marks(l, g.lot.Bond.Nominal.Amount())
+		ask := domain.BuybackPrice(l, src.pays, arrived, by)(by)
+		r := NeedRow{Kind: "bond", Name: l.ISIN, Broker: l.Channel, Until: g.lot.Bond.Maturity, HaveQty: g.qty}
+		if n := len(l.Quotes); n > 0 {
+			r.Quoted = l.Quotes[n-1].Date
+		}
+		spread, known := m.spreads[l.Channel]
+		switch {
+		case m.noGap[k]:
+			r.SpreadFrom = needSpreadNone
+		case known:
+			r.SpreadPct, r.SpreadFrom = spread, needSpreadOwn
+		default:
+			r.SpreadPct, r.SpreadFrom = needSpreadPct, needSpreadDefault
+		}
+		bid := int64(math.Round(float64(ask) * (1 - r.SpreadPct/100)))
+		if v := m.bids[k]; v != "" {
+			p, err := ParseUnitPrice(v, cur, l.ISIN)
+			if err != nil || p.Amount() <= 0 {
+				return nil, BadRequestf("ціна %s: %q — потрібне додатне число", l.ISIN, v)
+			}
+			bid, r.SpreadPct, r.SpreadFrom = p.Amount(), 0, needSpreadBid
+		}
+		price := UnitMoneyJSON(money.New(bid, cur), l.ISIN)
+		r.Bid = &price
+
+		uah := func(per int64) float64 {
+			return runwayUAH(src.rates, domain.MinorForQty(per, g.qty, l.ISIN), cur)
+		}
+		r.net = uah(bid)
+		r.unit = r.net / float64(g.qty)
+		r.loss = uah(ask) - r.net
+		if alt != nil {
+			pv, err := domain.SwitchPV(domain.SwitchInput{ISIN: l.ISIN, Payments: src.pays, Today: by,
+				AltRatePct: NominalYield(alt.RealPct/100, cur, src.deval) * 100})
+			// Без графіка виплат майбутнього не порахувати; решта ціни
+			// лишається правдивою.
+			if err == nil && pv.Currency().Code == cur {
+				r.later = uah(pv.Amount()) - uah(ask)
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// needFund — сертифікати фонду за останньою відомою ціною мінус податок.
+func needFund(src *sources, f *domain.FundPosition, alt *SwitchAlt, by domain.Date) NeedRow {
+	ref := src.fundRefs[f.Fund]
+	cur := cmp.Or(f.Currency, money.UAH)
+	value := runwayUAH(src.rates, f.MarketValue(), cur)
+	cost := runwayUAH(src.rates, f.CostBasis, cur)
+	r := NeedRow{Kind: "fund", Name: f.Fund, Until: domain.Date(ref.CloseDate), HaveQty: f.Qty,
+		net: domain.NetAfterExitTax(value, cost, float64(ref.ExitTaxBP)/100)}
+	r.loss = value - r.net
+	if f.Qty > 0 {
+		r.unit = r.net / float64(f.Qty)
+	}
+	measured, _ := domain.DividendYieldNet(src.fundOps, f, by)
+	rate, rateCur := fundOwnRatePct(ref, measured), cur
+	if ref.ExpectedYieldBP > 0 {
+		rateCur = cmp.Or(ref.ExpectedYieldCur, cur)
+	}
+	if alt == nil || rate <= 0 {
+		return r
+	}
+	altReal := alt.RealPct / 100
+	tax := float64(ref.IncomeTaxBP) / 100
+	if m := accumCloseM(ref.CloseDate, by); m > 0 && ref.Kind == store.FundAccumulating {
+		// На закритті податок візьмуть і з того, що вже наросло. Тримаючи,
+		// його не уникнути, тож утримання варте рівно на нього менше.
+		years := float64(m) / 12
+		real := RealYield(rate/100, rateCur, src.deval)
+		grown := value * math.Pow(1+real, years)
+		r.later = domain.NetAfterExitTax(grown, cost, tax)/math.Pow(1+altReal, years) - value
+		return r
+	}
+	if ref.ExpectedYieldBP > 0 {
+		rate = domain.NetOfTax(rate, tax, 0) // виміряна вже після податку
+	}
+	r.later = value * ((1+RealYield(rate/100, rateCur, src.deval))/(1+altReal) - 1)
+	return r
+}

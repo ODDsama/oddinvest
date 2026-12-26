@@ -46,6 +46,7 @@ import { loadSnaps, chartBlockHTML, snapshotsTableHTML, wireHistory } from "./hi
 import { drawGrowth } from "./growth.js";
 import { fxShockCard, wireFXShock, shockPath } from "./fx-shock.js";
 import { runwayCard, wireRunway, loadRunway } from "./runway.js";
+import { needCard, drawNeed } from "./need.js";
 import { householdHTML } from "./household.js";
 import { drawJournal } from "./journal.js";
 import { drawSalary } from "./salary.js";
@@ -126,11 +127,13 @@ export async function shock(ctx, main) {
   wireFXShock(ctx, main);
 }
 
-/** Аварійний запас: скільки місяців без доходу й у якій черзі що діставати. */
+/** Дістати гроші: звідки взяти одну суму й на скільки місяців вистачить без
+ *  доходу. */
 export async function runway(ctx, main) {
-  main.innerHTML = runwayCard(await loadRunway(ctx));
+  main.innerHTML = needCard() + runwayCard(await loadRunway(ctx));
   wireRunway(ctx, main);
   wireDisclosures(main);
+  await drawNeed(ctx, main);
 }
 
 /** Одна стрічка від першої покупки до мети. */

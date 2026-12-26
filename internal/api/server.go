@@ -314,6 +314,7 @@ func (s *Server) routes() http.Handler {
 	// людини немає — вхід виводиться з власної історії (довід у шапці).
 	mux.HandleFunc("GET /api/fx-shock", s.handleFXShock)
 	mux.HandleFunc("GET /api/runway", s.handleRunway)
+	mux.HandleFunc("GET /api/need", s.handleNeed)
 	mux.HandleFunc("GET /api/salary", s.handleSalary)
 	mux.HandleFunc("GET /api/balancer", s.handleBalancer)
 	mux.HandleFunc("GET /api/month-split", s.handleMonthSplit)

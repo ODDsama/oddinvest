@@ -294,22 +294,13 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 	// Решта — станом на кінець розрахунку: те, що гаситься раніше, уже
 	// витрачено.
 	end := monthStart(today, min(out.Months+1, runwayMonths)+1)
-	bonds, locked, npf := 0.0, 0.0, 0.0
+	bonds := 0.0
 	for _, l := range hold.Lots {
 		if l.Remaining > 0 && !l.Matured && l.Known && !l.Bond.Maturity.Before(end) {
 			bonds += runwayUAH(src.rates, domain.MinorForQty(l.Bond.Worth(today), l.Remaining, l.ISIN), l.Bond.Nominal.Currency().Code)
 		}
 	}
-	for _, d := range src.termDeposits {
-		if d.Active(today) && !d.Revocable && !d.MaturityDate.Before(end) {
-			locked += runwayUAH(src.rates, d.BalanceAt(today), d.Currency)
-		}
-	}
-	for _, p := range domain.NPFPositions(src.npfAccounts, src.npfOps) {
-		if p != nil {
-			npf += runwayUAH(src.rates, p.Value(), cmp.Or(p.Currency, money.UAH))
-		}
-	}
+	locked, npf := lockedMoney(src, today, end)
 	out.BondsUAH, out.LockedUAH, out.NPFUAH = state.Major(bonds, money.UAH),
 		state.Major(locked, money.UAH), state.Major(npf, money.UAH)
 	return out, nil
@@ -325,27 +316,20 @@ func runwayUAH(rates fx.Rates, minor int64, cur string) float64 {
 	return float64(u.Amount()) / 100
 }
 
-// runwaySteps складає чергу. Порядок — у шапці файла.
-func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain.Date) bool,
-	today domain.Date) ([]RunwayStep, error) {
-
-	goalName := map[int64]string{}
-	for _, g := range src.goals {
-		goalName[g.ID] = g.Name
-	}
-	reserve, goals := 0.0, 0.0
+// earmarkedCash — готівка резерву й кожної цілі, грн: журнал і гроші погашених
+// вкладів та паперів (earmark_pool.go). Самі папери резерву сюди не входять.
+func earmarkedCash(src *sources, arrived func(string, domain.Date) bool,
+	today domain.Date) (reserve float64, goals map[int64]float64, err error) {
+	goals = map[int64]float64{}
 	for _, op := range src.reserveOps {
 		reserve += runwayUAH(src.rates, op.Amount, op.Currency)
 	}
 	for _, op := range src.goalOps {
-		goals += runwayUAH(src.rates, op.Amount, op.Currency)
-	}
-	for _, b := range reserveBonds(src, arrived, today) {
-		reserve += runwayUAH(src.rates, b.worth.Amount(), b.worth.Currency().Code)
+		goals[op.GoalID] += runwayUAH(src.rates, op.Amount, op.Currency)
 	}
 	pools, err := buildEarmarkPools(src, arrived, today)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	for k, v := range pools.left {
 		if v <= 0 {
@@ -354,8 +338,46 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 		if k.goal == 0 {
 			reserve += runwayUAH(src.rates, v, k.cur)
 		} else {
-			goals += runwayUAH(src.rates, v, k.cur)
+			goals[k.goal] += runwayUAH(src.rates, v, k.cur)
 		}
+	}
+	return reserve, goals, nil
+}
+
+// lockedMoney — що дістати не можна зовсім: безвідкличні вклади зі строком не
+// раніше end і пенсійні рахунки, грн.
+func lockedMoney(src *sources, today, end domain.Date) (deposits, npf float64) {
+	for _, d := range src.termDeposits {
+		if d.Active(today) && !d.Revocable && !d.MaturityDate.Before(end) {
+			deposits += runwayUAH(src.rates, d.BalanceAt(today), d.Currency)
+		}
+	}
+	for _, p := range domain.NPFPositions(src.npfAccounts, src.npfOps) {
+		if p != nil {
+			npf += runwayUAH(src.rates, p.Value(), cmp.Or(p.Currency, money.UAH))
+		}
+	}
+	return deposits, npf
+}
+
+// runwaySteps складає чергу. Порядок — у шапці файла.
+func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain.Date) bool,
+	today domain.Date) ([]RunwayStep, error) {
+
+	goalName := map[int64]string{}
+	for _, g := range src.goals {
+		goalName[g.ID] = g.Name
+	}
+	reserve, goalCash, err := earmarkedCash(src, arrived, today)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range reserveBonds(src, arrived, today) {
+		reserve += runwayUAH(src.rates, b.worth.Amount(), b.worth.Currency().Code)
+	}
+	goals := 0.0
+	for _, v := range goalCash {
+		goals += v
 	}
 
 	var out []RunwayStep
