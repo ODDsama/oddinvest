@@ -127,16 +127,19 @@ const receiptNoteHTML = (r) =>
 // стоїть поруч і чекає, доки по неї прийдуть.
 //
 // Нуль («не отримано») кнопки не дістає: розкладати нема чого, а кнопка над
-// нулем читалась би як пропозиція купити на нічого. Частка в портфель 0 % —
-// те саме: за планом із цих грошей не вкладається нічого.
+// нулем читалась би як пропозиція купити на нічого. Частка в портфель 0 % і
+// витрати, що забрали її всю (видно на смузі), — те саме: за планом із цих
+// грошей не вкладається нічого.
 //
 // data-allocref каже бекенду, ЯКЕ САМЕ це надходження: з нього він бере
-// дозвіл («ця оренда — тільки на інвестиції») і частку в портфель, а сума
-// тут валова. Посилання, а не самі умови: узяти їх зі сторінки означало б
-// дати застарілій вкладці право обійти щойно поставлену заборону. І саме
-// відмітка, а не потік: вона знає свій місяць, а частка в потоці міняється.
-function allocBtn(name, r) {
+// дозвіл («ця оренда — тільки на інвестиції»), частку в портфель і витрати
+// місяця, а сума тут валова. Посилання, а не самі умови: узяти їх зі
+// сторінки означало б дати застарілій вкладці право обійти щойно поставлену
+// заборону. І саме відмітка, а не потік: вона знає свій місяць, а частка в
+// потоці міняється.
+function allocBtn(name, r, strip) {
   if (amtOf(r.amount) <= 0 || !(r.invest_pct > 0)) return "";
+  if (strip && strip.spent_uah >= strip.uah) return "";
   return `<button type="button" class="sm" data-alloc="${esc(r.amount.amount)}"
     data-alloccur="${esc(r.amount.currency || "UAH")}" data-allocwho="${esc(name)}"
     data-allocref="receipt:${esc(r.id)}"
@@ -184,6 +187,7 @@ function splitLegend(split) {
 // У позапланового немає ні дати, ні планової суми — і прочерк каже про це
 // чесніше, ніж підставлений нуль.
 function receiptCols(split) {
+  const strip = (r) => split.get(r.planned ? `flow:${r.flow_id}` : `receipt:${r.id}`);
   return [
     { key: "name", label: "Джерело", cell: (r) => esc(r.name)
       + (r.planned ? "" : ` <span class="fine muted">позапланово</span>`)
@@ -193,7 +197,7 @@ function receiptCols(split) {
       // лише в сусідньому розділі. kind підставляємо, бо чеклист і так
       // показує САМІ надходження.
       + usesPillsHTML({ kind: "income", uses: r.uses })
-      + splitHTML(split.get(r.planned ? `flow:${r.flow_id}` : `receipt:${r.id}`)) },
+      + splitHTML(strip(r)) },
     { key: "due", label: "Коли", num: true,
       cell: (r) => (r.planned && r.due_date ? esc(dayMonth(r.due_date)) : DASH) },
     { key: "plan", label: "План", num: true,
@@ -202,12 +206,12 @@ function receiptCols(split) {
       ? receiptStateHTML(r)
       : `<span class="pill coupon">${esc(fmtMoney(r.amount))}</span>`) },
     { key: "acts", label: "", cls: "row-actions nowrap", cell: (r) => (r.planned
-      ? (r.receipt ? allocBtn(r.name, r.receipt) : "")
+      ? (r.receipt ? allocBtn(r.name, r.receipt, strip(r)) : "")
         + `<button type="button" class="sm" data-editrec="${r.flow_id}"
            data-month="${esc(r.month)}" aria-label="Вписати суму для «${esc(r.name)}»">✎</button>`
         + (r.receipt ? `<button type="button" class="sm warn" data-delrec="${r.receipt.id}"
            aria-label="Зняти відмітку з «${esc(r.name)}»">✕</button>` : "")
-      : allocBtn(r.name, r)
+      : allocBtn(r.name, r, strip(r))
         + `<button type="button" class="sm" data-editother="${r.id}"
            aria-label="Змінити «${esc(r.name)}»">✎</button>
          <button type="button" class="sm warn" data-delrec="${r.id}"

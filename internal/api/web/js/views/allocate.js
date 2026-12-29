@@ -161,11 +161,14 @@ function goalsSkipHTML(res) {
 }
 
 // Чому розкладається менше, ніж прийшло: сума відмітки валова, а частку в
-// портфель бере бекенд із самого джерела.
+// портфель і витрати місяця знімає бекенд — із самого джерела і його плану.
 function grossHTML(res) {
   if (!res.gross) return "";
-  return `<div class="sub mb-sm">З ${fmtMoney(res.gross)} у портфель за планом іде
-    <b>${fmtMoney(res.amount)}</b> — їх і розкладено.</div>`;
+  const share = res.share ? ` У портфель за планом іде ${fmtMoney(res.share)}.` : "";
+  const spent = res.spent
+    ? ` Мінус ${fmtMoney(res.spent)} витрат і боргів місяця, які припадають на це надходження.` : "";
+  return `<div class="sub mb-sm">Прийшло ${fmtMoney(res.gross)}.${share}${spent}
+    Розкладено <b>${fmtMoney(res.amount)}</b>.</div>`;
 }
 
 function summaryHTML(res) {
@@ -210,8 +213,8 @@ function routedHTML(leg) {
 }
 
 /** Модалка розкладки. amount/currency — сума, що прийшла (у відмітки —
- *  валова: частку в портфель бере бекенд за sourceRef); title — чиї це
- *  гроші, щоб у діалозі було видно, звідки він узявся.
+ *  валова: частку в портфель і витрати місяця знімає бекенд за sourceRef);
+ *  title — чиї це гроші, щоб у діалозі було видно, звідки він узявся.
  *
  *  routed — нога маршруту, якщо модалку відкрито з неї.
  *

@@ -209,7 +209,7 @@ func balancerMonth(doc *state.Doc) *BalancerMonth {
 	}
 	out := &BalancerMonth{
 		Month: p.Month, IncomeUAH: p.IncomeUAH.Add(p.ExtraUAH),
-		SpentUAH: p.ExpenseUAH.Add(p.DebtFromPlanUAH).Add(p.PlannedUAH),
+		SpentUAH: monthSpent(p),
 		Goals:    []BalancerGoal{},
 	}
 	left := p.PlanUAH.Major() - goalsMonthUAH(doc.Goals)
@@ -224,6 +224,28 @@ func balancerMonth(doc *state.Doc) *BalancerMonth {
 	}
 	out.AvailUAH = state.Major(math.Max(0, left), money.UAH)
 	return out
+}
+
+// monthSpent — що місяць забирає ще до резерву, цілей і паперів.
+func monthSpent(p *state.MonthPlan) state.Money {
+	return p.ExpenseUAH.Add(p.DebtFromPlanUAH).Add(p.PlannedUAH)
+}
+
+// monthIncome — надходження місяця: скільки з кожного доходить до портфеля й
+// скільки з того забирають витрати, копійками.
+//
+// Витрати знімаються з усіх надходжень пропорційно: яке саме з них їх
+// оплатить, план не знає. Читачів двоє — смуги під надходженнями (monthSplit)
+// і розкладка (receiptKeep), — і друге правило дало б під одним рядком дві
+// різні суми.
+func monthIncome(items []monthItem, spentUAH state.Money) (in []monthItem, whole, spent []int64) {
+	have, w := int64(0), []float64{}
+	for _, it := range items {
+		if v := int64(math.Round(it.UAH * 100)); !it.Expense && v > 0 {
+			in, whole, w, have = append(in, it), append(whole, v), append(w, float64(v)), have+v
+		}
+	}
+	return in, whole, splitByWeights(min(spentUAH.Minor(), have), w)
 }
 
 // kindBaseUAH — капітал, від якого міряються частки: без резерву й цілей.
@@ -392,8 +414,7 @@ func (e *Engine) MonthSplit(ctx context.Context, now time.Time) (*MonthSplitDoc,
 
 // monthSplit — чиста частина.
 //
-// Витрати знімаються з усіх надходжень пропорційно: яке саме з них їх
-// оплатить, план не знає. Резерв і цілі — лише з тих, кому це дозволено, і
+// Витрати знімає monthIncome. Резерв і цілі — лише з тих, кому це дозволено, і
 // СПЕРШУ з тих, кому більше нікуди: інакше в них лишався б нерозписаний
 // хвіст, поки ту саму частку платить зарплата, якій можна й деінде.
 // Кожен крок ділить ціле число копійок, тож сума смуг дорівнює
@@ -405,12 +426,10 @@ func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
 		return out
 	}
 	out.Month = m.Month
-	in := []monthItem{}
-	left := []int64{}
-	for _, it := range items {
-		if v := int64(math.Round(it.UAH * 100)); !it.Expense && v > 0 {
-			in, left = append(in, it), append(left, v)
-		}
+	in, whole, spent := monthIncome(items, m.SpentUAH)
+	left := make([]int64, len(in))
+	for i := range left {
+		left[i] = whole[i] - spent[i]
 	}
 	// take — зняти total з дозволених, не більше ніж у них лишилось.
 	take := func(total int64, from func(uses string) bool) []int64 {
@@ -437,8 +456,6 @@ func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
 		}
 		return cut
 	}
-	whole := append([]int64{}, left...)
-	spent := take(m.SpentUAH.Minor(), func(string) bool { return true })
 	reserve := takeFor(m.ReserveUAH.Minor(), domain.UsePlanReserve)
 	goals := takeFor(int64(math.Round(goalsMonthUAH(doc.Goals)*100)), domain.UsePlanGoals)
 

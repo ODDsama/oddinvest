@@ -869,6 +869,11 @@ func cardLeftUAH(src *sources, rates fx.Rates, today domain.Date) float64 {
 func plannedInMonth(src *sources, rates fx.Rates, today domain.Date,
 	m int, after domain.Date, from string) float64 {
 
+	if m < 0 {
+		// У минулому не тисне жодна: прострочена вже тисне в поточному, а −1 у
+		// PressMonth — це «сплачена», а не «минулий місяць».
+		return 0
+	}
 	total := 0.0
 	for _, p := range src.planExpenses {
 		if p.PaidFrom != from || p.PressMonth(today) != m {

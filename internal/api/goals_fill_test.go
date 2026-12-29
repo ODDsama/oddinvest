@@ -297,6 +297,8 @@ func TestAllocateTakesPortfolioShareOfSource(t *testing.T) {
 	type alloc struct {
 		Amount    engine.MoneyJSON  `json:"amount"`
 		Gross     *engine.MoneyJSON `json:"gross"`
+		Share     *engine.MoneyJSON `json:"share"`
+		Spent     *engine.MoneyJSON `json:"spent"`
 		AmountUAH float64           `json:"amount_uah"`
 		Reserve   *struct {
 			BookUAH float64 `json:"book_uah"`
@@ -351,8 +353,97 @@ func TestAllocateTakesPortfolioShareOfSource(t *testing.T) {
 	if a := get(`{"amount":"20000"}`); a.AmountUAH != 20_000 || a.Gross != nil {
 		t.Errorf("без посилання: %.2f, уся сума %+v", a.AmountUAH, a.Gross)
 	}
+	// Витрат місяця немає — про них і мови немає.
+	if a := get(`{"amount":"20000","source_ref":"receipt:1"}`); a.Share == nil || a.Share.Amount != "2000.00" || a.Spent != nil {
+		t.Errorf("частка %+v, витрати %+v", a.Share, a.Spent)
+	}
 	// Частка 0 % — розкладати нічого, і це сказано словами.
 	if resp, b := do(t, "POST", srv.URL+"/api/allocate", `{"amount":"30000","source_ref":"receipt:3"}`); resp.StatusCode != http.StatusBadRequest || !strings.Contains(b, "в портфель не йде нічого") {
 		t.Errorf("частка 0 %%: %d %s", resp.StatusCode, b)
+	}
+}
+
+// Витрати місяця розкладка знімає так само, як смуга під рядком: скільки на
+// смузі лишається після витрат, стільки й розкладається, а разом надходження
+// дають рівно план місяця. Доти під зарплатою стояло 12 000, а кнопка поруч
+// розписувала всі 30 000.
+func TestAllocateTakesMonthSpendingLikeStrip(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st) // курс: премія в доларах
+	post := func(path, body string) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+path, body); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	month := string(domain.NewDate(time.Now()))[:7]
+	post("/api/plan/flows", `{"name":"Зарплата","kind":"income","amount":"60000.00","cadence":"month",
+		"from_date":"2026-01-01","invest_pct":"50"}`)
+	post("/api/plan/flows", `{"name":"Комуналка","kind":"expense","amount":"18000.00","cadence":"month",
+		"from_date":"2026-01-01","invest_pct":"100"}`)
+	post("/api/plan/receipts", `{"flow_id":1,"month":"`+month+`","amount":"60000"}`)
+
+	type alloc struct {
+		Amount, Gross, Share, Spent *engine.MoneyJSON
+		AmountUAH                   float64 `json:"amount_uah"`
+	}
+	get := func(ref, amount, cur string) (a alloc) {
+		t.Helper()
+		resp, b := do(t, "POST", srv.URL+"/api/allocate", `{"amount":"`+amount+`","currency":"`+cur+`","source_ref":"`+ref+`"}`)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", ref, resp.StatusCode, b)
+		}
+		if err := json.Unmarshal([]byte(b), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	strips := func() map[string]float64 {
+		t.Helper()
+		var split struct {
+			Sources []struct {
+				Ref   string  `json:"ref"`
+				UAH   float64 `json:"uah"`
+				Spent float64 `json:"spent_uah"`
+			} `json:"sources"`
+		}
+		_, b := do(t, "GET", srv.URL+"/api/month-split", "")
+		if err := json.Unmarshal([]byte(b), &split); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]float64{}
+		for _, s := range split.Sources {
+			out[s.Ref] = s.UAH - s.Spent
+		}
+		return out
+	}
+
+	a := get("receipt:1", "60000", "UAH")
+	if a.AmountUAH != 12_000 || strips()["flow:1"] != 12_000 {
+		t.Errorf("розкладено %.2f, на смузі %.2f, чекали 12 000", a.AmountUAH, strips()["flow:1"])
+	}
+	if a.Gross == nil || a.Share == nil || a.Spent == nil ||
+		a.Gross.Amount != "60000.00" || a.Share.Amount != "30000.00" || a.Spent.Amount != "18000.00" {
+		t.Errorf("пояснення: усе %+v, частка %+v, витрати %+v", a.Gross, a.Share, a.Spent)
+	}
+
+	// Премія бере на себе свою частину витрат, і обидві суми йдуть за смугами.
+	// Долар округлено до цента — у гривні це до 23 копійок.
+	post("/api/plan/receipts", `{"flow_id":0,"month":"`+month+`","name":"Премія","amount":"333.33","currency":"USD","invest_pct":"100"}`)
+	left := strips()
+	salary, bonus := get("receipt:1", "60000", "UAH"), get("receipt:2", "333.33", "USD")
+	if salary.AmountUAH != left["flow:1"] || math.Abs(bonus.AmountUAH-left["receipt:2"]) > 0.23 {
+		t.Errorf("зарплата %.2f, премія %.2f; на смугах %.2f і %.2f",
+			salary.AmountUAH, bonus.AmountUAH, left["flow:1"], left["receipt:2"])
+	}
+	if bonus.Share != nil || bonus.Spent == nil {
+		t.Errorf("премія йде в портфель уся: частка %+v, витрати %+v", bonus.Share, bonus.Spent)
+	}
+
+	// Витрати більші за все, що зайшло: розкладати нічого, і це сказано словами.
+	post("/api/plan/flows", `{"name":"Ремонт","kind":"expense","amount":"90000.00","cadence":"month",
+		"from_date":"2026-01-01","invest_pct":"100"}`)
+	if resp, b := do(t, "POST", srv.URL+"/api/allocate", `{"amount":"60000","source_ref":"receipt:1"}`); resp.StatusCode != http.StatusBadRequest || !strings.Contains(b, "витрати") {
+		t.Errorf("витрати понад дохід: %d %s", resp.StatusCode, b)
 	}
 }

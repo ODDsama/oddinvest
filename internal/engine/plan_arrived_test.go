@@ -212,6 +212,11 @@ func TestReceiptTermsAreOfItsMonth(t *testing.T) {
 	if _, err := st.AddPlanFlow(ctx, was); err != nil {
 		t.Fatal(err)
 	}
+	rent := arrivedFlow(2, "01", 10000, "")
+	rent.Kind, rent.Amount = "expense", 500_000
+	if _, err := st.AddPlanFlow(ctx, rent); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.UpdatePlanFlow(ctx, now); err != nil {
 		t.Fatal(err)
 	}
@@ -243,12 +248,42 @@ func TestReceiptTermsAreOfItsMonth(t *testing.T) {
 		month string
 		uses  string
 		bp    int64
-	}{{"2026-10", domain.UsePlanReserve, 5000}, {"2026-12", domain.UsePlanInvest, 2500},
-		{"2027-01", domain.UsePlanReserve, 5000}} {
-		uses, bp, err := e.ReceiptTerms(ctx, fmt.Sprintf("receipt:%d", ids[c.month]),
+		keep  float64 // 5 000 витрат із 20 000 або 10 000, що йдуть у портфель
+	}{{"2026-10", domain.UsePlanReserve, 5000, 0.75}, {"2026-12", domain.UsePlanInvest, 2500, 0.5},
+		{"2027-01", domain.UsePlanReserve, 5000, 0.75}} {
+		got, err := e.ReceiptTerms(ctx, fmt.Sprintf("receipt:%d", ids[c.month]),
 			time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC))
-		if err != nil || uses != c.uses || bp != c.bp {
-			t.Errorf("%s: дозвіл %q, частка %d (%v), чекали %q і %d", c.month, uses, bp, err, c.uses, c.bp)
+		if want := (ReceiptTerms{c.uses, c.bp, c.keep}); err != nil || got != want {
+			t.Errorf("%s: умови %+v (%v), чекали %+v", c.month, got, err, want)
+		}
+	}
+}
+
+// Витрати знімаються за місяцем ВІДМІТКИ, і минулий рахується так само, як
+// поточний: інакше зарплата, відмічена 31-го, і та сама, відмічена 1-го, дали
+// б дві різні суми. Сплачена разова витрата не тисне ніде — і в минулому
+// місяці теж.
+func TestReceiptKeepTakesSpendingOfItsMonth(t *testing.T) {
+	salary, rent := planFlow(1, "зарплата", "2026-01-10", 60000), planFlow(2, "оренда", "2026-01-05", 18000)
+	salary.InvestBP, rent.Kind = 5000, "expense"
+	src := &sources{
+		planFlows: []store.PlanFlow{salary, rent},
+		planExpenses: []domain.PlanExpense{
+			{Amount: 500_000, Currency: "UAH", PaidFrom: domain.PaidFromPlan, DueDate: "2026-11-20", PaidDate: "2026-11-20"},
+			{Amount: 225_000, Currency: "UAH", PaidFrom: domain.PaidFromPlan, DueDate: "2027-01-20"},
+		},
+	}
+	for id, month := range []string{"2026-11", "2026-12", "2027-01"} {
+		src.planReceipts = append(src.planReceipts,
+			store.PlanReceipt{ID: int64(id + 1), FlowID: 1, Month: month, Amount: 6_000_000, Currency: "UAH"})
+	}
+	// Премія ділить витрати із зарплатою, хоч потоку за нею й немає.
+	src.planReceipts = append(src.planReceipts,
+		store.PlanReceipt{ID: 9, Name: "премія", Month: "2027-01", Amount: 1_500_000, Currency: "UAH", InvestBP: 10000})
+	for i, want := range []float64{0.4, 0.4, 0.55, 0.55} {
+		m := []int{-1, 0, 1, 1}[i]
+		if got := receiptKeep(src, "2026-12-30", m, src.planReceipts[i]); got != want {
+			t.Errorf("відмітка %d (місяць %+d): лишається %v, чекали %v", i, m, got, want)
 		}
 	}
 }

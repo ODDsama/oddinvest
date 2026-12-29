@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -37,11 +38,12 @@ type allocateReq struct {
 	// діяли на мить приходу. Ключ із префіксом, як у смуг під рядками
 	// (GET /api/month-split), — той самий рядок там і там.
 	//
-	// Потрібен заради дозволу (plan_flows.uses, 0041) і частки в портфель
-	// (invest_bp), на яку множиться Amount: «чиї це гроші» відповідає на
-	// питання політики, а «які саме» — на питання джерела, і зводити їх в
-	// одне слово не можна. Порожньо = обмежень немає й розкладається вся
-	// сума: ручну суму, набрану руками, ніхто нічим не позначав.
+	// Потрібен заради дозволу (plan_flows.uses, 0041), частки в портфель
+	// (invest_bp), на яку множиться Amount, і витрат місяця, які з неї
+	// знімаються: «чиї це гроші» відповідає на питання політики, а «які
+	// саме» — на питання джерела, і зводити їх в одне слово не можна.
+	// Порожньо = обмежень немає й розкладається вся сума: ручну суму, набрану
+	// руками, ніхто нічим не позначав.
 	SourceRef string `json:"source_ref,omitempty"`
 	// PickISIN — папір, який людина обрала САМА замість вершини рейтингу.
 	// Той самий вибір, що їде в GET /api/route параметром pick: нога
@@ -67,15 +69,22 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	uses, investBP, err := s.ReceiptTerms(r.Context(), req.SourceRef, now)
+	terms, err := s.ReceiptTerms(r.Context(), req.SourceRef, now)
 	if err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
-	gross := engine.ToMoneyJSON(money.New(minor, cur))
-	if minor = (minor*investBP + 5000) / 10000; minor <= 0 {
+	gross, share := minor, (minor*terms.InvestBP+5000)/10000
+	if share <= 0 {
 		writeErr(w, http.StatusBadRequest,
 			engine.BadRequestf("за планом із цього надходження в портфель не йде нічого"))
+		return
+	}
+	// Частку округлено до копійки ДО витрат: так само її бере смуга, і лише
+	// тоді різниця з нею нульова.
+	if minor = int64(math.Round(float64(share) * terms.Keep)); minor <= 0 {
+		writeErr(w, http.StatusBadRequest,
+			engine.BadRequestf("витрати й борги місяця забирають усе, що звідси йде в портфель"))
 		return
 	}
 	src := engine.AllocFromPlan
@@ -136,14 +145,24 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		engine.ToMoneyJSON(money.New(minor, cur)), amountUAH,
 		engine.AllocAllow{
 			ReserveUAH: engine.ReserveEligibleUAH(doc.Settings, src, amountUAH, principalUAH,
-				engine.SourceCapUAH(uses, domain.UsePlanReserve, amountUAH)),
+				engine.SourceCapUAH(terms.Uses, domain.UsePlanReserve, amountUAH)),
 			GoalsUAH: engine.GoalsEligibleUAH(doc.Settings, src, amountUAH, principalUAH,
-				engine.SourceCapUAH(uses, domain.UsePlanGoals, amountUAH)),
-			Uses:     uses,
+				engine.SourceCapUAH(terms.Uses, domain.UsePlanGoals, amountUAH)),
+			Uses:     terms.Uses,
 			PickISIN: pick,
 		}, cur, s.NPFIDByName(r.Context()))
-	if investBP < 10000 {
-		out.Gross = &gross
+	native := func(v int64) *engine.MoneyJSON {
+		m := engine.ToMoneyJSON(money.New(v, cur))
+		return &m
+	}
+	if minor != gross {
+		out.Gross = native(gross)
+	}
+	if share != gross {
+		out.Share = native(share)
+	}
+	if minor != share {
+		out.Spent = native(share - minor)
 	}
 	out.StampBook()
 	if err := s.Present(r.Context(), &out); err != nil {

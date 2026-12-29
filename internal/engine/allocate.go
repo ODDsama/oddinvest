@@ -320,11 +320,15 @@ func (p *allocPlan) StampBook() {
 }
 
 type allocPlan struct {
-	// Amount — те, що розкладається. Gross — уся сума надходження, коли за
-	// планом у портфель іде лише її частка (ReceiptTerms): без неї з кнопки на
-	// 1 300 $ відкривалась би розкладка 130 $ без жодного пояснення.
+	// Amount — те, що розкладається. Gross — уся сума надходження, коли
+	// розкладається не вся (ReceiptTerms): без неї з кнопки на 1 300 $
+	// відкривалась би розкладка 130 $ без жодного пояснення. Share — частка в
+	// портфель, коли вона менша за сотню; Spent — скільки з неї забирають
+	// витрати місяця.
 	Amount    MoneyJSON     `json:"amount"`
 	Gross     *MoneyJSON    `json:"gross,omitempty"`
+	Share     *MoneyJSON    `json:"share,omitempty"`
+	Spent     *MoneyJSON    `json:"spent,omitempty"`
 	AmountUAH state.Money   `json:"amount_uah"`
 	Reserve   *allocReserve `json:"reserve,omitempty"`
 	// Goals — вирізки цілей, у порядку наповнення. GoalsSkipWhy — чому цілі
@@ -369,15 +373,22 @@ func SourceCapUAH(uses, bucket string, amountUAH float64) float64 {
 	return 0
 }
 
-// ReceiptTerms — умови того надходження, яке розкладають: дозвіл (куди цим
-// грошам можна) і частка в портфель, %×100.
+// ReceiptTerms — умови того надходження, яке розкладають.
+type ReceiptTerms struct {
+	Uses     string  // куди цим грошам можна
+	InvestBP int64   // частка в портфель, %×100
+	Keep     float64 // скільки від неї лишається після витрат місяця, 0…1
+}
+
+// ReceiptTerms — умови надходження за посиланням.
 //
 // Частку розкладка мусить знати, бо відмічають ВАЛОВУ суму — ту, що прийшла
 // на руки. Без частки вся зарплата, з якої в портфель за планом іде десята
 // частина, розписувалась би по паперах цілком, а позначене в модалці лягало
-// б у резерв і цілі від удесятеро більшої суми. План місяця й маршрут
-// множать на ту саму частку самі. Порожнє посилання — ручна сума або виплата
-// портфеля: вона вкладається вся.
+// б у резерв і цілі від удесятеро більшої суми. І витрати місяця — з того
+// самого доводу: їх платять із цих грошей, тож до паперів доходить лише
+// решта. План місяця й маршрут знімають і те, й те самі. Порожнє посилання —
+// ручна сума або виплата портфеля: вона вкладається вся.
 //
 // Читає СХОВИЩЕ, а не тіло запиту, і це не педантизм: дозвіл вирішує, чи
 // піде вирізка в подушку, тож взяти його зі сторінки означало б дати
@@ -387,62 +398,96 @@ func SourceCapUAH(uses, bucket string, amountUAH float64) float64 {
 // тут був би найгіршим виглядом збою: розкладка виглядала б звичайною й
 // різала б подушку з грошей, яким це заборонено.
 //
-// Обидві умови читаються НА МИТЬ ПРИХОДУ, тим самим правилом, що й план
+// Умови читаються НА МИТЬ ПРИХОДУ, тим самим правилом, що й план
 // місяця (planFlowsOfMonth): надходження, яке вже прийшло, розкладають за
 // умовами, що діяли тоді, а не за пізнішою правкою потоку. Інакше плитка
 // місяця обіцяла б подушці частку зі старого дозволу, а розкладка тих самих
 // грошей різала б за новим.
-func (e *Engine) ReceiptTerms(ctx context.Context, ref string, now time.Time) (string, int64, error) {
+func (e *Engine) ReceiptTerms(ctx context.Context, ref string, now time.Time) (ReceiptTerms, error) {
+	var none ReceiptTerms
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return "", 10000, nil
+		return ReceiptTerms{InvestBP: 10000, Keep: 1}, nil
 	}
-	receipts, err := e.st.ListPlanReceipts(ctx)
-	if err != nil {
-		return "", 0, err
-	}
-	today := domain.NewDate(now)
 	id, err := strconv.ParseInt(strings.TrimPrefix(ref, allocRefReceipt), 10, 64)
 	if err != nil || id <= 0 || !strings.HasPrefix(ref, allocRefReceipt) {
-		return "", 0, BadRequestf("джерело розкладки: %q не схоже на %s<id>", ref, allocRefReceipt)
+		return none, BadRequestf("джерело розкладки: %q не схоже на %s<id>", ref, allocRefReceipt)
 	}
-	at := slices.IndexFunc(receipts, func(rc store.PlanReceipt) bool { return rc.ID == id })
+	today := domain.NewDate(now)
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return none, err
+	}
+	at := slices.IndexFunc(src.planReceipts, func(rc store.PlanReceipt) bool { return rc.ID == id })
 	if at < 0 {
-		return "", 0, fmt.Errorf("відмітка надходження %d %w", id, store.ErrNotFound)
+		return none, fmt.Errorf("відмітка надходження %d %w", id, store.ErrNotFound)
 	}
-	rc := receipts[at]
-	// Привʼязана відмітка своїх колонок не читає — умови їй задає потік. Та
-	// сама підстановка, що в ReceiptRows, і без неї «інше» й «зарплата»
-	// відповідали б на дозвіл по-різному.
-	if rc.FlowID == 0 {
-		return rc.Uses, rc.InvestBP, nil
-	}
+	rc := src.planReceipts[at]
 	// Місяць — самої відмітки: чеклист гортається назад, і жовтневу зарплату
-	// розкладають за жовтневою часткою.
+	// розкладають за жовтневою часткою і з жовтневими витратами.
 	d, err := domain.ParseDate(rc.Month + "-01")
 	if err != nil {
-		return "", 0, err
+		return none, err
 	}
-	flows, err := e.st.ListPlanFlows(ctx)
-	if err != nil {
-		return "", 0, err
-	}
+	m := MonthOffsetRaw(today, d)
 	// Журнал ЦІЛКОМ, як і в списку відміток, над яким стоїть кнопка. Відмітити
 	// можна й наперед, до початку місяця, тож вікно «від першого числа»
 	// губило ревізію, що діяла тоді, — і розкладка брала не ту частку, яку
 	// показує рядок.
-	revs, err := e.st.ListPlanFlowRevisions(ctx, time.Time{})
-	if err != nil {
-		return "", 0, err
+	if src.planRevs, err = e.st.ListPlanFlowRevisions(ctx, time.Time{}); err != nil {
+		return none, err
+	}
+	current := src.planFlows
+	flows := planFlowsOfMonth(current, src.planRevs, NewPlanMarks(src.planReceipts), today, m)
+	if m != 0 {
+		// Потоки «на мить приходу» monthItems бере сам лише для поточного
+		// місяця, для решти читає таблицю як є.
+		src.planFlows = flows
+	}
+	keep := receiptKeep(src, today, m, rc)
+	// Привʼязана відмітка своїх колонок не читає — умови їй задає потік. Та
+	// сама підстановка, що в ReceiptRows, і без неї «інше» й «зарплата»
+	// відповідали б на дозвіл по-різному.
+	if rc.FlowID == 0 {
+		return ReceiptTerms{rc.Uses, rc.InvestBP, keep}, nil
 	}
 	// Запасний — теперішній потік: заведений уже після місяця відмітки, він у
 	// плані того місяця не значиться (так само в ReceiptRows).
-	for _, f := range slices.Concat(planFlowsOfMonth(flows, revs, NewPlanMarks(receipts), today, MonthOffsetRaw(today, d)), flows) {
+	for _, f := range slices.Concat(flows, current) {
 		if f.ID == rc.FlowID {
-			return f.Uses, f.InvestBP, nil
+			return ReceiptTerms{f.Uses, f.InvestBP, keep}, nil
 		}
 	}
-	return "", 0, fmt.Errorf("джерело доходу %d %w", rc.FlowID, store.ErrNotFound)
+	return none, fmt.Errorf("джерело доходу %d %w", rc.FlowID, store.ErrNotFound)
+}
+
+// receiptKeep — яка частина надходження лишається після витрат його місяця.
+//
+// Поділ той самий, що в смуги під рядком (monthIncome), тож сума розкладки
+// дорівнює смузі без шматка витрат. Доти розкладка витрат не бачила: під
+// зарплатою стояло 12 000, а кнопка поруч розписувала 30 000.
+//
+// МИНУЛИЙ МІСЯЦЬ — ТАК САМО, хоч смуги там немає. Грудневу зарплату,
+// відмічену 2 січня, зменшили грудневі витрати; без них сума за одну ніч
+// зросла б удвоє.
+//
+// УЖЕ РОЗКЛАДЕНОГО НЕ ПЕРЕРАХОВУЄМО. Частка береться з теперішнього плану,
+// тож премія чи витрата, записана після того, як аванс розклали, зсуває її
+// лише для наступних. Журналу «що з чого розкладено» немає, і заводити його
+// заради цього означало б другий облік тих самих грошей.
+func receiptKeep(src *sources, today domain.Date, m int, rc store.PlanReceipt) float64 {
+	key := fmt.Sprintf("%s%d", allocRefReceipt, rc.ID)
+	if rc.FlowID != 0 {
+		key = fmt.Sprintf("%s%d", allocRefFlow, rc.FlowID)
+	}
+	plan := buildMonthPlan(src, src.rates, today, m, 0, "")
+	in, whole, spent := monthIncome(monthItems(src, src.rates, today, m, ""), monthSpent(plan))
+	for i := range in {
+		if in[i].Ref == key {
+			return float64(whole[i]-spent[i]) / float64(whole[i])
+		}
+	}
+	return 1
 }
 
 // NPFIDByName — id рахунків НПФ за назвою.
