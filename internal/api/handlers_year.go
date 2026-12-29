@@ -9,7 +9,7 @@
 //
 //   - хітмап днів (Days) — кожен день року з рухом грошей і рівень
 //     інтенсивності, порахований ТУТ, а не в браузері (CLAUDE.md §5);
-//   - зароблене окремо від поверненого тіла — з ознаки Principal.
+//   - смужка місяців (Months) і найкращий серед них.
 //
 // Чого тут свідомо НЕМАЄ: податку. Податковий звіт уже є окремою
 // ручкою з власним курсом на дату події (/api/tax); сторінка складає їх
@@ -37,7 +37,8 @@ type yearMonth struct {
 	// перекладається курсом свого кінця, поточний — сьогоднішнім.
 	Month      string      `json:"month" money:"asof"`
 	ContribUAH state.Money `json:"contributed_uah"`
-	IncomeUAH  state.Money `json:"income_uah"`
+	// IncomeUAH — без повернутого тіла, як і в підсумку того місяця.
+	IncomeUAH state.Money `json:"income_uah"`
 	// TargetUAH/Known/Hit — з тієї самої смужки серії, що у «Звичці»:
 	// ціль ТОГО місяця зі знімка, і Known:false означає «судити нічим»,
 	// а не «повз».
@@ -47,17 +48,20 @@ type yearMonth struct {
 }
 
 // yearDay — один день із рухом грошей. Lvl — рівень інтенсивності 1..4
-// за квартилями суми |подушка й цілі|+|дохід|+|покупка| серед активних
+// за квартилями суми |подушка й цілі|+|надійшло|+|покупка| серед активних
 // днів року; нуль не буває (дні без руху в списку відсутні).
 //
 // OutsideUAH, а не «внесено»: з ревізії 2026-10-03 внесок — це нетто на
 // межі інструмента (покупки мінус виплати), тобто він уже складається з
 // двох полів поруч. Окремим полем лишились лише рухи подушки й цілей, і
 // назва «contributed» обіцяла б більше, ніж поле несе.
+//
+// ReceivedUAH — усе, що того дня надійшло, РАЗОМ із повернутим тілом:
+// хітмап міряє рух, а не заробіток, і день погашення — найбільший рух.
 type yearDay struct {
 	Date        string      `json:"date" money:"asof"`
 	OutsideUAH  state.Money `json:"outside_uah,omitzero"`
-	IncomeUAH   state.Money `json:"income_uah,omitzero"`
+	ReceivedUAH state.Money `json:"received_uah,omitzero"`
 	PurchaseUAH state.Money `json:"purchased_uah,omitzero"`
 	Lvl         int         `json:"lvl"`
 }
@@ -77,12 +81,8 @@ type yearResp struct {
 	// Years — які роки є взагалі: від першого руху грошей до сьогодні.
 	Years []int `json:"years"`
 
-	Money periodMoney `json:"money"`
-	// EarnedUAH — дохід БЕЗ повернутого тіла; PrincipalUAH — саме тіло
-	// (погашення ОВДП, тіло вкладу). Разом вони і є Money.IncomeUAH.
-	EarnedUAH    state.Money `json:"earned_uah"`
-	PrincipalUAH state.Money `json:"principal_uah,omitzero"`
-	IdleUAH      state.Money `json:"idle_uah"`
+	Money   periodMoney `json:"money"`
+	IdleUAH state.Money `json:"idle_uah"`
 
 	Structure     *periodStructure `json:"structure,omitempty"`
 	StructureNote string           `json:"structure_note,omitempty"`
@@ -143,12 +143,11 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		Year: year, From: string(from), To: string(to),
 		Partial: to.After(today),
 		Years:   yearsOf(events, snaps, today),
-		Money:   periodMoneyOf(sum, sum.IncomeUAH, sum.PurchaseUAH, sum.OutsideUAH),
+		Money:   periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH),
 		Months:  []yearMonth{},
 		Days:    []yearDay{},
 	}
 
-	var earned, principal int64
 	var income, buys []domain.CashEvent
 	byDay := map[string]*yearDay{}
 	byMonthIncome := map[string]int64{}
@@ -161,13 +160,10 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		switch e.Kind {
 		case engine.FlowIncome:
 			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.UAH})
-			if e.Principal {
-				principal += e.UAH
-			} else {
-				earned += e.UAH
+			if !e.Principal {
+				byMonthIncome[string(e.Date)[:7]] += e.UAH
 			}
-			d.IncomeUAH = d.IncomeUAH.Add(state.Minor(e.UAH, money.UAH))
-			byMonthIncome[string(e.Date)[:7]] += e.UAH
+			d.ReceivedUAH = d.ReceivedUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowPurchase:
 			buys = append(buys, domain.CashEvent{Date: e.Date, Amount: -e.UAH})
 			d.PurchaseUAH = d.PurchaseUAH.Add(state.Minor(e.UAH, money.UAH))
@@ -179,8 +175,6 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 			}
 		}
 	}
-	out.EarnedUAH = state.Minor(earned, money.UAH)
-	out.PrincipalUAH = state.Minor(principal, money.UAH)
 	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(income, buys)), money.UAH)
 	out.Days = heatDays(byDay)
 
@@ -222,7 +216,7 @@ func heatDays(byDay map[string]*yearDay) []yearDay {
 	out := make([]yearDay, 0, len(byDay))
 	mags := make([]float64, 0, len(byDay))
 	for _, d := range byDay {
-		mag := math.Abs(d.OutsideUAH.Major()) + math.Abs(d.IncomeUAH.Major()) + math.Abs(d.PurchaseUAH.Major())
+		mag := math.Abs(d.OutsideUAH.Major()) + math.Abs(d.ReceivedUAH.Major()) + math.Abs(d.PurchaseUAH.Major())
 		if mag == 0 {
 			continue
 		}
@@ -239,7 +233,7 @@ func heatDays(byDay map[string]*yearDay) []yearDay {
 	}
 	q1, q2, q3 := q(0.25), q(0.5), q(0.75)
 	for i := range out {
-		mag := math.Abs(out[i].OutsideUAH.Major()) + math.Abs(out[i].IncomeUAH.Major()) + math.Abs(out[i].PurchaseUAH.Major())
+		mag := math.Abs(out[i].OutsideUAH.Major()) + math.Abs(out[i].ReceivedUAH.Major()) + math.Abs(out[i].PurchaseUAH.Major())
 		switch {
 		case mag > q3:
 			out[i].Lvl = 4

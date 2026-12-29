@@ -76,13 +76,15 @@ function headHTML(month) {
 /** Плитки: чим місяць закінчився і що його зрушило. */
 function tilesHTML(p) {
   const cap = (p.structure && p.structure.rows || []).find((r) => r.key === "capital");
+  const principal = p.money.principal_uah > 0
+    ? `<div class="sub">і ${fmtUAH(p.money.principal_uah)} повернуто тіла</div>` : "";
   const idle = p.idle_uah > 0
-    ? `<div class="sub">${fmtUAH(p.idle_uah)} з доходу до кінця місяця не пішло в діло</div>` : "";
+    ? `<div class="sub">${fmtUAH(p.idle_uah)} із того, що надійшло, до кінця місяця не пішло в діло</div>` : "";
   return `<div class="tiles flush">
     ${cap
     ? tile("Капітал на кінець", fmtUAH(cap.after), `<div class="sub">${signed(cap.delta)} за місяць</div>`)
     : tile("Капітал на кінець", "—", "<div class=\"sub\">знімків за цей місяць немає</div>")}
-    ${tile("Надійшло доходу", fmtUAH(p.money.income_uah), idle)}
+    ${tile("Надійшло доходу", fmtUAH(p.money.income_uah), principal + idle)}
     ${tile("Внесено своїх", fmtUAH(p.money.own_uah != null ? p.money.own_uah : p.money.contributed_uah),
     (p.plan ? `<div class="sub">${pct(p.plan.done_pct, 0)} від цілі ${fmtUAH(p.plan.target_uah)}</div>`
       : `<div class="sub">${esc(p.plan_note || "")}</div>`)

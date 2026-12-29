@@ -280,9 +280,9 @@ func onlyOpening(t *testing.T, e *Engine, doc *state.Doc) {
 		t.Fatal(err)
 	}
 	sum := SummarizeCash(ev, "1970-01-01", domain.NewDate(time.Now()))
-	if sum.IncomeUAH != 0 || sum.PurchaseUAH != 0 || sum.OutsideUAH != 100_000_00 {
-		t.Errorf("рух грошей: дохід %d, покупки %d, у резерв %d — чекали лише відкриття 10000000 (%+v)",
-			sum.IncomeUAH, sum.PurchaseUAH, sum.OutsideUAH, sum.Rows)
+	if sum.IncomeUAH != 0 || sum.PrincipalUAH != 0 || sum.PurchaseUAH != 0 || sum.OutsideUAH != 100_000_00 {
+		t.Errorf("рух грошей: дохід %d, тіло %d, покупки %d, у резерв %d — чекали лише відкриття 10000000 (%+v)",
+			sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH, sum.Rows)
 	}
 	if got := doc.UninvestedUAH.Minor(); got != 0 {
 		t.Errorf("дохід чекає %d — гроші погашеного вкладу подушки стали вільними", got)

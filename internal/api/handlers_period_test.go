@@ -10,6 +10,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -60,6 +61,42 @@ func TestPeriodMoneyIsNetAtInstrumentBoundary(t *testing.T) {
 	if sep.IncomeUAH.Major() != 827.5 || sep.ContribUAH.Major() != -827.5 {
 		t.Errorf("вересень: дохід %v, внесено %v; чекали 827.50 і −827.50",
 			sep.IncomeUAH.Major(), sep.ContribUAH.Major())
+	}
+}
+
+// Погашення — не дохід: купон іде в дохід місяця, а тіло стоїть поруч.
+//
+// Доти березень із купоном на 827,50 і погашенням на 10 000 показував
+// 10 827,50 доходу — і в «Місяці», і рядком року, — хоч зароблено лише
+// купон. Внесене від поділу не рухається: обидві частини вийшли з
+// портфеля, і рядки виписки мусять у нього скластись.
+func TestRedemptionIsNotIncome(t *testing.T) {
+	srv, st := testServer(t)
+	seedRedemptionMonth(t, st)
+
+	m := periodOf(t, srv.URL, "2026-03").Money
+	if m.IncomeUAH.Major() != 827.5 || m.PrincipalUAH.Major() != 10_000 {
+		t.Errorf("березень: дохід %v, тіло %v; чекали 827.50 і 10 000",
+			m.IncomeUAH.Major(), m.PrincipalUAH.Major())
+	}
+	if want := 3_000 - 827.5 - 10_000; m.ContribUAH.Major() != want ||
+		m.PurchaseUAH.Major()-m.IncomeUAH.Major()-m.PrincipalUAH.Major() != want {
+		t.Errorf("рядки %v − %v − %v не сходяться у внесене %v (чекали %v)", m.PurchaseUAH.Major(),
+			m.IncomeUAH.Major(), m.PrincipalUAH.Major(), m.ContribUAH.Major(), want)
+	}
+
+	var row *yearMonth
+	months := yearOf(t, srv.URL, "2026").Months
+	for i := range months {
+		if months[i].Month == "2026-03" {
+			row = &months[i]
+		}
+	}
+	if row == nil {
+		t.Fatalf("березня серед місяців року немає: %+v", months)
+	}
+	if row.IncomeUAH != m.IncomeUAH {
+		t.Errorf("дохід березня: у році %v, у підсумку місяця %v", row.IncomeUAH.Major(), m.IncomeUAH.Major())
 	}
 }
 
@@ -222,6 +259,32 @@ func seedPeriodMonth(t *testing.T, st *store.Store) {
 		if _, err := st.AddLot(ctx, l); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// seedRedemptionMonth — березень 2026: купон на 827,50, погашення на 10 000
+// і нова покупка на 3 000. Знімок із ціллю потрібен смужці місяців року.
+func seedRedemptionMonth(t *testing.T, st *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	const isin = "UA4000111111"
+	secs := []nbu.Security{{
+		Bond: domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1655, Maturity: "2026-03-18"},
+		Payments: []domain.Payment{
+			{ISIN: isin, PayDate: "2026-03-18", Type: domain.PayCoupon, PerBond: money.New(82_75, money.UAH)},
+			{ISIN: isin, PayDate: "2026-03-18", Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)},
+		},
+	}}
+	if err := st.ReplaceDirectory(ctx, secs, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 10, PricePerBond: money.New(1000_00, money.UAH),
+		BuyDate: "2026-01-20", Channel: "inzhur"}); err != nil {
+		t.Fatal(err)
+	}
+	fundOp(t, st, "2026-03-20", domain.FundBuy, 3_000_00)
+	if err := st.SaveSnapshot(ctx, store.Snapshot{Date: "2026-03-31", MonthTargetUAH: 5_000_00}); err != nil {
+		t.Fatal(err)
 	}
 }
 

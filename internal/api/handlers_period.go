@@ -44,10 +44,13 @@ import (
 //
 // Залишку на початок і кінець, конвертацій і поповнень тут немає:
 // рахунків застосунок не веде (ревізія 2026-10-03). Тотожність тепер
-// така: внесено в інструменти = куплено − виплати й виходи.
+// така: внесено в інструменти = куплено − дохід − повернуте тіло.
 type periodMoney struct {
-	IncomeUAH   state.Money `json:"income_uah"`
-	PurchaseUAH state.Money `json:"purchased_uah"`
+	// IncomeUAH — заробіток; тіло погашень і вкладів — поруч, своїм полем:
+	// гроші, що повернулись, доходом не є.
+	IncomeUAH    state.Money `json:"income_uah"`
+	PrincipalUAH state.Money `json:"principal_uah,omitzero"`
+	PurchaseUAH  state.Money `json:"purchased_uah"`
 	// ContribUAH — внесено в інструменти нетто; OutsideUAH — у подушку й
 	// цілі; OwnUAH — «внесено своїх» разом, те саме означення, що в плитки
 	// «Цей місяць».
@@ -62,9 +65,10 @@ func periodMoneyOf(sum interface {
 	Major(int64) float64
 	ContribUAH() int64
 	OwnUAH() int64
-}, income, purchase, outside int64) periodMoney {
+}, income, principal, purchase, outside int64) periodMoney {
 	return periodMoney{
-		IncomeUAH: state.Major(sum.Major(income), money.UAH),
+		IncomeUAH:    state.Major(sum.Major(income), money.UAH),
+		PrincipalUAH: state.Major(sum.Major(principal), money.UAH),
 		// Знак перевертається тут: у підсумку покупки віднімаються, і мінус
 		// на мінусі читався б як помилка.
 		PurchaseUAH: state.Major(sum.Major(-purchase), money.UAH),
@@ -149,12 +153,13 @@ type periodResp struct {
 	From string `json:"from"`
 	// To — дата області для решти сум (present: asof): гроші періоду й
 	// простій перекладаються курсом КІНЦЯ періоду. Один курс на всю
-	// виписку, інакше тотожність «відкриття + дохід − покупки = закриття»
-	// не сходилась би; що всередині місяця курс ходив — свідоме наближення.
+	// виписку, інакше тотожність «куплено − дохід − тіло = внесено» не
+	// сходилась би; що всередині місяця курс ходив — свідоме наближення.
 	To    string      `json:"to" money:"asof"`
 	Money periodMoney `json:"money"`
-	// IdleUAH — скільки з доходу, що надійшов У ЦЬОМУ місяці, до кінця
-	// місяця не пішло в діло. Саме місячна відповідь, а не всесвітня:
+	// IdleUAH — скільки з того, що надійшло У ЦЬОМУ місяці (дохід разом із
+	// повернутим тілом: купує й те, й те), до кінця місяця не пішло в діло.
+	// Саме місячна відповідь, а не всесвітня:
 	// гроші могли піти в діло наступного числа, і рядок каже про місяць,
 	// а не про долю цих грошей узагалі.
 	IdleUAH       state.Money      `json:"idle_uah"`
@@ -232,7 +237,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := engine.SummarizeCash(events, from, to)
 	out := periodResp{From: string(from), To: string(to),
-		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PurchaseUAH, sum.OutsideUAH)}
+		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH)}
 
 	income, buys := idleInputs(sum.Rows)
 	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(income, buys)), money.UAH)

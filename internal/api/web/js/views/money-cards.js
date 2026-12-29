@@ -693,7 +693,8 @@ export function flowHTML(f) {
   // Знак тут не арифметика, а НАПРЯМ.
   const lines = [
     { label: "Куплено (мінус продажі)", uah: f.purchased_uah, sign: "" },
-    { label: "− надійшло виплат", uah: f.income_uah, sign: "−" },
+    { label: "− надійшло доходу", uah: f.income_uah, sign: "−" },
+    f.principal_uah ? { label: "− повернуто тіла", uah: f.principal_uah, sign: "−" } : null,
     { label: "= внесено в інструменти", uah: f.contributed_uah, sign: f.contributed_uah < 0 ? "−" : "" },
     f.outside_uah
       ? { label: "± у резерв і цілі", uah: f.outside_uah, sign: f.outside_uah > 0 ? "+" : "−" }

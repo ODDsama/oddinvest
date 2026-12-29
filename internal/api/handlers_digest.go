@@ -131,20 +131,12 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	fromD := domain.Date(st.FromDate)
 	sum := engine.SummarizeCash(events, fromD, today)
 
-	// Тіло погашення НЕ дохід: це повернення власних грошей. Капітал без
-	// рахунків від нього падає, і те саме падіння стоїть у «Своїх грошах»
-	// мінусом — тож причини й далі складаються в зміну. Той самий поділ,
-	// що в «Рік у цифрах» (buildYear).
-	var principal int64
-	for _, e := range sum.Rows {
-		if e.Principal {
-			principal += e.UAH
-		}
-	}
-	earned := sum.IncomeUAH - principal
-
+	// Тіло погашення НЕ дохід: це повернення власних грошей, і в IncomeUAH
+	// його немає. Капітал без рахунків від нього падає, і те саме падіння
+	// стоїть у «Своїх грошах» мінусом — тож причини й далі складаються в
+	// зміну.
 	fx, fxWhy := s.DigestFX(ctx, doc, fromD)
-	own, income := sum.Major(sum.OwnUAH()), sum.Major(earned)
+	own, income := sum.Major(sum.OwnUAH()), sum.Major(sum.IncomeUAH)
 
 	out.Causes = []digestCause{
 		{Key: "own", Label: "Свої гроші", UAH: state.Major(own, money.UAH), Measured: true,

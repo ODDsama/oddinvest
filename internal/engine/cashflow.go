@@ -368,8 +368,13 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 // Знаки сирі, як у самих подіях: покупка від'ємна. Перевертає її той, хто
 // показує.
 type cashSummary struct {
-	IncomeUAH   int64
-	PurchaseUAH int64
+	// IncomeUAH — заробіток: купони, дивіденди, відсотки. PrincipalUAH —
+	// повернуте тіло. Поля два, а не сума з уточненням: доки тіло лежало в
+	// доході, вирахувати його мусив кожен читач сам, і місяць із погашенням
+	// показував власні гроші заробітком.
+	IncomeUAH    int64
+	PrincipalUAH int64
+	PurchaseUAH  int64
 	// OutsideUAH — у подушку й цілі, нетто.
 	OutsideUAH int64
 	Rows       []FlowEvent
@@ -377,7 +382,7 @@ type cashSummary struct {
 
 // ContribUAH — внесено в інструменти нетто: покупки мінус виплати й
 // виходи. Не поле, а вираз: збережене поле можна забути оновити.
-func (c cashSummary) ContribUAH() int64 { return -(c.IncomeUAH + c.PurchaseUAH) }
+func (c cashSummary) ContribUAH() int64 { return -(c.IncomeUAH + c.PrincipalUAH + c.PurchaseUAH) }
 
 // OwnUAH — свої гроші за проміжок: інструменти плюс подушка й цілі. Те
 // саме означення, що в плитки «Цей місяць» (state_month.go).
@@ -395,7 +400,11 @@ func SummarizeCash(events []FlowEvent, from, to domain.Date) cashSummary {
 		}
 		switch e.Kind {
 		case FlowIncome:
-			out.IncomeUAH += e.UAH
+			if e.Principal {
+				out.PrincipalUAH += e.UAH
+			} else {
+				out.IncomeUAH += e.UAH
+			}
 		case FlowPurchase:
 			out.PurchaseUAH += e.UAH
 		case FlowOutside:
