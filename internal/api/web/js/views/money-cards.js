@@ -104,6 +104,13 @@ export function reserveTilesHTML(ctx) {
       <div class="note">${enough
     ? `резерв зібраний${r.uah > r.target_uah ? ` — з перевищенням на ${fmtUAH(r.uah - r.target_uah)}` : ""}`
     : `до цілі ще ${fmtUAH(r.gap_uah || 0)} · ціль ${fmtUAH(r.target_uah || 0)}`}</div>` : ""}
+    ${r.gap_uah > 0 && set.reserve_fill_share_pct > 0 && !r.fill_month_uah
+    // Розрив є, стеля стоїть, а поради «поповнити» немає — без цього рядка
+    // мовчання читається як поломка. Причину не вгадуємо: це буває і частка
+    // чи дозвіл джерела (законне рішення), і витрата, що зʼїла місяць.
+    ? `<div class="note">План цього місяця грошей у резерв не дає. Скільки з доходу йде в портфель
+      і чи можна з нього в резерв — у <a class="lnk" href="${routeFor("plan/inflow/main")}">джерелах доходу</a>;
+      могли забрати місяць і <a class="lnk" href="${routeFor("plan/expenses/main")}">планові витрати</a>.</div>` : ""}
     ${debtCoverHTML(r)}
     ${reserveLoansHTML(r)}
     ${places.length ? `<div class="note">Де лежить: ${places.map(([p, v]) =>

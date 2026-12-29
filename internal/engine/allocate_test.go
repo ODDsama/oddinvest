@@ -6,6 +6,7 @@ import (
 
 	money "github.com/Rhymond/go-money"
 
+	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 )
@@ -229,6 +230,54 @@ func TestAllocateWithoutKindTargets(t *testing.T) {
 	}
 	if got.RestUAH.Major() != 5000 {
 		t.Errorf("залишок %.2f, чекали всі 5000", got.RestUAH.Major())
+	}
+}
+
+// Гроші, яким можна лише в резерв чи цілі, а план туди нічого не дає (частка
+// джерела 0 %, цілі на паузі через борг). Доти відповідь була двома
+// неправдами: «вони своє вже взяли», хоч не взяли нічого, і «довідник
+// порожній або без цін», хоч ціни є і взагалі ні до чого.
+func TestAllocateSavingsOnlyNamesRealReason(t *testing.T) {
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)},
+		&state.Reserve{GapUAH: state.Major(50_000, money.UAH)})
+	for uses, where := range map[string]string{
+		domain.UsePlanReserve + "," + domain.UsePlanGoals: "лише резерв і цілі,",
+		domain.UsePlanReserve:                             "лише резерв,",
+		domain.UsePlanGoals:                               "лише цілі,",
+	} {
+		got := AllocatePlan(doc, []suggestion{bondSug("UA0001", 1000, money.UAH)},
+			allocRates, ToMoneyJSON(money.New(500_000, money.UAH)), 5000,
+			AllocAllow{Uses: uses}, money.UAH, nil)
+		if got.RestUAH.Major() != 5000 || got.RestWhy != "" {
+			t.Errorf("%s: залишок %.2f, причина %q — ціни тут ні до чого", uses, got.RestUAH.Major(), got.RestWhy)
+		}
+		if !strings.Contains(got.Note, where) || !strings.Contains(got.Note, "більше нічого не йде") {
+			t.Errorf("%s: пояснення %q", uses, got.Note)
+		}
+	}
+	// Резерв мовчить через політику (стеля джерела нульова, а поповнити є що):
+	// це вже сказано, і «за планом нічого не йде» поруч було б неправдою.
+	doc.Reserve.FillNowUAH = state.Major(5_000, money.UAH)
+	got := AllocatePlan(doc, nil, allocRates, ToMoneyJSON(money.New(500_000, money.UAH)), 5000,
+		AllocAllow{Uses: domain.UsePlanReserve}, money.UAH, nil)
+	if got.ReserveSkipWhy == "" || strings.Contains(got.Note, "за планом") {
+		t.Errorf("політика: %q, пояснення %q", got.ReserveSkipWhy, got.Note)
+	}
+}
+
+// Усе забрав резерв другим проходом — так і сказано, а не «гроші чекають»:
+// чекати вже нічому.
+func TestAllocateAllToReserveLeavesNothingWaiting(t *testing.T) {
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)},
+		&state.Reserve{GapUAH: state.Major(50_000, money.UAH), FillFromUAH: state.Major(50_000, money.UAH)})
+	got := AllocatePlan(doc, []suggestion{bondSug("UA0001", 1000, money.UAH)},
+		allocRates, ToMoneyJSON(money.New(50_000, money.UAH)), 500,
+		AllocAllow{ReserveUAH: 500, GoalsUAH: 500}, money.UAH, nil)
+	if got.Reserve == nil || got.Reserve.AmountUAH.Major() != 500 || !got.RestUAH.IsZero() {
+		t.Fatalf("резерв мав добрати всі 500: %+v, залишок %.2f", got.Reserve, got.RestUAH.Major())
+	}
+	if !strings.Contains(got.Note, "пішло в резерв") {
+		t.Errorf("пояснення %q, а гроші вже в резерві", got.Note)
 	}
 }
 
