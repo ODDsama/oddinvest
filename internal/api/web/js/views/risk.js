@@ -5,7 +5,7 @@ import {
   esc, curSym, dayMonth, pct, pp, uah2 as fmtUAH, cur2 as fmtCur,
   fundsCost, marketCostUAH,
 } from "../format.js";
-import { eq } from "../currency.js";
+import { BOOK, currency, eq } from "../currency.js";
 import { infoBtn } from "../info.js";
 import { opsGrid } from "../grid.js";
 import { svgBars, svgGrouped, fluid } from "../charts.js";
@@ -126,8 +126,8 @@ function splitNote(sp) {
     ${fmtUAH(sp.promised_uah)}</div>`;
 }
 
-// Плитки дохідностей. Головне число всюди РЕАЛЬНЕ — те саме, що в
-// таблиці позицій нижче; номінальне лишається під ним дрібним.
+// Плитки дохідностей. Головне число — номінальне, реальна під ним дрібним:
+// та сама пара, що в таблиці позицій нижче (довід при yieldPair).
 //
 // Доти плитки показували самі номінальні, а таблиця під ними — самі
 // реальні, тож той самий фонд стояв на екрані двома різними числами
@@ -166,7 +166,7 @@ export function yieldTilesHTML(ctx) {
   const totalTile = !tot ? "" : (tot.xirr_pct != null
     ? tile(`Заробило ${infoBtn("xirr")}`, pct(tot.xirr_pct, 2),
         `<div class="sub">${fmtUAH(tot.gain_uah)} · ${pct(tot.gain_pct, 2)} від вкладеного</div>
-         <div class="sub-xs">усе разом, у гривні за курсом на дату кожного руху${
+         <div class="sub-xs">усе разом, за курсом на дату кожного руху${
   tot.fx_max_lag_days > 0 ? ` · найстаріший курс відстав на ${tot.fx_max_lag_days} дн.` : ""}</div>`)
     : tile(`Заробило ${infoBtn("xirr")}`, fmtUAH(tot.gain_uah),
         `<div class="sub">${pct(tot.gain_pct, 2)} від вкладеного, НЕ в річних</div>
@@ -182,6 +182,11 @@ export function yieldTilesHTML(ctx) {
   // Коли зведеного немає (курсу на дату якогось руху не знайшлось),
   // валютні лишаються: краще розріз, ніж порожньо.
   const showPerCur = !tot || Object.keys(rz).length > 1;
+  // У доларовій звітності головне число плитки — вже реальне, а в таблиці
+  // нижче великим стоїть номінал самого паперу: без підпису ті самі ОВДП
+  // показували б 10,8 % і 16,8 % без жодного пояснення.
+  const afterDeval = (basis) => [basis, currency() === BOOK ? "" : "після знецінення гривні"]
+    .filter(Boolean).join(" · ");
   const xirrTiles = !showPerCur ? "" : Object.keys(rz).length
     ? Object.entries(rz).map(([c, r]) => (xr[c] != null
         ? tile(`XIRR ${curSym(c)} ${infoBtn("xirr")}`, pct(xr[c], 2),
@@ -206,9 +211,10 @@ export function yieldTilesHTML(ctx) {
       `<div class="sub">зароблено, ще не виплачено</div>`)}
     ${Object.entries(py).map(([c, v]) => tile(`ОВДП ${curSym(c)}`,
       pct(v),
-      yieldNote(pyReal[c], "до погашення, від сплаченої ціни"))).join("")}
+      yieldNote(pyReal[c], v, c === BOOK
+        ? afterDeval("до погашення, від сплаченої ціни") : "до погашення, від сплаченої ціни"))).join("")}
     ${s0.funds_yield_pct > 0 ? tile("Фонди", pct(s0.funds_yield_pct),
-      `${yieldNote(s0.funds_yield_real_pct, s0.funds_yield_basis || "")}
+      `${yieldNote(s0.funds_yield_real_pct, s0.funds_yield_pct, afterDeval(s0.funds_yield_basis))}
        ${splitNote(s0.funds_yield_split)}`) : ""}
     ${s0.blended_yield_pct > 0 ? tile(`Дохідність портфеля ${infoBtn("yields")}`,
       pct(s0.blended_yield_pct),
@@ -221,7 +227,7 @@ export function yieldTilesHTML(ctx) {
       // Скільки саме грошей число покриває, каже рядок під ним: без
       // нього «по інвестованому» лишається обіцянкою підпису, а з ним
       // видно, що поза числом — подушка й цілі, а не забутий вид.
-      `${yieldNote(s0.blended_yield_real_pct, s0.blended_yield_basis || "")}
+      `${yieldNote(s0.blended_yield_real_pct, s0.blended_yield_pct, afterDeval(s0.blended_yield_basis))}
        ${s0.blended_yield_base_uah > 0
          // «Поза числом», а не «не заробляють»: подушка (0032) і ціль
          // (0062) можуть лежати на вкладі. Різниця між капіталом і базою —

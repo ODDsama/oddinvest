@@ -71,10 +71,14 @@ export function progressBar(v, { color = "", cls = "" } = {}) {
 
 /** Підпис під числом дохідності: реальна плюс, за наявності, основа
  *  («до погашення», «дивіденди + зміна ціни»). Порожній рядок, коли
- *  сказати нічого — щоб не малювати порожній рядок під значенням. */
-export function yieldNote(real, basis = "") {
+ *  сказати нічого — щоб не малювати порожній рядок під значенням.
+ *
+ *  Реальна — лише коли вона інша, ніж main над нею: у валюті звітності ≠
+ *  гривні бекенд віддає одну лінійку (номінал = реальна), і повтор був би
+ *  підписом «реальних» до того, що й так єдине. */
+export function yieldNote(real, main, basis = "") {
   const bits = [];
-  if (real != null) bits.push(`${pct(real)} ${REAL_FX}`);
+  if (real != null && real !== main) bits.push(`${pct(real)} ${REAL_FX}`);
   if (basis) bits.push(esc(basis));
   return bits.length ? `<div class="sub-xs">${bits.join(" · ")}</div>` : "";
 }
@@ -85,11 +89,8 @@ export function yieldNote(real, basis = "") {
  *  кнопкою, що відкриває ланцюжок; немає — лишається просто числом. */
 export function yieldPair(real, nominal, basis = "", parts = null) {
   if (parts) return `${yieldCell(parts)}${basis ? `<div class="sub-xs">${esc(basis)}</div>` : ""}`;
-  // Реальна під числом — лише коли вона інша: у валюті звітності ≠ гривні
-  // бекенд віддає одну лінійку (номінал = реальна), і повтор під числом
-  // був би підписом «реальних» до того, що й так єдине.
-  return `${pct(nominal != null ? nominal : real)}${yieldNote(
-    nominal != null && real !== nominal ? real : null, basis)}`;
+  const main = nominal != null ? nominal : real;
+  return `${pct(main)}${yieldNote(real, main, basis)}`;
 }
 
 /** Картка, якої ще немає: чому її не видно й що зробити, щоб була.
