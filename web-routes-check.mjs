@@ -192,6 +192,33 @@ for (const [name, ids, want] of ordCases) {
 }
 
 // ---------------------------------------------------------------------
+// 5. Портфель вкладки
+// ---------------------------------------------------------------------
+//
+// Сховище браузера спільне на всі вкладки, а портфель у кожної свій: запис
+// мусить іти в той, який показує її шапка, хоч би що вибрали в сусідній.
+// Вкладка тут — окремий екземпляр модуля (?tab=…), сховище на всіх одне.
+const box = new Map();
+globalThis.localStorage = {
+  getItem: (k) => box.get(k) ?? null,
+  setItem: (k, v) => box.set(k, v),
+  removeItem: (k) => box.delete(k),
+};
+const openTab = (n) => import(`./internal/api/web/js/portfolio.js?tab=${n}`);
+const tabA = await openTab("a");
+const tabB = await openTab("b");
+tabB.set("peer");
+const tabC = await openTab("c");
+for (const [name, tab, want] of [
+  ["відкрита раніше лишається на своєму", tabA, ""],
+  ["та, де перемкнули", tabB, "peer"],
+  ["відкрита після — на вибраному", tabC, "peer"],
+]) {
+  const got = tab.current();
+  if (got !== want) bad.push(`портфель вкладки  ${name}: «${got}»  — мало бути «${want}»`);
+}
+
+// ---------------------------------------------------------------------
 
 console.log(`посилань у коді ${links.length}`
   + `, статичних адрес ${PATHS.size}, вкладок ${TABS.length}`);
