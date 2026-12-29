@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"testing"
 
 	money "github.com/Rhymond/go-money"
@@ -91,5 +92,41 @@ func TestRouteCarryIsNotFreeAgain(t *testing.T) {
 			t.Errorf("нога %d: поза частками %.2f, чекали 4000 — 40%% від нових 10 000 (горщик %.2f, перенесено %.2f)",
 				i, leg.FreeUAH.Major(), leg.AmountUAH.Major(), leg.CarryInUAH.Major())
 		}
+	}
+}
+
+// Решта, якій не знайшлось приймача, у маршруті ЧЕКАЄ наступного надходження:
+// фонд свою частку набрав, резерву немає, а НПФ чужого хвоста не бере. Нічого
+// не губиться — усе, що прийшло, або розписано, або лежить у залишку
+// останньої ноги, — і перша нога дорівнює розкладці на ту саму суму.
+func TestRouteTailWaitsForNextInflow(t *testing.T) {
+	doc := tailDoc(15, nil)
+	got := buildRoute(doc, tailSug,
+		routeInc("nord", money.UAH,
+			routeFlow("2026-08-28", 1900, "UA0001"),
+			routeFlow("2026-09-10", 700, "UA0002"),
+			routeFlow("2026-10-10", 1500, "UA0003")),
+		routePlans(0), nil, allocRates, npfOne, nil, routeToday)
+	if len(got.Legs) != 3 {
+		t.Fatalf("ніг %d, чекали 3", len(got.Legs))
+	}
+	gotJSON, _ := json.Marshal(got.Legs[0].allocPlan)
+	wantJSON, _ := json.Marshal(allocTail(doc, 1900, AllocAllow{ReserveUAH: 1900, GoalsUAH: 1900}))
+	if string(gotJSON) != string(wantJSON) {
+		t.Errorf("перша нога розійшлася з розкладкою\nмаршрут:  %s\nрозкладка: %s", gotJSON, wantJSON)
+	}
+	var came, gone, carry int64
+	for i, leg := range got.Legs {
+		if leg.CarryInUAH.Minor() != carry {
+			t.Errorf("нога %d: перенесено %d, а попередня лишила %d", i, leg.CarryInUAH.Minor(), carry)
+		}
+		r, g, l, f, rest := allocParts(leg.allocPlan)
+		came, gone, carry = came+leg.InflowUAH.Minor(), gone+r+g+l+f, rest
+	}
+	if got.Legs[0].RestUAH.Major() < allocMinCutUAH {
+		t.Fatalf("залишок першої ноги %.2f — фікстура мала дати хвіст", got.Legs[0].RestUAH.Major())
+	}
+	if came != 410_000 || gone+carry != came {
+		t.Errorf("прийшло %d, розписано %d, лишилось %d", came, gone, carry)
 	}
 }

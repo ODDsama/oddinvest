@@ -20,136 +20,136 @@ import (
 // читаються: другий екземпляр тієї самої поради розійшовся б із першим
 // рівно тоді, коли в suggestion додасться поле.
 
-// ГОЛОВНИЙ ВИПАДОК ФАЗИ, знятий із живого екрана: хвіст бюджету ОВДП, якого
-// не вистачає на шостий папір, доїжджає в пенсійний — той нижче цілі й
-// приймає будь-яку суму. Доти ці гроші просто лежали.
-func TestAllocateTopUpTailGoesToNPF(t *testing.T) {
+// fundSug — сертифікат: крок дрібний, тож саме фонд і бере чужий хвіст.
+func fundSug(name string, costMajor float64) suggestion {
+	return suggestion{Kind: "fund", Label: name, Currency: money.UAH, RealPct: 8.1,
+		CostPerBond: ToMoneyJSON(money.New(int64(costMajor*100), money.UAH))}
+}
+
+// tailDoc — папір за 1 000 ₴ не влазить у бюджет ОВДП, фонду до частки
+// бракує рівно fundGap ₴ (база після 1 900 ₴ — 101 900), НПФ порожній.
+func tailDoc(fundGap float64, res *state.Reserve) *state.Doc {
+	return allocDoc([]state.RebalanceRow{
+		kindRow("bonds", 85, 84000), kindRow("funds", 10, 10190-fundGap), kindRow("npf", 5, 0),
+	}, res)
+}
+
+var tailSug = []suggestion{bondSug("UA0001", 1000, money.UAH), fundSug("Фонд", 11), npfSug("Дивокрай")}
+
+func allocTail(doc *state.Doc, amount float64, allow AllocAllow) allocPlan {
+	return AllocatePlan(doc, tailSug, allocRates,
+		ToMoneyJSON(money.New(int64(amount*100), money.UAH)), amount, allow, money.UAH, npfOne)
+}
+
+func kindTotal(p allocPlan, kind string) float64 {
+	sum := 0.0
+	for _, l := range p.Lines {
+		if l.Kind == kind {
+			sum += l.TotalUAH.Major()
+		}
+	}
+	return sum
+}
+
+func checkAllocSum(t *testing.T, p allocPlan) {
+	t.Helper()
+	if r, g, l, f, rest := allocParts(p); r+g+l+f+rest != p.AmountUAH.Minor() {
+		t.Errorf("резерв %d + цілі %d + рядки %d + поза частками %d + залишок %d ≠ %d",
+			r, g, l, f, rest, p.AmountUAH.Minor())
+	}
+}
+
+// ЧУЖОГО ХВОСТА НПФ НЕ БЕРЕ. Гроші з нього дістати можна лише на пенсії, тож
+// він отримує рівно свій бюджет, хоч недобір у нього живий і взяти він може
+// будь-яку суму. Доти сотні, яких не вистачило на папір, замикались у ньому
+// щоразу.
+func TestAllocateTopUpTailSkipsNPF(t *testing.T) {
 	doc := allocDoc([]state.RebalanceRow{
 		kindRow("bonds", 90, 50000),
 		kindRow("npf", 10, 0),
 	}, nil)
-	npfID := map[string]int64{"Дивокрай": 7}
-	got := AllocatePlan(doc, []suggestion{
-		bondSug("UA0001", 1000, money.UAH), npfSug("Дивокрай"),
-	}, allocRates, ToMoneyJSON(money.New(134000, money.UAH)), 1340,
-		AllocAllow{ReserveUAH: 1340, GoalsUAH: 1340}, money.UAH, npfID)
+	got := allocTail(doc, 1340, AllocAllow{ReserveUAH: 1340, GoalsUAH: 1340})
 
-	if got.RestUAH.Major() != 0 {
-		t.Errorf("залишок %.2f, чекали 0: хвіст мав доїхати в пенсійний", got.RestUAH.Major())
+	if budget := float64(splitKinds(doc, 1340, 1, "")[1]) / 100; kindTotal(got, "npf") != budget {
+		t.Errorf("внесок %.2f, чекали свій бюджет %.2f", kindTotal(got, "npf"), budget)
 	}
-	var npf *allocLine
-	n := 0
-	for i := range got.Lines {
-		if got.Lines[i].Kind == "npf" {
-			npf, n = &got.Lines[i], n+1
-		}
+	if got.RestUAH.Major() < allocMinCutUAH {
+		t.Errorf("залишок %.2f: приймачів для хвоста немає, він мав лишитись", got.RestUAH.Major())
 	}
-	if n != 1 {
-		t.Fatalf("рядків НПФ %d, чекали рівно один — прохід мусить РОСТИТИ рядок, а не додавати другий", n)
+	checkAllocSum(t, got)
+}
+
+// Черга хвоста без НПФ: фонд — доки до частки бракує бодай на один
+// сертифікат, далі резерв, і лише в межах дозволу місяця.
+func TestAllocateTopUpTailFundThenReserve(t *testing.T) {
+	doc := tailDoc(240, &state.Reserve{GapUAH: uahOf(90000), FillFromUAH: uahOf(300)})
+	got := allocTail(doc, 1900, AllocAllow{ReserveUAH: 1900, GoalsUAH: 1900})
+
+	if fund := kindTotal(got, "fund"); fund != 21*11 {
+		t.Errorf("у фонд %.2f, чекали 231 — 21 сертифікат, 22-й уже понад частку", fund)
 	}
-	// Сума розкладки дорівнює тому, що прийшло: гроші не гинуть ніде.
-	spent := 0.0
-	for _, l := range got.Lines {
-		spent += l.TotalUAH.Major()
+	if got.Reserve == nil || got.Reserve.AmountUAH.Major() != 300 {
+		t.Errorf("резерв узяв %+v, чекали весь дозвіл місяця 300", got.Reserve)
 	}
-	if d := spent + got.RestUAH.Major() - 1340; d > 0.01 || d < -0.01 {
-		t.Errorf("розклали %.2f + залишок %.2f, а прийшло 1340", spent, got.RestUAH.Major())
+	if budget := float64(splitKinds(doc, 1900, 1, "")[2]) / 100; kindTotal(got, "npf") != budget {
+		t.Errorf("внесок %.2f, чекали свій бюджет %.2f", kindTotal(got, "npf"), budget)
 	}
-	if npf.TotalUAH.Major() <= 264 {
-		t.Errorf("внесок %.2f — прохід нічого не додав до бюджету виду", npf.TotalUAH.Major())
+	if got.RestUAH.Major() < allocMinCutUAH {
+		t.Errorf("залишок %.2f: понад дозвіл резерв не бере, решта мала лишитись", got.RestUAH.Major())
+	}
+	checkAllocSum(t, got)
+}
+
+// Джерело «лише НПФ» і далі йде туди цілком: це його власний бюджет, а не
+// чужий хвіст.
+func TestAllocateNPFOnlySourceGoesWhole(t *testing.T) {
+	got := allocTail(tailDoc(240, nil), 1900, AllocAllow{Uses: domain.UsePlanNPF})
+	if len(got.Lines) != 1 || kindTotal(got, "npf") != 1900 {
+		t.Errorf("чекали один внесок на всі 1 900: %+v", got.Lines)
 	}
 }
 
 // ПРОХІД НЕ ПЕРЕСТРИБУЄ ЦІЛЬ. Це та властивість, яка дає право взагалі
 // чіпати залишок: він уміє лише скоротити недобір і не вміє штовхнути
-// вид понад його частку. НПФ тут найгостріший — allocOne віддає йому все,
-// що дали, тож без обрізання недобором він з'їв би весь хвіст.
+// вид понад його частку. Фонд тут найгостріший — сертифікат коштує кілька
+// гривень, тож без обрізання недобором він з'їв би весь хвіст.
 func TestAllocateTopUpNeverOvershoots(t *testing.T) {
-	// НПФ уже майже на своїй частці: недобір копійчаний.
-	doc := allocDoc([]state.RebalanceRow{
-		kindRow("bonds", 90, 50000),
-		kindRow("npf", 10, 10130),
-	}, nil)
-	got := AllocatePlan(doc, []suggestion{
-		bondSug("UA0001", 1000, money.UAH), npfSug("Дивокрай"),
-	}, allocRates, ToMoneyJSON(money.New(134000, money.UAH)), 1340,
-		AllocAllow{ReserveUAH: 1340, GoalsUAH: 1340}, money.UAH,
-		map[string]int64{"Дивокрай": 7})
-
-	for _, l := range got.Lines {
-		if l.Kind != "npf" {
-			continue
-		}
-		// Частка НПФ від бази «капітал + сума» — стеля, вище якої прохід
-		// піднятись не має права. База: 100 000 + 1 340.
-		if max := (100000 + 1340) * 0.10; l.TotalUAH.Major()+10130 > max+0.01 {
-			t.Errorf("внесок %.2f підняв НПФ понад його частку (%.2f при стелі %.2f)",
-				l.TotalUAH.Major(), l.TotalUAH.Major()+10130, max)
-		}
+	// До частки — один сертифікат і дріб: на другий місця вже немає.
+	got := allocTail(tailDoc(15, nil), 1900, AllocAllow{})
+	if fund := kindTotal(got, "fund"); fund != 11 {
+		t.Errorf("у фонд %.2f, чекали 11: до частки йому бракувало 15", fund)
 	}
 }
 
 // ЗАБОРОНЕНИЙ ДОЗВОЛОМ ВИД ЗАЛИШКУ НЕ ДІСТАЄ — навіть коли недобір у нього
-// найбільший і взяти він може будь-яку суму.
+// живий, а крок дешевий.
 //
-// Найважливіший тест пачки. Перший прохід гасить такий вид ціллю ще до
-// поділу, тож у бюджетах його немає; кандидати ж другого проходу
-// будуються окремо, і без власної перевірки він пролазив би туди чорним
-// ходом — тобто зарплата, позначена «не в пенсійний», вносилась би в
-// пенсійний.
+// Перший прохід гасить такий вид ціллю ще до поділу, тож у бюджетах його
+// немає; кандидати ж другого проходу будуються окремо, і без власної
+// перевірки він пролазив би туди чорним ходом. Гроші «лише в НПФ», якому
+// нема куди їх вести (дві однакові назви рахунку), мають чекати, а не
+// ставати сертифікатом.
 func TestAllocateTopUpRespectsUses(t *testing.T) {
-	doc := allocDoc([]state.RebalanceRow{
-		kindRow("bonds", 90, 50000),
-		kindRow("npf", 10, 0),
-	}, nil)
-	got := AllocatePlan(doc, []suggestion{
-		bondSug("UA0001", 1000, money.UAH), npfSug("Дивокрай"),
-	}, allocRates, ToMoneyJSON(money.New(134000, money.UAH)), 1340,
-		AllocAllow{
-			ReserveUAH: 1340, GoalsUAH: 1340,
-			// Усе, крім пенсійного.
-			Uses: domain.UsePlanReserve + "," + domain.UsePlanGoals + "," + domain.UsePlanInvest,
-		}, money.UAH, map[string]int64{"Дивокрай": 7})
-
-	for _, l := range got.Lines {
-		if l.Kind == "npf" {
-			t.Fatalf("внесок у заборонений пенсійний: %+v", l)
-		}
-	}
-	if got.RestUAH.Major() <= 0 {
-		t.Error("залишок мав лишитись: єдиний приймач для нього закритий дозволом")
+	got := AllocatePlan(tailDoc(240, nil), tailSug, allocRates,
+		ToMoneyJSON(money.New(190000, money.UAH)), 1900,
+		AllocAllow{Uses: domain.UsePlanNPF}, money.UAH, map[string]int64{"Дивокрай": 0})
+	if len(got.Lines) != 0 || got.RestUAH.Major() != 1900 {
+		t.Errorf("гроші «лише в НПФ» пішли деінде: %+v, залишок %.2f", got.Lines, got.RestUAH.Major())
 	}
 }
 
-// Залишок нижче порога руху лишається залишком. Поріг тут не окремий —
-// це та сама allocStepUAH, якою міряється придатність кандидата, тож
-// порада «віднеси в пенсійний три гривні» неможлива за побудовою.
+// Залишок нижче порога руху лишається залишком: порада «віднеси в резерв
+// чотири гривні» не варта самого руху.
 func TestAllocateTopUpKeepsFloor(t *testing.T) {
-	// Обидва види по 50%, обидва з нуля, 2 004 ₴. Бюджети виходять по
-	// 1 002 ₴: ОВДП бере один папір і лишає 2 ₴, пенсійний забирає свій
-	// бюджет цілком. Недобір у пенсійного при цьому величезний — тобто
-	// приймач для цих 2 ₴ Є, і не бере він їх саме через поріг.
-	doc := allocDoc([]state.RebalanceRow{
-		kindRow("bonds", 50, 0),
-		kindRow("npf", 50, 0),
-	}, nil)
-	got := AllocatePlan(doc, []suggestion{
-		bondSug("UA0001", 1000, money.UAH), npfSug("Дивокрай"),
-	}, allocRates, ToMoneyJSON(money.New(200400, money.UAH)), 2004,
-		AllocAllow{ReserveUAH: 2004, GoalsUAH: 2004}, money.UAH,
-		map[string]int64{"Дивокрай": 7})
+	// Два папери за 1 000 ₴ і хвіст 4 ₴. Розрив і дозвіл у резерву величезні
+	// — тобто приймач для цих 4 ₴ Є, і не бере він їх саме через поріг.
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)},
+		&state.Reserve{GapUAH: uahOf(90000), FillFromUAH: uahOf(2004)})
+	got := allocTail(doc, 2004, AllocAllow{ReserveUAH: 2004, GoalsUAH: 2004})
 
-	if got.RestUAH.Major() < 0.005 || got.RestUAH.Major() >= allocMinCutUAH {
-		t.Fatalf("залишок %.2f — фікстура мала дати хвіст МЕНШИЙ за поріг %.0f",
-			got.RestUAH.Major(), float64(allocMinCutUAH))
-	}
-	for _, l := range got.Lines {
-		if l.Kind != "npf" {
-			continue
-		}
-		if l.TotalUAH.Major() > 1002.01 {
-			t.Errorf("внесок %.2f: прохід протягнув у пенсійний хвіст нижче порога", l.TotalUAH.Major())
-		}
+	if got.RestUAH.Major() != 4 || got.Reserve != nil {
+		t.Errorf("залишок %.2f, резерв %+v — хвіст нижче порога %d мав лишитись залишком",
+			got.RestUAH.Major(), got.Reserve, allocMinCutUAH)
 	}
 	if got.RestWhy == "" {
 		t.Error("залишок без причини читається як загублені гроші")
