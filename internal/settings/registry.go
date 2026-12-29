@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
@@ -35,6 +36,11 @@ type Def struct {
 	Key string
 	Num func(*state.SettingsDoc) **float64
 	Str func(*state.SettingsDoc) *string
+	// Label — підпис поля на екрані: помилка називає його, а не ключ, бо
+	// ключа людина ніде не бачить. Обовʼязковий у числових — рядкові або
+	// вибираються зі списку, або приймаються як є. Той самий підпис стоїть у
+	// формах «Політики», і збіг звіряє TestSettingLabelsMatchPolicyForms.
+	Label string
 	// Why — навіщо ключ існує. Не для UI: це підказка тому, хто
 	// наступного разу питатиме «а це ще потрібно?».
 	Why string
@@ -64,24 +70,24 @@ func (d Def) numeric() bool { return d.Num != nil }
 //
 // Порядок групами, як їх бачить користувач у «Налаштуваннях».
 var Registry = []Def{
-	{Key: "usd_target_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.USDTargetSharePct },
+	{Key: "usd_target_share_pct", Label: "Цільова частка USD, %", Num: func(s *state.SettingsDoc) **float64 { return &s.USDTargetSharePct },
 		Why: "цільова частка валюти в капіталі"},
-	{Key: "eur_target_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.EURTargetSharePct },
+	{Key: "eur_target_share_pct", Label: "Цільова частка EUR, %", Num: func(s *state.SettingsDoc) **float64 { return &s.EURTargetSharePct },
 		Why: "цільова частка валюти в капіталі"},
 	// Мета — ПАРОЮ, як витрати нижче, і перелік валют обовʼязковий з того
 	// самого доводу.
-	{Key: "goal_amount", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalAmount },
+	{Key: "goal_amount", Label: "Мета капіталу", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalAmount },
 		Why: "скільки хочу накопичити; з нього виводиться місячний план"},
 	{Key: "goal_currency", Str: func(s *state.SettingsDoc) *string { return &s.GoalCurrency },
 		Enum: []string{"UAH", "USD", "EUR"},
 		Why:  "у якій валюті названа мета; порожньо = гривня"},
 	{Key: "goal_date", Str: func(s *state.SettingsDoc) *string { return &s.GoalDate },
 		Why: "дедлайн цілі"},
-	{Key: "uah_devaluation_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.UAHDevaluationPct },
+	{Key: "uah_devaluation_pct", Label: "Гривня слабшає, %/рік", Num: func(s *state.SettingsDoc) **float64 { return &s.UAHDevaluationPct },
 		Why: "очікуване знецінення гривні; порожньо = виміряне з курсів"},
-	{Key: "terminal_rate_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TerminalRatePct },
+	{Key: "terminal_rate_pct", Label: "Довгострокова ставка ОВДП, %", Num: func(s *state.SettingsDoc) **float64 { return &s.TerminalRatePct },
 		Why: "довгострокова ставка ОВДП, до якої сповзає сьогоднішня"},
-	{Key: "rate_glide_years", Num: func(s *state.SettingsDoc) **float64 { return &s.RateGlideYears },
+	{Key: "rate_glide_years", Label: "Ставка сповзає туди за, років", Num: func(s *state.SettingsDoc) **float64 { return &s.RateGlideYears },
 		Why: "за скільки років ставка туди сповзає"},
 
 	{Key: "reinvest_rank", Str: func(s *state.SettingsDoc) *string { return &s.ReinvestRank },
@@ -112,14 +118,14 @@ var Registry = []Def{
 		Enum: []string{"UAH", "USD", "EUR"},
 		Why:  "у якій валюті звітує документ і застосунок; порожньо = гривня, облік завжди в гривні"},
 
-	{Key: "deposit_min_usd", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinUSD },
+	{Key: "deposit_min_usd", Label: "Мінімум вкладу USD", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinUSD },
 		Why: "мінімальне вкладення у вклад; воно ж поріг «готовий до реінвесту»"},
-	{Key: "deposit_min_eur", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinEUR }},
-	{Key: "deposit_min_uah", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinUAH }},
-	{Key: "deposit_rate_usd_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateUSDPct },
+	{Key: "deposit_min_eur", Label: "Мінімум вкладу EUR", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinEUR }},
+	{Key: "deposit_min_uah", Label: "Мінімум вкладу UAH", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositMinUAH }},
+	{Key: "deposit_rate_usd_pct", Label: "Ставка нового вкладу USD, %", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateUSDPct },
 		Why: "ставка НОВОГО вкладу; без неї поради у цій валюті немає"},
-	{Key: "deposit_rate_eur_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateEURPct }},
-	{Key: "deposit_rate_uah_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateUAHPct }},
+	{Key: "deposit_rate_eur_pct", Label: "Ставка нового вкладу EUR, %", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateEURPct }},
+	{Key: "deposit_rate_uah_pct", Label: "Ставка нового вкладу UAH, %", Num: func(s *state.SettingsDoc) **float64 { return &s.DepositRateUAHPct }},
 
 	// Витрати ДВОМА ключами, а не одним. Сума й валюта нарізно тому, що
 	// перевіряються вони по-різному: сума — невід'ємне число, валюта —
@@ -128,21 +134,21 @@ var Registry = []Def{
 	// невідомому коді віддає помилку, а гілка помилки веде в дефолт), і
 	// шукати причину довелось би в чужих числах — рівно той випадок, що
 	// названий при Enum вище про reserve_fill_from.
-	{Key: "monthly_expenses", Num: func(s *state.SettingsDoc) **float64 { return &s.MonthlyExpenses },
+	{Key: "monthly_expenses", Label: "Місячні витрати", Num: func(s *state.SettingsDoc) **float64 { return &s.MonthlyExpenses },
 		Why: "скільки коштує місяць життя; від нього достатність резерву"},
 	{Key: "monthly_expenses_currency", Str: func(s *state.SettingsDoc) *string { return &s.MonthlyExpensesCurrency },
 		Enum: []string{"UAH", "USD", "EUR"},
 		Why:  "у якій валюті мисляться витрати; порожньо = гривня"},
 	// Спадкових ключів monthly_expenses_uah (до 0038) і goal_*_uah (до 0008)
 	// тут більше немає: міграція 0065 прибрала й самі рядки.
-	{Key: "reserve_target_months", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveTargetMonths },
+	{Key: "reserve_target_months", Label: "Резерв, місяців витрат", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveTargetMonths },
 		Why: "на скільки місяців витрат хочеться запас"},
 	// Ціль резерву казала, СКІЛЬКИ треба, і не казала нічого про те, звідки
 	// воно візьметься: розрив до неї стояв у картці й ні на що не впливав.
 	// Цей ключ і є механізм під нею — стеля на частку вільних грошей, доки
 	// резерв не добраний. Порожньо = застосунок про резерв не заговорить,
 	// тобто той, хто про це не просив, не побачить жодної зміни.
-	{Key: "reserve_fill_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveFillSharePct },
+	{Key: "reserve_fill_share_pct", Label: "З планового доходу в резерв, %", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveFillSharePct },
 		Why: "яка частка вільних грошей іде в резерв, доки він не добраний; порожньо = не пропонувати"},
 	// А цей — з ЯКИХ саме грошей та стеля ріже. Стеля вже міряється від
 	// планового доходу місяця, тож без цього ключа застосунок казав одне
@@ -155,16 +161,16 @@ var Registry = []Def{
 	// якому її витрачають. Ці два числа виводити не можна: перше залежить
 	// від того, якою аварією людина боїться, друге — від того, що пропонує
 	// її банк. Обидва вона знає про себе сама, як і решта питань набору.
-	{Key: "reserve_liquid_months", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveLiquidMonths },
+	{Key: "reserve_liquid_months", Label: "Доступно миттєво, місяців витрат", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveLiquidMonths },
 		Why: "скільки місяців витрат подушки має лишатись доступними СЬОГОДНІ, поза вкладом; " +
 			"аварія не витрачається помісячно, і драбина її не покриває"},
-	{Key: "reserve_max_term_months", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveMaxTermMonths },
+	{Key: "reserve_max_term_months", Label: "Найдовша сходинка драбини, місяців", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveMaxTermMonths },
 		Why: "найдовша сходинка драбини подушки, місяців; порожньо або 0 = подушку не замикати"},
 	// Ціна користування власною подушкою. У НАБОРИ СТРАТЕГІЙ вона не
 	// входить навмисно: набір відповідає на питання «як я вкладаю», а це —
 	// про дисципліну, і однакове при будь-якому розподілі. Дописати її
 	// десятим питанням означало б питати те, що від стратегії не залежить.
-	{Key: "reserve_loan_rate_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveLoanRatePct },
+	{Key: "reserve_loan_rate_pct", Label: "Ставка позики в себе, % річних", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveLoanRatePct },
 		Why: "під скільки річних ти позичаєш сам у себе, коли береш із подушки; " +
 			"у вже взяту позику ставка потрапила знімком, тож правка діє лише на наступні"},
 	// Цілі накопичення. Стеля ОДНА на всі цілі разом, а не частка в рядку
@@ -177,7 +183,7 @@ var Registry = []Def{
 	//
 	// Коли сума потрібних темпів не влазить у стелю, це й Є сигнал
 	// відставання, і сказати його треба словами, а не мовчки порізати.
-	{Key: "goals_fill_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalsFillSharePct },
+	{Key: "goals_fill_share_pct", Label: "З планового доходу в цілі, %", Num: func(s *state.SettingsDoc) **float64 { return &s.GoalsFillSharePct },
 		Why: "яка частка планового доходу місяця йде в цілі накопичення РАЗОМ, після подушки; " +
 			"порожньо = не пропонувати"},
 	{Key: "goals_fill_from", Str: func(s *state.SettingsDoc) *string { return &s.GoalsFillFrom },
@@ -187,7 +193,7 @@ var Registry = []Def{
 	// Борг (0045). Стеля дострокового погашення — рівно такої ж природи, що
 	// й дві попередні; обовʼязкові платежі стелі не мають і в реєстрі не
 	// зʼявляються, бо вони не політика, а зобовʼязання.
-	{Key: "debt_fill_share_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.DebtFillSharePct },
+	{Key: "debt_fill_share_pct", Label: "З карткових грошей на дострокове погашення, %", Num: func(s *state.SettingsDoc) **float64 { return &s.DebtFillSharePct },
 		Why: "яка частка КАРТКОВИХ грошей місяця (те, що лишається після обовʼязкового " +
 			"платежу) варта дострокового погашення; це порада на сторінці боргу, а не " +
 			"вирізка — портфельних грошей борг не забирає; порожньо = не пропонувати"},
@@ -195,40 +201,40 @@ var Registry = []Def{
 	// тож питання «з яких грошей гасити» стало питанням без механізму.
 	// Дострокове погашення тепер робить людина, а стеля на сторінці боргу
 	// міряється від КАРТКОВИХ грошей — вибирати їх джерело нема з чого.
-	{Key: "reserve_debt_months", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveDebtMonths },
+	{Key: "reserve_debt_months", Label: "Стеля резерву на час боргу, місяців витрат", Num: func(s *state.SettingsDoc) **float64 { return &s.ReserveDebtMonths },
 		Why: "до скількох місяців витрат обрізати ціль подушки, доки живий борг дорожчий за портфель; " +
 			"порожньо = не обрізати"},
 	{Key: "goals_while_debt", Str: func(s *state.SettingsDoc) *string { return &s.GoalsWhileDebt },
 		Enum: []string{"keep", "pause"},
 		Why:  "чи наповнювати цілі накопичення, доки є дорогий борг"},
 
-	{Key: "income_target_uah", Num: func(s *state.SettingsDoc) **float64 { return &s.IncomeTargetUAH },
+	{Key: "income_target_uah", Label: "Достатній дохід, ₴/міс", Num: func(s *state.SettingsDoc) **float64 { return &s.IncomeTargetUAH },
 		Why: "який пасивний дохід вважати достатнім; порожньо = місячні витрати"},
-	{Key: "withdraw_monthly_uah", Num: func(s *state.SettingsDoc) **float64 { return &s.WithdrawMonthlyUAH },
+	{Key: "withdraw_monthly_uah", Label: "Знімати щомісяця, ₴", Num: func(s *state.SettingsDoc) **float64 { return &s.WithdrawMonthlyUAH },
 		Why: "скільки знімати щомісяця в розрахунку «на скільки вистачить»; порожньо = місячні витрати"},
 
 	// Ширина віяла сценаріїв. Доти це були дві константи в коді, і
 	// «песимістично» означало рівно те, що хтось одного разу вирішив за
 	// користувача. Числа лишились ті самі за замовчуванням, але тепер це
 	// його припущення, а не наше.
-	{Key: "rate_spread_pp", Num: func(s *state.SettingsDoc) **float64 { return &s.RateSpreadPP },
+	{Key: "rate_spread_pp", Label: "Розкид ставки, п.п.", Num: func(s *state.SettingsDoc) **float64 { return &s.RateSpreadPP },
 		Why: "на скільки п.п. розходяться ставки сценаріїв; порожньо = 3"},
-	{Key: "deval_spread_pp", Num: func(s *state.SettingsDoc) **float64 { return &s.DevalSpreadPP },
+	{Key: "deval_spread_pp", Label: "Розкид знецінення, п.п.", Num: func(s *state.SettingsDoc) **float64 { return &s.DevalSpreadPP },
 		Why: "на скільки п.п. розходиться знецінення сценаріїв; порожньо = 4"},
 
-	{Key: "target_bonds_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetBondsPct },
+	{Key: "target_bonds_pct", Label: "Цільова частка ОВДП, %", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetBondsPct },
 		Why: "цільова частка за видом інструмента"},
-	{Key: "target_funds_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetFundsPct }},
-	{Key: "target_deposits_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetDepositsPct }},
-	{Key: "target_npf_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetNPFPct }},
-	{Key: "split_level_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.SplitLevelPct },
+	{Key: "target_funds_pct", Label: "Цільова частка фондів, %", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetFundsPct }},
+	{Key: "target_deposits_pct", Label: "Цільова частка вкладів, %", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetDepositsPct }},
+	{Key: "target_npf_pct", Label: "Цільова частка НПФ, %", Num: func(s *state.SettingsDoc) **float64 { return &s.TargetNPFPct }},
+	{Key: "split_level_pct", Label: "Пропорція ↔ вирівняти", Num: func(s *state.SettingsDoc) **float64 { return &s.SplitLevelPct },
 		Why: "як ділити нові гроші між видами: 100 — вести до цілей, 0 — тримати пропорцію, " +
 			"між ними — суміш; порожньо = 100. Задається повзунком «Балансира»"},
 
-	{Key: "limit_isin_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitISINPct },
+	{Key: "limit_isin_pct", Label: "Макс. в одному папері, %", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitISINPct },
 		Why: "стеля концентрації; дефолту немає навмисно — це була б порада"},
-	{Key: "limit_broker_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitBrokerPct }},
-	{Key: "limit_year_pct", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitYearPct }},
+	{Key: "limit_broker_pct", Label: "Макс. в одній установі, %", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitBrokerPct }},
+	{Key: "limit_year_pct", Label: "Макс. погашень в один рік, %", Num: func(s *state.SettingsDoc) **float64 { return &s.LimitYearPct }},
 
 	// Публічна адреса застосунку — та, з якої він відкривається З
 	// ТЕЛЕФОНА. Пишеться сама, коли тунель підключають зі сторінки
@@ -277,17 +283,45 @@ var byKey = func() map[string]Def {
 // перший діставав би 400, а другі мовчки відновлювались би без мети.
 //
 // Чинний ключ поруч зі спадковим перемагає. Вхід не змінюється.
+//
+// Числа ж перекладаються з людського запису («84,5», «4 000 000») у той,
+// яким їх читають із бази: читає їх ParseFloat, і читачів багато, а запис
+// один — тут. Кома працює в кожній іншій формі, і «Політика» не виняток.
+// Нерозбірливе лишається як є: відмовить Validate, і в помилці людина
+// побачить те, що ввела.
 func Canonical(raw map[string]string) map[string]string {
-	old, ok := raw["goal_amount_uah"]
-	if !ok {
-		return raw
-	}
 	out := maps.Clone(raw)
-	delete(out, "goal_amount_uah")
-	if _, has := out["goal_amount"]; !has {
-		out["goal_amount"], out["goal_currency"] = old, "UAH"
+	if old, ok := out["goal_amount_uah"]; ok {
+		delete(out, "goal_amount_uah")
+		if _, has := out["goal_amount"]; !has {
+			out["goal_amount"], out["goal_currency"] = old, "UAH"
+		}
+	}
+	for k, v := range out {
+		if !byKey[k].numeric() {
+			continue
+		}
+		if n, err := domain.NormalizeDecimal(v); err == nil {
+			if _, err := parseNumber(n); err == nil || n == "" {
+				out[k] = n
+			}
+		}
 	}
 	return out
+}
+
+// parseNumber — число налаштування.
+//
+// ParseFloat розуміє й «NaN» та «Inf», а таке значення проходить крізь будь-яке
+// порівняння й валить кодування документа в JSON — тобто весь застосунок.
+// Тому відмова тут, у спільному місці, а не лише на вході: база чи бекап
+// можуть нести його з часів, коли вхід його пускав.
+func parseNumber(s string) (float64, error) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err == nil && (math.IsNaN(f) || math.IsInf(f, 0)) {
+		return 0, strconv.ErrSyntax
+	}
+	return f, err
 }
 
 // Load збирає SettingsDoc одним проходом по реєстру.
@@ -338,7 +372,7 @@ func apply(doc *state.SettingsDoc, d Def, raw string) {
 			*d.Num(doc) = nil
 			return
 		}
-		if f, err := strconv.ParseFloat(raw, 64); err == nil {
+		if f, err := parseNumber(raw); err == nil {
 			*d.Num(doc) = &f
 		}
 	case d.Str != nil:
@@ -368,6 +402,8 @@ func Override(doc *state.SettingsDoc, over map[string]string) {
 //
 // Порожнє значення дозволене й означає «прибрати»: саме так знецінення
 // повертається з ручного на виміряне.
+//
+// Чекає мапу після Canonical — кома тут уже помилка.
 func Validate(req map[string]string) error {
 	for k, v := range req {
 		d, ok := byKey[k]
@@ -384,12 +420,16 @@ func Validate(req map[string]string) error {
 			}
 			continue
 		}
-		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		f, err := parseNumber(v)
 		if err != nil {
-			return fmt.Errorf("%s: %q не число", k, v)
+			return fmt.Errorf("«%s»: «%s» — не число", d.Label, v)
 		}
 		if f < 0 {
-			return fmt.Errorf("%s: від'ємне значення %v", k, f)
+			return fmt.Errorf("«%s»: відʼємне значення %s", d.Label, v)
+		}
+		// Частки, ставки й знецінення понад сотню — зайва цифра, а не намір.
+		if f > 100 && strings.HasSuffix(k, "_pct") {
+			return fmt.Errorf("«%s»: %s — більше за 100", d.Label, v)
 		}
 	}
 	return nil
@@ -423,7 +463,7 @@ func ValidateCombined(current, patch map[string]string) error {
 		if !ok {
 			v = current[k]
 		}
-		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		f, err := parseNumber(v)
 		if err != nil {
 			return 0 // порожньо = без цілі; сміття вже відсіяв Validate
 		}
@@ -465,7 +505,7 @@ func DepositMinMinorByCur(raw map[string]string) map[string]int64 {
 			}
 			continue
 		}
-		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		f, err := parseNumber(v)
 		if err != nil || f <= 0 {
 			continue // явний 0 або сміття = вимкнено
 		}

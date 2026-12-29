@@ -7,6 +7,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"log/slog"
 	"net/http"
@@ -19,10 +20,18 @@ func pathID(r *http.Request) (int64, error) {
 	return strconv.ParseInt(r.PathValue("id"), 10, 64)
 }
 
+// writeJSON — відповідь документом. Кодується ДО заголовка: значення, якого
+// JSON не знає (NaN, Inf), валить усе кодування, і доти це було 200 з
+// порожнім тілом — екран стояв порожній, а журнал мовчав.
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, fmt.Errorf("кодування відповіді %T: %w", v, err))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(v)
+	w.Write(append(body, '\n'))
 }
 
 // writeErr — відповідь-помилка. 4xx несе текст як є: це розмова з автором

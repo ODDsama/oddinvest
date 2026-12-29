@@ -34,7 +34,7 @@ func ParseDecimalToScale(s string, decimals int) (int64, error) {
 	if decimals < 0 {
 		return 0, fmt.Errorf("масштаб не може бути відʼємним: %d", decimals)
 	}
-	norm, err := normalizeDecimal(s)
+	norm, err := NormalizeDecimal(s)
 	if err != nil {
 		return 0, err
 	}
@@ -47,7 +47,7 @@ func ParseDecimalToScale(s string, decimals int) (int64, error) {
 	return RatToInt64HalfEven(r)
 }
 
-// normalizeDecimal — число так, як його пише людина в Україні, у
+// NormalizeDecimal — число так, як його пише людина в Україні, у
 // вигляд, який розуміє big.Rat.
 //
 // Десятковий роздільник на українській клавіатурі — кома, а сам
@@ -58,7 +58,7 @@ func ParseDecimalToScale(s string, decimals int) (int64, error) {
 //
 // Кома РАЗОМ із крапкою — відмова, а не вгадування: «1,234.5» і
 // «1.234,5» означають різне залежно від того, хто писав.
-func normalizeDecimal(s string) (string, error) {
+func NormalizeDecimal(s string) (string, error) {
 	out := strings.Map(func(r rune) rune {
 		switch {
 		case unicode.IsSpace(r):

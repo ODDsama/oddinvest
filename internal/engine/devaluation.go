@@ -7,6 +7,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -79,7 +80,9 @@ func (e *Engine) Devaluation(ctx context.Context) float64 {
 
 func (e *Engine) devaluationWithSource(ctx context.Context) (float64, string) {
 	if raw, _ := e.st.GetSetting(ctx, "uah_devaluation_pct"); raw != "" { //nolint:errcheck // порожньо = не задано; помилка так само веде на виміряне значення
-		if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 {
+		// «Inf» ParseFloat розуміє, а зведення з ним не кодується в JSON; база
+		// й старі копії можуть нести його з часів, коли вхід його пускав.
+		if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 && !math.IsInf(f, 0) {
 			return f, devalManual
 		}
 	}

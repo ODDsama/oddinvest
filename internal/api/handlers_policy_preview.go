@@ -137,8 +137,9 @@ func (s *Server) handlePolicyPreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// Та сама перевірка, що й у запису. Превʼю, яке приймає те, чого не
-	// прийме PUT, показувало б числа, яких не буде.
+	// Те саме зведення й та сама перевірка, що й у запису. Превʼю, яке
+	// приймає не те, що PUT, показувало б числа, яких не буде.
+	req.Settings = settings.Canonical(req.Settings)
 	if err := settings.Validate(req.Settings); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
