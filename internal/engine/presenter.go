@@ -135,11 +135,28 @@ func (p *presenter) Doc(d *state.Doc) error {
 	return nil
 }
 
-// present — обробникам: перекласти відповідь перед writeJSON.
+// Present — обробникам: перекласти відповідь перед writeJSON.
 func (e *Engine) Present(ctx context.Context, v any) error {
+	return e.PresentAtRates(ctx, v, nil)
+}
+
+// PresentAtRates — те саме для документа, зібраного за ІНШИМИ курсами
+// (HypoRates, валютний шок): «сьогодні» в ньому перекладається курсом
+// гіпотези, а минулі дати — своїми, бо вони вже сталися.
+//
+// Без цього знак відповіді перевертався. Гривень у такому документі вже
+// більше — валютна частина подорожчала разом із курсом, — а ділились вони
+// на сьогоднішній дешевий долар, і падіння гривні показувалось приростом
+// капіталу.
+func (e *Engine) PresentAtRates(ctx context.Context, v any, rates fx.Rates) error {
 	p, err := e.Presenter(ctx, domain.NewDate(time.Now()))
 	if err != nil {
 		return err
+	}
+	// Дописана в кінець: p.today не раніше за жодну відому точку, а з двох
+	// рівних дат At бере останню.
+	if e4 := rates[p.report]; e4 > 0 {
+		p.quotes = append(p.quotes, domain.Quote{On: p.today, V: fx.Major(e4)})
 	}
 	if d, ok := v.(*state.Doc); ok {
 		return p.Doc(d)

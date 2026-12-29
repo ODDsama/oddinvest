@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -367,5 +368,92 @@ func TestFXShockReExpressesForeignExpenses(t *testing.T) {
 	if after.Reserve.MonthlyExpensesUAH <= before.Reserve.MonthlyExpensesUAH.Major() {
 		t.Errorf("долар подорожчав, а місяць життя в гривні — ні: %v → %v",
 			before.Reserve.MonthlyExpensesUAH.Major(), after.Reserve.MonthlyExpensesUAH)
+	}
+}
+
+// У валюті звітності «стане» міряється курсом ШОКУ, а не сьогоднішнім.
+// Інакше знак відповіді перевертається: гривень у документі вже більше
+// (валютна частина подорожчала), а ділять їх на вчорашній дешевий долар —
+// і падіння гривні показує приріст капіталу.
+//
+// Правило одне на всі пари: актив рухається своїм курсом, лінійка — своїм.
+// Тому гривневий портфель у доларах меншає в (1+рух) разів, доларовий
+// стоїть, а доларовий у євро росте на різницю двох рухів.
+func TestFXShockInReportCurrency(t *testing.T) {
+	type view struct {
+		Capital float64            `json:"capital_uah"`
+		Rates   map[string]float64 `json:"rates"`
+		Delta30 struct {
+			From float64 `json:"from_uah"`
+		} `json:"capital_delta_30"`
+	}
+	for _, report := range []string{money.UAH, money.USD, money.EUR} {
+		for _, asset := range []string{money.UAH, money.USD, money.EUR} {
+			t.Run(asset+" у "+report, func(t *testing.T) {
+				_, st, srv := fxShockServer(t)
+				ctx := context.Background()
+				today := domain.NewDate(time.Now())
+				// Гривневий папір зі спільної фікстури — геть: портфель мусить
+				// складатись рівно з однієї валюти.
+				if err := st.DeleteLot(ctx, 1); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.AddReserveOp(ctx, store.ReserveOp{
+					Date: today.AddDays(-9), Amount: 1_000_000, Currency: asset,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				// Знімок місячної давнини — точка з минулого в тому ж документі.
+				if err := st.SaveSnapshot(ctx, store.Snapshot{
+					Date: today.AddDays(-30), NominalUAHEq: 1_000_000,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.SetSetting(ctx, engine.ReportCurrencyKey, report); err != nil {
+					t.Fatal(err)
+				}
+
+				var before, after view
+				_, body := do(t, "GET", srv.URL+"/api/summary", "")
+				if err := json.Unmarshal([]byte(body), &before); err != nil {
+					t.Fatal(err)
+				}
+				_, body = getShock(t, srv.URL, 12)
+				var got shockResp
+				if err := json.Unmarshal([]byte(body), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Episode == nil {
+					t.Fatalf("епізод мав знайтись: %s", body)
+				}
+				if err := json.Unmarshal(got.After, &after); err != nil {
+					t.Fatal(err)
+				}
+
+				grew := map[string]float64{money.UAH: 1}
+				for _, mv := range got.Episode.Moves {
+					// Курси — не гроші: у будь-якій валюті звітності вони
+					// лишаються гривнями за одиницю, і ті самі стоять у документі.
+					if mv.RateNow != before.Rates[mv.Currency] || mv.RateThen != after.Rates[mv.Currency] {
+						t.Errorf("%s: курси епізоду %v → %v, а в документах %v → %v", mv.Currency,
+							mv.RateNow, mv.RateThen, before.Rates[mv.Currency], after.Rates[mv.Currency])
+					}
+					grew[mv.Currency] = mv.RateThen / mv.RateNow
+				}
+				if grew[money.USD] <= 1 || grew[money.EUR] <= 1 {
+					t.Fatalf("обидві валюти мали подорожчати: %v", grew)
+				}
+				want := before.Capital * grew[asset] / grew[report]
+				if before.Capital <= 0 || math.Abs(after.Capital-want) > 0.02 {
+					t.Errorf("капітал %v → %v, чекали %.2f", before.Capital, after.Capital, want)
+				}
+				// Минуле вже сталось: точка місячної давнини лишається за
+				// курсом своєї дати.
+				if before.Delta30.From <= 0 || after.Delta30.From != before.Delta30.From {
+					t.Errorf("минуле перекладено курсом шоку: %v → %v",
+						before.Delta30.From, after.Delta30.From)
+				}
+			})
+		}
 	}
 }

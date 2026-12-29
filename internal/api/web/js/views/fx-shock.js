@@ -8,6 +8,12 @@
 // який вимагає, щоб підміна ТИМИ САМИМИ курсами дала байт у байт
 // /api/summary.
 //
+// У валюті звітності, відмінній від гривні, рухається й сама лінійка:
+// «зараз» сервер перекладає сьогоднішнім курсом, «стане» — курсом шоку
+// (engine.PresentAtRates). Тому в гривні капітал від шоку росте (валютна
+// частина дорожчає), а в доларах меншає (гривнева тане), і тексти тут не
+// можуть обіцяти напрямку, не спитавши валюти.
+//
 // ЧОГО ТУТ СВІДОМО НЕМАЄ — і чому, бо інакше наступний автор допише це
 // заново:
 //
@@ -34,6 +40,7 @@
 // задавала.
 
 import { esc, uah2 as fmtUAH } from "../format.js";
+import { currency, BOOK, ALT } from "../currency.js";
 import { empty } from "../components.js";
 import { infoBtn } from "../info.js";
 import { delta, dateDelta, targetTail } from "./impact.js";
@@ -139,8 +146,9 @@ function consequences(ctx, after) {
     ${goals}
     ${debtA.total_uah || debtB.total_uah
     ? delta("Борг", debtA.total_uah, debtB.total_uah, fmtUAH)
-      + `<div class="muted fine">Борг гривневий, тож у гривнях він не рухається —
-        рухається те, скільки він важить проти капіталу.</div>`
+      + `<div class="muted fine">${currency() === BOOK
+        ? "Борг гривневий, тож у гривнях він не рухається — рухається те, скільки він важить проти капіталу."
+        : `Гривневий борг у ${currency() === ALT ? "доларах" : "євро"} меншає разом із гривнею: у гривнях він той самий.`}</div>`
     : ""}
     ${indA.date || indB.date ? dateDelta("Точка незалежності", indA.date, indB.date) : ""}
     ${delta("Місячна ціль", before.month_target_uah, after.month_target_uah, fmtUAH)}`;

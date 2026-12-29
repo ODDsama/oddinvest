@@ -86,12 +86,13 @@ func (s *Server) handleFXShock(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
+		// «Після» — теж у валюті звітності, але за курсом шоку. Решту
+		// відповіді не перекладати: в episode стоять курси, а не гроші.
+		if err := s.PresentAtRates(ctx, after, shocked); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
 		doc.After = after
-	}
-	// «Після» — теж у валюті звітності; курси в episode лишаються курсами.
-	if err := s.Present(ctx, &doc); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
 	}
 	writeJSON(w, http.StatusOK, doc)
 }
