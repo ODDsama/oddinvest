@@ -10,13 +10,22 @@ import (
 	"testing"
 	"time"
 
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/finomo"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
-// countingRefresher рахує публікації стану; решта методів — порожні.
-type countingRefresher struct{ n atomic.Int32 }
+// countingRefresher рахує публікації стану; обхід цін відповідає тим, що
+// задав тест, решта методів — порожні.
+type countingRefresher struct {
+	n         atomic.Int32
+	quotes    finomo.RunResult
+	quotesErr error
+}
 
 func (c *countingRefresher) RefreshAll(context.Context) error { return nil }
 func (c *countingRefresher) PublishState(context.Context) error {
@@ -24,7 +33,7 @@ func (c *countingRefresher) PublishState(context.Context) error {
 	return nil
 }
 func (c *countingRefresher) RefreshQuotes(context.Context, []string) (finomo.RunResult, error) {
-	return finomo.RunResult{}, nil
+	return c.quotes, c.quotesErr
 }
 
 // Публікація в MQTT — наслідок УСПІШНОГО запису, і вирішує це одна
@@ -91,6 +100,35 @@ func TestPublishAfterWrite(t *testing.T) {
 	}
 	if got := settled(1); got != 1 {
 		t.Errorf("вдалий запис: публікацій %d, чекали 1", got)
+	}
+
+	// Ціна міняє документ: за нею рахуються папери резерву й ОЗДП.
+	const isin = "UA4000239016"
+	if err := st.ReplaceDirectory(context.Background(), []nbu.Security{{Bond: domain.Bond{
+		ISIN: isin, Nominal: money.New(100_000, money.UAH), RateBP: 1600, Maturity: "2099-07-21"}}},
+		time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if code := do("POST", "/api/quotes/manual", `{"isin":"`+isin+`","source":"nord","date":"2026-12-01","price":"1050"}`); code >= 400 {
+		t.Fatalf("POST /api/quotes/manual: %d", code)
+	}
+	if got := settled(2); got != 2 {
+		t.Errorf("ручна ціна: публікацій %d, чекали 2", got)
+	}
+	// Обірваний обхід — теж, якщо він устиг щось записати.
+	ref.quotes, ref.quotesErr = finomo.RunResult{Asked: 2, Stored: 1}, finomo.ErrCutOff
+	if code := do("POST", "/api/quotes/refresh", ""); code != http.StatusBadGateway {
+		t.Fatalf("POST /api/quotes/refresh: %d", code)
+	}
+	if got := settled(3); got != 3 {
+		t.Errorf("обірваний обхід із записаною ціною: публікацій %d, чекали 3", got)
+	}
+	ref.quotes = finomo.RunResult{Asked: 1}
+	if code := do("POST", "/api/quotes/refresh", ""); code != http.StatusBadGateway {
+		t.Fatalf("POST /api/quotes/refresh: %d", code)
+	}
+	if got := settled(3); got != 3 {
+		t.Errorf("обхід без жодної ціни опублікував стан: %d, чекали 3", got)
 	}
 }
 

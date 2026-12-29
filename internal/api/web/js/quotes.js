@@ -126,9 +126,9 @@ export function wireQuotes(ctx, main) {
   const btn = main.querySelector("#quotesRefresh");
   if (btn) {
     btn.addEventListener("click", async () => {
-      // Прохід синхронний і йде до хвилини (jobs/quotes.go): кнопка мусить
-      // сказати, що вона зайнята, інакше її натиснуть удруге й підуть по
-      // тих самих шістдесяти сторінках ще раз.
+      // Прохід синхронний (jobs/quotes.go): кнопка мусить сказати, що вона
+      // зайнята, інакше її натиснуть удруге й підуть по тих самих сторінках
+      // ще раз.
       btn.disabled = true;
       btn.setAttribute("aria-busy", "true");
       const was = btn.textContent;
@@ -142,12 +142,9 @@ export function wireQuotes(ctx, main) {
         if (res.noprice) bits.push(`${res.noprice} без пропозицій`);
         if (res.missing) bits.push(`${res.missing} немає в джерела`);
         if (res.failed) bits.push(`${res.failed} не вийшло`);
-        if (res.skipped) bits.push(`${res.skipped} не влізли — натисни ще раз`);
-        // Неповний обхід окремим словом: саме від нього залежить, чи має
-        // застосунок право ховати папери без ціни (store.QuotesSweptAtKey).
-        if (res.skipped || res.failed) {
-          bits.push("довідник покрито не цілком — поради поки нікого не ховають");
-        }
+        // Без поради натиснути ще раз: порядок обходу сталий, і повтор
+        // спитав би ті самі папери (jobs/quotes.go, quotesCap).
+        if (res.skipped) bits.push(`${res.skipped} не влізли в обхід — їхні ціни не оновлено`);
         ctx.toast(`Ціни: ${bits.join(", ")}`);
         await ctx.reload();
       } catch (e) {

@@ -127,22 +127,25 @@ func (s *Server) handleRefreshQuotes(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.ref.RefreshQuotes(ctx, isins)
 	if err != nil {
+		// Обірваний обхід своє вже міг записати: папери портфеля він питає
+		// першими. А publishAfterWrite після помилки стан не публікує.
+		if res.Stored > 0 {
+			s.publishAsync()
+		}
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	// publishAsync НЕ кличемо: ціни не течуть у документ стану (contract/
-	// oddinvest-state.schema.json їх не знає), тож публікувати нема чого.
 	writeJSON(w, http.StatusOK, res)
 }
 
-// quoteISINs — папери, для яких ціна має значення: спершу свої, далі верх
-// рейтингу.
+// quoteISINs — папери, для яких ціна має значення: спершу свої, далі весь
+// довідник.
 //
 // ПОРЯДОК ЗНАЧУЩИЙ, бо прохід має стелю (quotesCap у jobs). Портфель іде
 // першим, бо за ці папери вже заплачено й переоцінка стосується їх
-// напевно; далі — ті, які застосунок радить купити. Хвіст рейтингу за
-// стелю не вміщається й підтягнеться наступного разу, коли зміниться склад
-// порад.
+// напевно; далі — довідник за датою погашення. Порядок щоразу той самий, тож
+// хвіст, який не вліз у стелю, не влізе й наступного разу: стеля мусить бути
+// більша за довідник, а повторний обхід її не замінює.
 func (s *Server) quoteISINs(ctx context.Context, now time.Time) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
