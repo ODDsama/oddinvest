@@ -17,6 +17,12 @@ import (
 // добові знімки. Довідник НБУ, графіки виплат і курси — похідні,
 // повертаються командою «Оновити НБУ», тож у бекап не входять.
 //
+// Виняток — папери з лотів (Bonds): погашений НБУ більше не віддає, і
+// відновити його рядок із графіком нема звідки. Без них на новій машині лот
+// лишався без номіналу й виплат, і з «Року», податків і темпу зникали вже
+// отримані купони й погашення — а сам капітал сходився, тож помітити це
+// було нічим.
+//
 // Формат — сирі колонки в мінорних одиницях (як у БД), із збереженими ID:
 // продажі посилаються на лоти за id, і при відновленні цей зв'язок має
 // лишитись. Це найнадійніший формат — стабільний і портабельний.
@@ -68,6 +74,9 @@ type Backup struct {
 	Portfolio string       `json:"portfolio,omitempty"`
 	Lots      []BackupLot  `json:"lots"`
 	Sales     []BackupSale `json:"sales"`
+	// Bonds — папери з лотів разом із графіком виплат (довід — у шапці
+	// файла). omitempty: старі дампи поля не мають і відновлюються як доти.
+	Bonds []BackupBond `json:"bonds,omitempty"`
 	// Полів deposits і conversions (рух рахунку й обмін валют) немає з
 	// 0068: рахунків застосунок не веде. Старий дамп із ними відновлюється —
 	// невідомі поля Backup не відкидає, вони просто пропускаються.
@@ -309,8 +318,8 @@ type BackupFundPrice struct {
 }
 
 // BackupOVDPQuote — ручна ціна ОВДП у названого продавця. Валюта своя, бо
-// довідник паперів у бекапі не їде (він похідний від НБУ), а ціна без
-// валюти читалась би як гривня.
+// ціну вписують і паперу, якого в лотах немає, а такий у бекапі не їде
+// (Bonds — лише папери з лотів), і ціна без валюти читалась би як гривня.
 type BackupOVDPQuote struct {
 	ISIN       string `json:"isin"`
 	Source     string `json:"source"`
@@ -688,6 +697,24 @@ type BackupSale struct {
 	Note     string `json:"note"`
 }
 
+// BackupBond — рядок довідника НБУ для паперу з лотів, із його графіком.
+type BackupBond struct {
+	ISIN      string              `json:"isin"`
+	Nominal   int64               `json:"nominal"`
+	Currency  string              `json:"currency"`
+	RateBP    int64               `json:"rate_bp"`
+	Maturity  string              `json:"maturity"`
+	Descr     string              `json:"descr"`
+	FetchedAt string              `json:"fetched_at"`
+	Payments  []BackupBondPayment `json:"payments"`
+}
+
+type BackupBondPayment struct {
+	PayDate string `json:"pay_date"`
+	Type    int64  `json:"pay_type"`
+	PerBond int64  `json:"per_bond"`
+}
+
 type BackupPayStatus struct {
 	ISIN     string `json:"isin"`
 	PayDate  string `json:"pay_date"`
@@ -755,6 +782,34 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 				return err
 			}
 			b.Sales = append(b.Sales, r)
+			return nil
+		}, s.pid); err != nil {
+		return nil, err
+	}
+	at := map[string]int{}
+	if err := s.scan(ctx, `SELECT isin,nominal,currency,rate_bp,maturity,descr,fetched_at FROM bonds
+		WHERE isin IN (SELECT isin FROM lots WHERE portfolio_id=?) ORDER BY isin`,
+		func(scan func(...any) error) error {
+			var r BackupBond
+			if err := scan(&r.ISIN, &r.Nominal, &r.Currency, &r.RateBP, &r.Maturity, &r.Descr, &r.FetchedAt); err != nil {
+				return err
+			}
+			at[r.ISIN] = len(b.Bonds)
+			b.Bonds = append(b.Bonds, r)
+			return nil
+		}, s.pid); err != nil {
+		return nil, err
+	}
+	if err := s.scan(ctx, `SELECT isin,pay_date,pay_type,per_bond FROM payments
+		WHERE isin IN (SELECT isin FROM lots WHERE portfolio_id=?) ORDER BY isin,pay_date,pay_type`,
+		func(scan func(...any) error) error {
+			var isin string
+			var r BackupBondPayment
+			if err := scan(&isin, &r.PayDate, &r.Type, &r.PerBond); err != nil {
+				return err
+			}
+			own := &b.Bonds[at[isin]]
+			own.Payments = append(own.Payments, r)
 			return nil
 		}, s.pid); err != nil {
 		return nil, err
@@ -1170,7 +1225,9 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 
 // ImportAll ЗАМІНЮЄ всі користувацькі дані вмістом бекапу. Атомарно: або
 // вся база замінюється, або нічого (при помилці транзакція відкочується).
-// Довідник НБУ/графіки/курси не чіпаються — вони похідні.
+// Довідник НБУ/графіки/курси не витираються — вони похідні; папери з файла
+// лише добирають у довідник те, чого в ньому немає.
+//
 // importAllTables — що саме ImportAll витирає перед відновленням, у
 // порядку «діти → батьки».
 //
@@ -1513,6 +1570,31 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			`INSERT INTO lots (%sportfolio_id,isin,qty,price_per_bond,currency,buy_date,broker_id,fee,note,is_reserve,reserve_since) VALUES (%s?,?,?,?,?,?,?,?,?,?,?)`,
 			s.pid, l.ISIN, l.Qty, l.Price, l.Currency, l.BuyDate, broker, l.Fee, l.Note, boolInt(l.IsReserve), l.ReserveSince); err != nil {
 			return fmt.Errorf("лот %d: %w", l.ID, err)
+		}
+	}
+	// Довідник тут лише ДОПОВНЮЄТЬСЯ. Папір, який НБУ ще віддає, свіжіший у
+	// базі, ніж у файлі: графік могли виправити вже після бекапу, і два
+	// графіки, злиті докупи, дали б один купон двічі. Тому виплати з файла
+	// лягають лише туди, де графіка немає зовсім.
+	for _, x := range b.Bonds {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO bonds
+			(isin,nominal,currency,rate_bp,maturity,descr,fetched_at) VALUES (?,?,?,?,?,?,?)`,
+			x.ISIN, x.Nominal, x.Currency, x.RateBP, x.Maturity, x.Descr, x.FetchedAt); err != nil {
+			return fmt.Errorf("папір %s: %w", x.ISIN, err)
+		}
+		var known int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM payments WHERE isin=?`, x.ISIN).Scan(&known); err != nil {
+			return fmt.Errorf("графік %s: %w", x.ISIN, err)
+		}
+		if known > 0 {
+			continue
+		}
+		for _, p := range x.Payments {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO payments (isin,pay_date,pay_type,per_bond) VALUES (?,?,?,?)`,
+				x.ISIN, p.PayDate, p.Type, p.PerBond); err != nil {
+				return fmt.Errorf("виплата %s за %s: %w", x.ISIN, p.PayDate, err)
+			}
 		}
 	}
 	for _, sl := range b.Sales {

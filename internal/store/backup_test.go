@@ -12,6 +12,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 )
 
 func TestBackupRoundTrip(t *testing.T) {
@@ -1111,5 +1112,96 @@ func TestBackupRoundTripKeepsReceiptMarkedAt(t *testing.T) {
 	}
 	if len(got) != 1 || !got[0].MarkedAt.Equal(at) {
 		t.Fatalf("після відновлення мить відмітки загубилась: %+v", got)
+	}
+}
+
+// Погашений папір НБУ зі свого довідника прибирає, тож на новій машині його
+// лот лишався без номіналу й графіка: рік, податки й темп рахувались без уже
+// отриманих виплат. Бекап везе папери з лотів із собою, а відновлення лише
+// доповнює ними довідник — те, що НБУ ще віддає, за НБУ й лишається.
+func TestBackupCarriesBondsOfLots(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	const matured, live, bare, foreign = "UA4000000001", "UA4000000002", "UA4000000003", "UA4000000004"
+	sec := func(isin string, maturity domain.Date, coupon int64) nbu.Security {
+		return nbu.Security{
+			Bond: domain.Bond{ISIN: isin, Nominal: money.New(100_000, money.UAH),
+				RateBP: 1600, Maturity: maturity, Descr: "ОВДП"},
+			Payments: []domain.Payment{
+				{ISIN: isin, PayDate: maturity.AddDays(-182), Type: domain.PayCoupon, PerBond: money.New(coupon, money.UAH)},
+				{ISIN: isin, PayDate: maturity, Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
+			},
+		}
+	}
+	src, dst := openTest(t), openTest(t)
+	if err := src.ReplaceDirectory(ctx, []nbu.Security{
+		sec(matured, "2026-11-18", 8000), sec(live, "2028-11-15", 8000),
+		sec(bare, "2029-04-25", 8000), sec(foreign, "2030-02-20", 8000),
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, isin := range []string{matured, live, bare} {
+		if _, err := src.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 1,
+			PricePerBond: money.New(100_000, money.UAH), BuyDate: "2026-01-12"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Довідник нової машини: погашеного немає, у живого виправлено купон, а
+	// один папір прийшов без графіка.
+	noSchedule := sec(bare, "2029-04-25", 8000)
+	noSchedule.Payments = nil
+	if err := dst.ReplaceDirectory(ctx, []nbu.Security{sec(live, "2028-11-15", 8100), noSchedule}, at); err != nil {
+		t.Fatal(err)
+	}
+	pays := func(s *Store, isin string) []domain.Payment {
+		t.Helper()
+		out, err := s.PaymentsFor(ctx, []string{isin})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	fresh := pays(dst, live)
+
+	dump, err := src.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dump.Bonds) != 3 {
+		t.Errorf("паперів у файлі %d, чекали 3 — лише ті, що в лотах", len(dump.Bonds))
+	}
+	raw, err := json.Marshal(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file Backup
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	// Двічі: друге відновлення приходить у базу, де папери з файла вже є.
+	for range 2 {
+		if err := dst.ImportAll(ctx, &file); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want, err := src.GetBond(ctx, matured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := dst.GetBond(ctx, matured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("погашений папір після відновлення: %+v, чекали %+v", got, want)
+	}
+	for _, isin := range []string{matured, bare} {
+		if got, want := pays(dst, isin), pays(src, isin); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: графік після відновлення %+v, чекали %+v", isin, got, want)
+		}
+	}
+	if got := pays(dst, live); !reflect.DeepEqual(got, fresh) {
+		t.Errorf("файл переписав свіжий графік НБУ: %+v, було %+v", got, fresh)
 	}
 }
