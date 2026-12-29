@@ -21,10 +21,10 @@ import (
 func (e *Engine) DigestFX(ctx context.Context, doc *state.Doc, from domain.Date) (float64, string) {
 	total := 0.0
 	var parts []string
-	for cur, share := range map[string]float64{
-		money.USD: doc.USDSharePct, money.EUR: doc.EURSharePct,
-	} {
-		if share <= 0 {
+	share := map[string]float64{money.USD: doc.USDSharePct, money.EUR: doc.EURSharePct}
+	// Не обхід мапи: порядок валют у поясненні мінявся б від запиту до запиту.
+	for _, cur := range fxHistoryCurrencies {
+		if share[cur] <= 0 {
 			continue
 		}
 		nowE4, err := e.st.LatestRate(ctx, cur)
@@ -35,7 +35,7 @@ func (e *Engine) DigestFX(ctx context.Context, doc *state.Doc, from domain.Date)
 		if err != nil || then.RateE4 <= 0 {
 			continue
 		}
-		exposure := doc.CapitalUAH.Major() * share / 100
+		exposure := doc.CapitalUAH.Major() * share[cur] / 100
 		v := exposure * (1 - float64(then.RateE4)/float64(nowE4))
 		total += v
 		parts = append(parts, fmt.Sprintf("%s %s→%s", cur,
