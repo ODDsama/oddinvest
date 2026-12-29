@@ -14,6 +14,7 @@ package engine
 import (
 	"context"
 	"math"
+	"slices"
 	"time"
 
 	money "github.com/Rhymond/go-money"
@@ -43,8 +44,12 @@ type BalancerDoc struct {
 	Kinds      []BalancerRow  `json:"kinds"`
 	Currencies []BalancerRow  `json:"currencies"`
 	Papers     []allocLine    `json:"papers"`
-	// RestUAH — на цілий папір не вистачило; FreeUAH — цілі за видами в сумі
-	// менші за 100%.
+	// ReserveUAH, GoalsUAH — скільки решти від паперів узяли резерв і цілі.
+	// Своє за місяць вони вже дістали (Month), це понад нього.
+	ReserveUAH state.Money `json:"reserve_uah,omitzero"`
+	GoalsUAH   state.Money `json:"goals_uah,omitzero"`
+	// RestUAH — на цілий папір не вистачило, і взяти нема кому; FreeUAH — цілі
+	// за видами в сумі менші за 100%.
 	RestUAH state.Money `json:"rest_uah,omitzero"`
 	RestWhy string      `json:"rest_why,omitempty"`
 	FreeUAH state.Money `json:"free_uah,omitzero"`
@@ -80,6 +85,10 @@ type BalancerRow struct {
 	AfterPct  float64     `json:"after_pct"`
 	TargetPct float64     `json:"target_pct"`
 	UAH       state.Money `json:"uah,omitzero"` // скільки з цієї суми йде сюди
+	// SpillUAH — куплене цього виду мінус його бюджет: мінус — не вистачило
+	// на цілий крок, плюс — виду дісталась чужа решта (allocTopUp). Разом із
+	// ReserveUAH, GoalsUAH і RestUAH документа дає нуль.
+	SpillUAH state.Money `json:"spill_uah,omitzero"`
 	// GapUAH — скільки бракує до цілі сьогодні; UnitUAH — ціна одного паперу.
 	GapUAH     state.Money `json:"gap_uah,omitzero"`
 	UnitUAH    state.Money `json:"unit_uah,omitzero"`
@@ -151,6 +160,7 @@ func (e *Engine) Balancer(ctx context.Context, now time.Time, amountMinor int64,
 	set.SplitLevelPct = &pct
 	trial := *doc
 	trial.Settings = &set
+	settleMonthCuts(&trial)
 
 	out := &BalancerDoc{
 		AmountUAH: state.Major(amount, money.UAH), LevelPct: pct, SavedLevelPct: saved * 100,
@@ -158,14 +168,37 @@ func (e *Engine) Balancer(ctx context.Context, now time.Time, amountMinor int64,
 	}
 	if amount > 0 {
 		plan := AllocatePlan(&trial, sug, rates, ToMoneyJSON(money.New(int64(math.Round(amount*100)), money.UAH)),
-			amount, AllocAllow{}, money.UAH, e.NPFIDByName(ctx))
+			amount, AllocAllow{ReserveUAH: amount, GoalsUAH: amount}, money.UAH, e.NPFIDByName(ctx))
 		out.Papers = plan.Lines
+		out.GoalsUAH = plan.GoalsUAH
+		if plan.Reserve != nil {
+			out.ReserveUAH = plan.Reserve.AmountUAH
+		}
 		out.RestUAH, out.RestWhy, out.FreeUAH, out.FreeWhy, out.Note =
 			plan.RestUAH, plan.RestWhy, plan.FreeUAH, plan.FreeWhy, plan.Note
 	}
 	out.Kinds, out.Currencies = balancerRows(&trial, out.Papers, rates, amount, level)
 	out.Path, out.Hit = balancerPath(tap.in, out.Kinds, kindShares(&set), amount, level)
 	return out, nil
+}
+
+// settleMonthCuts — документ, у якому резерв і цілі своє за місяць уже взяли.
+//
+// Сума «Балансира» — це гроші ПІСЛЯ них, тож першому проходу розкладки
+// віддавати тут нічого. А решту від паперів вони беруть і тут, інакше
+// «Балансир» казав би «лишиться 500 ₴» там, де розкладка тих самих грошей
+// веде їх у резерв.
+func settleMonthCuts(doc *state.Doc) {
+	if doc.Reserve != nil {
+		r := *doc.Reserve
+		r.GapUAH, r.FillMovedUAH, r.FillNowUAH = r.GapUAH.Sub(r.FillNowUAH), r.FillMovedUAH.Add(r.FillNowUAH), state.Money{}
+		doc.Reserve = &r
+	}
+	doc.Goals = slices.Clone(doc.Goals)
+	for i := range doc.Goals {
+		g := &doc.Goals[i]
+		g.GapUAH, g.MovedUAH, g.FillNowUAH = g.GapUAH.Sub(g.FillNowUAH), g.MovedUAH.Add(g.FillNowUAH), state.Money{}
+	}
 }
 
 // balancerMonth — nil, коли плану доходу немає.
@@ -215,14 +248,19 @@ func splitKinds(doc *state.Doc, amount, level float64, uses string) []int64 {
 
 // balancerRows — види міряються бюджетом, валюти — купленими паперами.
 //
-// Різниця навмисна. Бюджет виду належить йому, навіть коли на цілий папір
-// ще не вистачило: він чекає наступного місяця. У валюти бюджету немає —
-// вона наслідок того, які саме папери куплено.
+// Різниця навмисна. Бюджет — це правило, те саме, що в смугах під
+// надходженнями й у прогнозі, і з ними рядки виду мусять сходитись. Куплене ж
+// від нього відходить на решту, якої не вистачило на цілий крок: її беруть
+// інші види, резерв або цілі, а коли нема кому — вона чекає. Цю різницю несе
+// SpillUAH. У валюти бюджету немає — вона наслідок того, які саме папери
+// куплено.
 func balancerRows(doc *state.Doc, lines []allocLine, rates fx.Rates, amount, level float64) (kinds, curs []BalancerRow) {
 	base := kindBaseUAH(doc)
 	parts := splitKinds(doc, amount, level, "")
 	bought, spent := map[string]float64{}, 0.0
+	ofKind := map[string]int64{}
 	for _, l := range lines {
+		ofKind[allocKind[l.Kind]] += l.TotalUAH.Minor()
 		bought[l.Currency] += l.TotalUAH.Major()
 		spent += l.TotalUAH.Major()
 	}
@@ -234,6 +272,7 @@ func balancerRows(doc *state.Doc, lines []allocLine, rates fx.Rates, amount, lev
 		}
 		if r.Dimension == "kind" {
 			row.UAH = state.Minor(parts[i], money.UAH)
+			row.SpillUAH = state.Minor(ofKind[r.Key]-parts[i], money.UAH)
 			if base+amount > 0 {
 				row.AfterPct = domain.Round2((r.CurrentUAH.Major() + row.UAH.Major()) / (base + amount) * 100)
 			}

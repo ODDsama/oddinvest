@@ -125,6 +125,20 @@ function rowsHTML() {
     окремо: вона виходить із паперів нижче.</div>`}`;
 }
 
+/** Чому куплене не збігається з рядками видів: решту, якої мало на цілий
+ *  папір, узяли інші. Без перетоку мовчить — тоді досить «Лишиться». Коли
+ *  часток видів не задано, решти від паперів немає, а взяти гроші цілі й
+ *  резерв можуть і тоді. */
+function spillHTML() {
+  const list = (rows) => rows.map(([name, v]) => `${name} <b>${uah2(v)}</b>`).join(", ");
+  const kinds = data.kinds.map((r) => [KIND_GROUP[r.key] || r.key, r.spill_uah || 0]);
+  const took = [...kinds, [KIND_GROUP.goals, data.goals_uah || 0], [KIND_GROUP.reserve, data.reserve_uah || 0]]
+    .filter(([, v]) => v > 0);
+  if (!took.length) return "";
+  const short = list(kinds.filter(([, v]) => v < 0).map(([name, v]) => [name, -v]));
+  return `<div class="sub">${short ? `Решта, якої мало на цілий папір: ${short}. Її` : "Гроші"} взяли ті, кому ще бракує: ${list(took)}.</div>`;
+}
+
 function papersHTML() {
   const items = data.papers.map((p) => `<li><span><i class="swatch" style="--oi-c:${KIND_COLOR[p.kind]}"></i>${esc(p.label)}${
     p.qty ? ` <span class="muted">× ${p.qty}</span>` : ""}${p.convert ? ` <span class="muted">· спершу поміняти на ${esc(p.currency)}</span>` : ""}</span>
@@ -133,7 +147,7 @@ function papersHTML() {
   const rest = [[data.rest_uah, data.rest_why], [data.free_uah, data.free_why]]
     .filter(([v]) => v > 0).map(([v, why]) => `<div class="sub">Лишиться ${uah2(v)}${why ? `: ${esc(why)}` : ""}.</div>`).join("");
   return `<h3>Що купити на ${uah0(data.amount_uah)}</h3>
-    ${items ? `<ul class="sum-list">${items}</ul>` : ""}${rest}
+    ${items ? `<ul class="sum-list">${items}</ul>` : ""}${spillHTML()}${rest}
     ${data.note && !items ? `<div class="note">${esc(data.note)}</div>` : ""}`;
 }
 

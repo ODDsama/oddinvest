@@ -239,3 +239,22 @@ func TestAllocateLeavesReserveToReserveOnly(t *testing.T) {
 		t.Errorf("зарплата: резерв %v, цілі %v — чекали 2 000 і 16 000", p.Reserve, p.GoalsUAH)
 	}
 }
+
+// Свою місячну частку резерв у «Балансирі» вже взяв, тож від решти паперів йому
+// лишається тільки недобране: і до розриву, і до дозволу місяця. Інакше «Що
+// купити» клало б у резерв більше, ніж йому бракує.
+func TestBalancerReserveTakesOnlyWhatIsLeft(t *testing.T) {
+	for name, r := range map[string]state.Reserve{
+		"розрив": {GapUAH: uahOf(2_000), FillFromUAH: uahOf(30_000), FillNowUAH: uahOf(1_500)},
+		"дозвіл": {GapUAH: uahOf(50_000), FillFromUAH: uahOf(2_000), FillNowUAH: uahOf(1_500)},
+	} {
+		doc := balancerDoc(nil)
+		doc.Goals, doc.Reserve = nil, &r
+		settleMonthCuts(doc)
+		p := AllocatePlan(doc, nil, fx.Rates{}, ToMoneyJSON(money.New(1_000_000, money.UAH)), 10_000,
+			AllocAllow{ReserveUAH: 10_000, GoalsUAH: 10_000}, money.UAH, nil)
+		if p.Reserve == nil || p.Reserve.AmountUAH.Major() != 500 {
+			t.Errorf("%s: резерв узяв %+v, а лишалось йому 500", name, p.Reserve)
+		}
+	}
+}

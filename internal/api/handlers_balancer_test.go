@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -81,5 +82,70 @@ func TestBalancerRouteSharesTheRule(t *testing.T) {
 		if k.UAH != def.Kinds[i].UAH {
 			t.Errorf("%s: у смузі %.2f, у «Балансирі» %.2f", k.Key, k.UAH, def.Kinds[i].UAH)
 		}
+	}
+}
+
+// Решта від паперів у «Балансирі» йде туди ж, куди її веде розкладка тих самих
+// грошей, і пояснює різницю між бюджетом виду й купленим.
+//
+// 50 000 плану: резерву 17 500, цілям 5 000, на папери 27 500. Сертифікат
+// коштує 10 000 — два куплено, 7 500 лишились, і взяти їх може лише резерв.
+func TestBalancerSpillMatchesAllocate(t *testing.T) {
+	url := splitEnv(t, "10")
+	if resp, b := do(t, "PUT", url+"/api/settings", `{"target_bonds_pct":"","target_funds_pct":"100","reserve_fill_share_pct":"35"}`); resp.StatusCode >= 300 {
+		t.Fatalf("налаштування: %d %s", resp.StatusCode, b)
+	}
+	// З дохідністю фонд потрапляє в поради, інакше купити нема чого.
+	if resp, b := do(t, "PUT", url+"/api/fund-catalog/1", `{"name":"Тест","expected_yield_pct":"12"}`); resp.StatusCode >= 300 {
+		t.Fatalf("фонд: %d %s", resp.StatusCode, b)
+	}
+	type line struct {
+		Kind string  `json:"kind"`
+		UAH  float64 `json:"total_uah"`
+	}
+	var bal struct {
+		Kinds []struct {
+			Key   string  `json:"key"`
+			UAH   float64 `json:"uah"`
+			Spill float64 `json:"spill_uah"`
+		} `json:"kinds"`
+		Papers  []line  `json:"papers"`
+		Reserve float64 `json:"reserve_uah"`
+		Goals   float64 `json:"goals_uah"`
+		Rest    float64 `json:"rest_uah"`
+		Month   struct {
+			Reserve float64 `json:"reserve_uah"`
+		} `json:"month"`
+	}
+	_, b := do(t, "GET", url+"/api/balancer", "")
+	if err := json.Unmarshal([]byte(b), &bal); err != nil {
+		t.Fatal(err)
+	}
+	var alloc struct {
+		Lines   []line `json:"lines"`
+		Reserve struct {
+			UAH float64 `json:"amount_uah"`
+		} `json:"reserve"`
+	}
+	_, b = do(t, "POST", url+"/api/allocate", `{"amount":"50000"}`)
+	if err := json.Unmarshal([]byte(b), &alloc); err != nil {
+		t.Fatal(err)
+	}
+	if len(bal.Papers) != 1 || !slices.Equal(bal.Papers, alloc.Lines) {
+		t.Fatalf("папери «Балансира» %+v, розкладки %+v", bal.Papers, alloc.Lines)
+	}
+	if bal.Reserve != 7_500 || bal.Month.Reserve+bal.Reserve != alloc.Reserve.UAH {
+		t.Errorf("резерв: місячна частка %.2f + решта %.2f, а розкладка дає %.2f",
+			bal.Month.Reserve, bal.Reserve, alloc.Reserve.UAH)
+	}
+	sum := bal.Reserve + bal.Goals + bal.Rest
+	for _, k := range bal.Kinds {
+		if k.Key == "funds" && k.UAH+k.Spill != bal.Papers[0].UAH {
+			t.Errorf("бюджет %.2f + перетік %.2f ≠ куплене %.2f", k.UAH, k.Spill, bal.Papers[0].UAH)
+		}
+		sum += k.Spill
+	}
+	if math.Abs(sum) > 0.001 {
+		t.Errorf("перетік не сходиться в нуль: %.2f", sum)
 	}
 }
