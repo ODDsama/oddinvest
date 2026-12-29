@@ -45,43 +45,60 @@ func (e *Engine) NewRateContext(ctx context.Context, deval float64) rateContext 
 	return rateContext{deval: deval, cpi: cpi, cpiOK: ok}
 }
 
-// breakdown — gross і net у ЧАСТКАХ (0.1655), як їх рахують виробники;
+// Breakdown — gross і net у ЧАСТКАХ (0.1655), як їх рахують виробники;
 // назовні йдуть відсотки, як їх показує UI.
+//
+// КОЖЕН КРОК — ЛИШЕ ТОЙ, ЩО СПРАВДІ БУВ, і в пунктах, які він справді зняв:
+// рядки розкладу складаються від першого числа до останнього. Доти поле
+// знецінення стояло завжди, самим річним темпом: під папером у доларах був
+// рядок «−5,19 п.п.», хоча з його ставки не віднято нічого, а під гривневим
+// 16,79 − 5,19 не давало показаних 11,03 — бо знецінення ділить, а не
+// віднімає. Кроки рахуються між уже ОКРУГЛЕНИМИ сусідами, інакше сума
+// рядків гуляла б на соту.
 func (rc rateContext) Breakdown(gross, net float64, cur, basis string) *state.RateBreakdown {
 	b := &state.RateBreakdown{
-		Currency:       cur,
-		GrossPct:       domain.Round2(gross * 100),
-		NetPct:         domain.Round2(net * 100),
-		DevaluationPct: rc.deval,
-		RealFXPct:      domain.Round2(RealYield(net, cur, rc.deval) * 100),
-		Basis:          basis,
+		Currency:  cur,
+		GrossPct:  domain.Round2(gross * 100),
+		NetPct:    domain.Round2(net * 100),
+		RealFXPct: domain.Round2(RealYield(net, cur, rc.deval) * 100),
+		Basis:     basis,
 	}
-	if tax := (gross - net) * 100; tax > 0.005 {
-		b.TaxPct = domain.Round2(tax)
+	b.TaxPct = domain.Round2(b.GrossPct - b.NetPct)
+	if cur == money.UAH {
+		b.DevaluationPct, b.DevaluationPP = rc.deval, domain.Round2(b.RealFXPct-b.NetPct)
 	}
 	if rc.cpiOK {
+		// Дохідність проти ЦІН. Для гривні це та сама дія, що RealYield, лише з
+		// іншим дефлятором. Для валюти — ДВА кроки, і другий не є другим
+		// відрахуванням: ставка спершу переводиться в гривневі терміни
+		// знеціненням (гроші прийдуть у долар, а витрачати їх тут), і вже
+		// гривневе число дефлюється цінами.
+		//
+		// Саме тут ІСЦ і робить те, заради чого заводився: RealYield для
+		// валюти повертає ставку НЕТОРКАНОЮ, тобто вважає, що долар купівельну
+		// спроможність тримає. Це припущення, і воно єдине в моделі, якого не
+		// було чим перевірити. Тепер поруч стоїть вимір.
+		inUAH := net
+		if cur != money.UAH {
+			inUAH = (1+net)*(1+rc.deval/100) - 1
+			b.DevaluationPct, b.DevaluationPP = rc.deval, domain.Round2(domain.Round2(inUAH*100)-b.NetPct)
+		}
 		infl := rc.cpi
-		real := domain.Round2(realByCPI(net, cur, rc.deval, rc.cpi) * 100)
+		real := domain.Round2(((1+inUAH)/(1+rc.cpi/100) - 1) * 100)
 		b.InflationPct, b.RealCPIPct = &infl, &real
+		b.InflationPP = domain.Round2(real - domain.Round2(inUAH*100))
 	}
 	return b
 }
 
-// realByCPI — дохідність проти ЦІН.
-//
-// Для гривні це та сама дія, що RealYield, лише з іншим дефлятором. Для
-// валюти — ДВА кроки, і другий не є другим відрахуванням: ставка спершу
-// переводиться в гривневі терміни знеціненням (гроші прийдуть у долар, а
-// витрачати їх тут), і вже гривневе число дефлюється цінами.
-//
-// Саме тут ІСЦ і робить те, заради чого заводився: RealYield для валюти
-// повертає ставку НЕТОРКАНОЮ, тобто вважає, що долар купівельну
-// спроможність тримає. Це припущення, і воно єдине в моделі, якого не
-// було чим перевірити. Тепер поруч стоїть вимір.
-func realByCPI(y float64, cur string, devalPct, cpiPct float64) float64 {
-	inUAH := y
-	if cur != money.UAH {
-		inUAH = (1+y)*(1+devalPct/100) - 1
-	}
-	return (1+inUAH)/(1+cpiPct/100) - 1
+// DepositBreakdown — розклад ставки вкладу. Його номінальна — ефективна
+// (domain.Deposit.EffectiveNetRate), тож між ставкою з договору й нею, крім
+// податку, стоїть ще один крок: коли саме банк платить. Без нього весь
+// залишок звався податком, і з 15,5 % під 23 % «податок» забирав 2,89 п.п.
+// замість 3,56.
+func (rc rateContext) DepositBreakdown(d domain.Deposit, basis string) *state.RateBreakdown {
+	b := rc.Breakdown(float64(d.RateBP)/10000, d.EffectiveNetRate(), d.Currency, basis)
+	b.TaxPct = domain.Round2(b.GrossPct - domain.NetRate(d.RateBP, d.CurrentTaxBP())*100)
+	b.CompoundPP = domain.Round2(b.NetPct - b.GrossPct + b.TaxPct)
+	return b
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -28,6 +29,77 @@ func TestBreakdownRealFXMatchesRealPct(t *testing.T) {
 		if got != want {
 			t.Fatalf("%s %v: розклад дав %v замість %v", c.cur, c.net, got, want)
 		}
+	}
+}
+
+// TestBreakdownStepsAddUp — розклад читають очима зверху вниз, і рядки
+// мусять складатись: від ставки до податку через кожен крок до обох
+// реальних. Крок, якого для цієї ставки не було, мовчить: під папером у
+// доларах доти стояло «Знецінення −5,19 п.п.», хоча нічого не віднято.
+func TestBreakdownStepsAddUp(t *testing.T) {
+	deposit := func(cur string, rateBP int64, payout domain.DepositPayout, to domain.Date) domain.Deposit {
+		return domain.Deposit{Currency: cur, Principal: 10_000_00, RateBP: rateBP, TaxBP: 2300,
+			OpenDate: "2026-01-10", MaturityDate: to, Payout: payout}
+	}
+	type rater func(rateContext) *state.RateBreakdown
+	plain := func(gross, net float64, cur string) rater {
+		return func(rc rateContext) *state.RateBreakdown { return rc.Breakdown(gross, net, cur, "тест") }
+	}
+	dep := func(d domain.Deposit) rater {
+		return func(rc rateContext) *state.RateBreakdown { return rc.DepositBreakdown(d, "тест") }
+	}
+	for name, rate := range map[string]rater{
+		"гривневий папір":            plain(0.16787, 0.16787, money.UAH),
+		"доларовий папір":            plain(0.2003, 0.2003, money.USD),
+		"гривневий папір у збитку":   plain(-0.02, -0.02, money.UAH),
+		"фонд із податком":           plain(0.2051, 0.17967, money.UAH),
+		"НПФ":                        plain(0.15673, 0.15673, money.UAH),
+		"новий вклад у євро":         plain(0.007, 0.00539, money.EUR),
+		"гривневий вклад, щомісяця":  dep(deposit(money.UAH, 1550, domain.PayoutMonthly, "2027-01-10")),
+		"доларовий вклад, у кінці":   dep(deposit(money.USD, 200, domain.PayoutEnd, "2027-01-10")),
+		"вклад на три роки, у кінці": dep(deposit(money.UAH, 1600, domain.PayoutEnd, "2029-01-10")),
+	} {
+		// Без ряду ІСЦ — це й доларова звітність: другої лінійки там немає.
+		for _, rc := range []rateContext{{deval: 5.19}, {deval: 5.19, cpi: 8.4, cpiOK: true}} {
+			b := rate(rc)
+			same := func(what string, got, want float64) {
+				t.Helper()
+				if math.Abs(got-want) > 0.001 {
+					t.Errorf("%s, ІСЦ %v: %s — кроки дають %.2f, а показано %.2f", name, rc.cpiOK, what, got, want)
+				}
+			}
+			same("номінальна", b.GrossPct-b.TaxPct+b.CompoundPP, b.NetPct)
+			inUAH := b.NetPct
+			if b.Currency == money.UAH {
+				same("реальна проти долара", b.NetPct+b.DevaluationPP, b.RealFXPct)
+				if b.DevaluationPP == 0 || b.DevaluationPct != rc.deval {
+					t.Errorf("%s: знецінення зникло з ланцюжка: %+v", name, b)
+				}
+			} else {
+				same("реальна проти долара", b.NetPct, b.RealFXPct)
+				inUAH += b.DevaluationPP
+			}
+			if rc.cpiOK {
+				same("реальна проти цін", inUAH+b.InflationPP, *b.RealCPIPct)
+			} else if b.Currency != money.UAH && (b.DevaluationPct != 0 || b.DevaluationPP != 0) {
+				t.Errorf("%s: у валютній ставці стоїть знецінення, якого не віднято: %+v", name, b)
+			}
+		}
+	}
+}
+
+// TestDepositBreakdownKeepsTaxATax — номінальна вкладу ефективна: щомісячна
+// виплата піднімає її над простою. Різницю, що лишалась, доти звали
+// податком, і 23 % від 16 % виходили меншими за 3,68.
+func TestDepositBreakdownKeepsTaxATax(t *testing.T) {
+	b := rateContext{deval: 6.1}.DepositBreakdown(domain.Deposit{Currency: money.UAH,
+		Principal: 10_000_00, RateBP: 1600, TaxBP: 2300, OpenDate: "2026-01-10",
+		MaturityDate: "2027-01-10", Payout: domain.PayoutMonthly}, "ставка вкладу")
+	if b.TaxPct != 3.68 {
+		t.Errorf("податок %.2f п.п., а 23%% від 16%% — це 3,68", b.TaxPct)
+	}
+	if b.CompoundPP <= 0 {
+		t.Errorf("щомісячна виплата мала додати до простої ставки, а дала %.2f", b.CompoundPP)
 	}
 }
 

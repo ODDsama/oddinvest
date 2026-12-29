@@ -245,7 +245,7 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 			dr.NetPct = domain.Round2(net * 100)
 			dr.RealPct = domain.Round2(engine.RealYield(net, d.Currency, deval) * 100)
 			dr.YieldBasis = "ставка вкладу"
-			dr.RateParts = rc.Breakdown(float64(d.RateBP)/10000, net, d.Currency, "ставка вкладу")
+			dr.RateParts = rc.DepositBreakdown(d, "ставка вкладу")
 		}
 		out = append(out, dr)
 	}

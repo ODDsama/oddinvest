@@ -2609,14 +2609,25 @@ type RateBreakdown struct {
 	// НБУ, обіцянка фонду. NetPct — вона ж після податку; для ОВДП вони
 	// збігаються, бо дохід з них звільнений і від ПДФО, і від
 	// військового збору.
-	GrossPct       float64 `json:"gross_pct"`
-	TaxPct         float64 `json:"tax_pct,omitempty"`
-	NetPct         float64 `json:"net_pct"`
-	DevaluationPct float64 `json:"devaluation_pct"`
+	//
+	// TaxPct — скільки пунктів забрав податок. CompoundPP — лише у вкладу:
+	// скільки додав чи забрав перерахунок договірної ставки в річну
+	// ефективну. Разом вони й ведуть від GrossPct до NetPct.
+	GrossPct   float64 `json:"gross_pct"`
+	TaxPct     float64 `json:"tax_pct,omitempty"`
+	CompoundPP float64 `json:"compound_pp,omitempty"`
+	NetPct     float64 `json:"net_pct"`
+	// DevaluationPct — річний темп знецінення, DevaluationPP — скільки
+	// пунктів воно справді змінило, зі знаком. Порожні, коли в ланцюжку
+	// знецінення немає: у валютної ставки без другої лінійки. З другою воно
+	// є, але додається — це переведення в гривневі терміни (вище).
+	DevaluationPct float64 `json:"devaluation_pct,omitempty"`
+	DevaluationPP  float64 `json:"devaluation_pp,omitempty"`
 	RealFXPct      float64 `json:"real_fx_pct"`
-	// Обидва лише в гривні (money:"uah-only", schema 3): ІСЦ — про
+	// Усі три лише в гривні (money:"uah-only", schema 3): ІСЦ — про
 	// гривневі ціни, і в доларовому документі другої лінійки немає.
 	InflationPct *float64 `json:"inflation_pct,omitempty" money:"uah-only"`
+	InflationPP  float64  `json:"inflation_pp,omitempty" money:"uah-only"`
 	RealCPIPct   *float64 `json:"real_cpi_pct,omitempty" money:"uah-only"`
 	// Basis — те саме, що YieldBasis поруч: із ЧОГО взята ставка
 	// (обіцянка, ставка вкладу, дохідність до погашення, вимір). Дублюється
