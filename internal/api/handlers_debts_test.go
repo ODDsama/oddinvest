@@ -143,11 +143,18 @@ func TestDebtOpsAPIDirectionIsKind(t *testing.T) {
 	srv, _ := testServer(t)
 	card := addDebt(t, srv.URL, `{"name":"Картка","kind":"card","currency":"UAH",
 		"statement_day":"30","apr_pct":"47.88"}`)
+	inst := addDebt(t, srv.URL, `{"name":"Телефон","kind":"installment","currency":"UAH",
+		"principal":"9000","payments_total":"9","first_payment_date":"2026-08-20"}`)
 
 	resp, out := do(t, "POST", srv.URL+"/api/debt-ops",
 		`{"debt_id":"`+did(card)+`","date":"2026-08-05","kind":"payment","amount":"40000"}`)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST руху: %d %s", resp.StatusCode, out)
+	}
+	// Розстрочці записують сплачене — і лише його.
+	if resp, out = do(t, "POST", srv.URL+"/api/debt-ops",
+		`{"debt_id":"`+did(inst)+`","date":"2026-08-20","kind":"payment","amount":"1000"}`); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("платіж розстрочки: %d %s", resp.StatusCode, out)
 	}
 	for _, c := range []struct{ name, body, want string }{
 		{"відʼємна сума",
@@ -159,6 +166,12 @@ func TestDebtOpsAPIDirectionIsKind(t *testing.T) {
 		{"невідомий вид руху",
 			`{"debt_id":"` + did(card) + `","kind":"interest","amount":"100"}`,
 			"невідомий вид руху"},
+		{"покупка на розстрочку",
+			`{"debt_id":"` + did(inst) + `","kind":"draw","amount":"100"}`,
+			"лише на картці"},
+		{"готівка з розстрочки",
+			`{"debt_id":"` + did(inst) + `","kind":"cash","amount":"100"}`,
+			"лише на картці"},
 		{"без боргу",
 			`{"kind":"payment","amount":"100"}`,
 			"до якого боргу"},

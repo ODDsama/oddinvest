@@ -639,14 +639,23 @@ const debtBody = (f, row) => {
 
 /** Поля звірки. ТРИ ЧИСЛА В ОДНІЙ ФОРМІ — так само, як вони стоять на
  *  одному екрані додатка банку: розведені по трьох формах, вони
- *  розійшлися б у часі. */
+ *  розійшлися б у часі.
+ *
+ *  Чиї гроші на картці, вибирають зі списку, а не знаком. Мінус легко
+ *  забути, і тоді використаний ліміт ставав своїми грошима, тобто борг
+ *  зникав якраз перед платежем. Перевірити це на сервері нічим: свої гроші
+ *  разом із живою випискою — стан законний. */
 const markFields = (ctx, row = null) => [
   refSelect(ctx, {
     name: "debt_id", ref: "debt-card", label: "Картка",
     items: ctx.debtList, required: true, value: row ? String(row.debt_id || "") : "",
   }),
-  moneyField("balance", "Баланс (мінус — використаний ліміт)", {
-    ph: "-3000.00", required: true, value: row ? row.balance.amount : "",
+  selectOf("side", "На картці", [
+    ["used", "використано ліміту"],
+    ["own", "свої гроші"],
+  ], row && Number(row.balance.amount) > 0 ? "own" : "used"),
+  moneyField("balance", "Скільки", {
+    ph: "3000.00", required: true, value: row ? row.balance.amount.replace("-", "") : "",
   }),
   moneyField("statement_due", "До сплати за випискою", {
     ph: "18400.00", value: row && row.statement_due ? row.statement_due.amount : "",
@@ -658,9 +667,11 @@ const markFields = (ctx, row = null) => [
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
 ];
 
-const markBody = (f) => ({
+export const markBody = (f) => ({
   debt_id: refValue(f, "debt_id"),
-  balance: f.balance.value.trim(),
+  // Знак ставить вибір. Мінус, набраний за звичкою, відкидаємо: подвійний
+  // сервер не розбере.
+  balance: (f.side.value === "used" ? "-" : "") + f.balance.value.trim().replace(/^[-−]\s*/, ""),
   statement_due: f.statement_due.value.trim(),
   non_grace: f.non_grace.value.trim(),
   date: f.date.value,
@@ -770,9 +781,9 @@ export async function debts(ctx, main) {
     ${scheduleHTML(plan)}`,
     reconcile: () => `<div class="card"><h2 class="h-row">Звірити картку ${infoBtn("card")}</h2>
       ${formHTML({ id: "debtMarkForm", fields: markFields(ctx), submit: "Записати звірку" })}
-      <div class="note">Два числа з додатка банку: скільки на картці зараз і скільки
-        банк просить до розрахункової дати. Третє — лише якщо знімав готівку або робив
-        переказ із ліміту: на них пільговий не діє ніколи.</div>
+      <div class="note">Два числа з додатка банку: скільки ліміту використано (або скільки
+        на картці своїх) і скільки банк просить до розрахункової дати. Третє — лише якщо
+        знімав готівку або робив переказ із ліміту: на них пільговий не діє ніколи.</div>
     </div>
     ${marksHTML(marks, list)}`,
     journal: () => `<div class="card"><h2 class="h-row">Записати рух ${infoBtn("debts")}</h2>

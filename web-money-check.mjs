@@ -16,6 +16,7 @@
 import { setCurrency } from "./internal/api/web/js/currency.js";
 import { ladderTableHTML } from "./internal/api/web/js/views/risk.js";
 import { reserveBody } from "./internal/api/web/js/views/money-cards.js";
+import { markBody } from "./internal/api/web/js/views/debts.js";
 
 setCurrency("USD");
 const text = ladderTableHTML({ summary: { ladder: [
@@ -36,6 +37,12 @@ if (bad.length) bad.push(`на екрані: ${text}`);
 const form = (o) => new Proxy({}, { get: (_, k) => ({ checked: false, value: "", ...o[k] }) });
 const loan = reserveBody(form({ amount: { value: "-5000,50" }, loan: { checked: true } }));
 if (loan.loan !== true) bad.push("резерв: зняття «-5000,50» із галочкою пішло без позики");
+for (const [side, typed, want] of [
+  ["used", "18 400", "-18 400"], ["used", "-17000", "-17000"], ["used", "− 5,50", "-5,50"], ["own", "12000", "12000"],
+]) {
+  const got = markBody(form({ side: { value: side }, balance: { value: typed } })).balance;
+  if (got !== want) bad.push(`звірка: «${typed}» (${side}) пішло як «${got}», чекали «${want}»`);
+}
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);

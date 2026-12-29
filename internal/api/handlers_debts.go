@@ -430,7 +430,7 @@ type debtOpReq struct {
 	Note   string `json:"note"`
 }
 
-func debtOpFromReq(req debtOpReq, cur string) (domain.DebtOp, error) {
+func debtOpFromReq(req debtOpReq, debt domain.Debt) (domain.DebtOp, error) {
 	id, err := strconv.ParseInt(strings.TrimSpace(req.DebtID), 10, 64)
 	if err != nil || id <= 0 {
 		return domain.DebtOp{}, errors.New("рух без боргу: вкажи, до якого він іде")
@@ -443,13 +443,20 @@ func debtOpFromReq(req debtOpReq, cur string) (domain.DebtOp, error) {
 			"невідомий вид руху %q: буває %q (унесено), %q (покупка) або %q (готівка чи переказ)",
 			kind, domain.DebtOpPayment, domain.DebtOpDraw, domain.DebtOpCash)
 	}
+	// Покупка й готівка — рухи рахунку з лімітом. Борг розстрочки рахується
+	// з її графіка, і такий рух не змінив би жодного числа: форма сказала б
+	// «записано», а витрата зникла б.
+	if kind != domain.DebtOpPayment && !debt.IsCard() {
+		return domain.DebtOp{}, errors.New(
+			"покупка й готівка бувають лише на картці, а розстрочці записуй сплачене")
+	}
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
 		if d, err = domain.ParseDate(req.Date); err != nil {
 			return domain.DebtOp{}, err
 		}
 	}
-	minor, err := domain.ParseDecimalToMinor(req.Amount, cur)
+	minor, err := domain.ParseDecimalToMinor(req.Amount, debt.Currency)
 	if err != nil {
 		return domain.DebtOp{}, err
 	}
@@ -463,20 +470,21 @@ func debtOpFromReq(req debtOpReq, cur string) (domain.DebtOp, error) {
 		Note: strings.TrimSpace(req.Note)}, nil
 }
 
-// debtCurrency — валюта боргу за id. Валюти в самому русі немає навмисно:
-// рух під гривневою карткою в доларах не означає нічого, а поле для нього
-// зробило б таку комбінацію представимою.
-func (s *Server) debtCurrency(r *http.Request, id int64) (string, error) {
+// debtByID — борг, до якого йде рух або звірка. Валюта суми — його:
+// у самому русі її немає навмисно, бо рух під гривневою карткою в доларах
+// не означає нічого, а поле для нього зробило б таку комбінацію
+// представимою.
+func (s *Server) debtByID(r *http.Request, id int64) (domain.Debt, error) {
 	debts, err := s.st.ListDebts(r.Context())
 	if err != nil {
-		return "", err
+		return domain.Debt{}, err
 	}
 	for _, d := range debts {
 		if d.ID == id {
-			return d.Currency, nil
+			return d, nil
 		}
 	}
-	return "", fmt.Errorf("боргу %d немає", id)
+	return domain.Debt{}, fmt.Errorf("боргу %d немає", id)
 }
 
 // debtChild читає id боргу з тіла запиту ще до розбору сум: валюта суми
@@ -500,12 +508,12 @@ func (s *Server) handleAddDebtOp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cur, err := s.debtCurrency(r, id)
+	debt, err := s.debtByID(r, id)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	op, err := debtOpFromReq(req, cur)
+	op, err := debtOpFromReq(req, debt)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -534,12 +542,12 @@ func (s *Server) handleUpdateDebtOp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cur, err := s.debtCurrency(r, debtID)
+	debt, err := s.debtByID(r, debtID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	op, err := debtOpFromReq(req, cur)
+	op, err := debtOpFromReq(req, debt)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -662,12 +670,12 @@ func (s *Server) handleAddDebtMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cur, err := s.debtCurrency(r, id)
+	debt, err := s.debtByID(r, id)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	m, err := debtMarkFromReq(req, cur)
+	m, err := debtMarkFromReq(req, debt.Currency)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -696,12 +704,12 @@ func (s *Server) handleUpdateDebtMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	cur, err := s.debtCurrency(r, debtID)
+	debt, err := s.debtByID(r, debtID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	m, err := debtMarkFromReq(req, cur)
+	m, err := debtMarkFromReq(req, debt.Currency)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
