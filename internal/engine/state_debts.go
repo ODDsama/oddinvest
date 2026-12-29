@@ -691,38 +691,23 @@ func cardInstallmentsByMonth(src *sources, rates fx.Rates, today domain.Date) []
 // debtAhead — борг по місяцях горизонту для «Маршруту грошей» (route.go,
 // «Борг»). Ключ — місяць "YYYY-MM", m = 0..months.
 //
-// Пʼять чисел, і всі з тих самих функцій, що годують план місяця й картку
-// боргу: обовʼязкове — debtDueForMonth (уже відняте від планових ніг),
-// карткові розстрочки — cardInstallmentsInMonth (картковий контур), тіло за
-// графіком — те, на що тане TotalUAH (усі відкриті розстрочки, як у
-// buildDebtPlan; картка тане лише від платежів, тож тут її немає), рубіж
-// покриття — debtCoverUAH станом на перше число місяця, планові разові
-// витрати — plannedInMonth того самого карткового контуру.
+// Чотири числа, і всі з тих самих функцій, що годують план місяця й картку
+// боргу: обовʼязкове — debtDueForMonth, карткові розстрочки —
+// cardInstallmentsInMonth (картковий контур), рубіж покриття — debtCoverUAH
+// станом на перше число місяця, планові разові витрати — plannedInMonth того
+// самого карткового контуру.
 func debtAhead(src *sources, rates fx.Rates, today domain.Date, months int) map[string]routeDebtMonth {
 	out := make(map[string]routeDebtMonth, months+1)
 	if len(src.debts) == 0 {
 		return out
 	}
 	for m := 0; m <= months; m++ {
-		first := monthStart(today, m)
-		last := monthStart(today, m+1).AddDays(-1)
-		principal := 0.0
-		for _, d := range src.debts {
-			if d.Closed() || d.IsCard() {
-				continue
-			}
-			for _, p := range domain.DebtSchedule(d, 0, first, last) {
-				if u, err := fx.ToUAH(money.New(p.Principal, d.Currency), rates); err == nil {
-					principal += float64(u.Amount()) / 100
-				}
-			}
-		}
 		out[MonthKeyAt(today, m)] = routeDebtMonth{
-			DueUAH:       debtDueForMonth(src, rates, today, m),
-			CardInstUAH:  cardInstallmentsInMonth(src, rates, today, m, ""),
-			PrincipalUAH: domain.Round2(principal),
-			CoverUAH:     debtCoverUAH(src.debts, src.debtMarks, src.debtOps, rates, first, true),
-			PlannedUAH:   plannedInMonth(src, rates, today, m, "", domain.PaidFromCard),
+			DueUAH:      debtDueForMonth(src, rates, today, m),
+			CardInstUAH: cardInstallmentsInMonth(src, rates, today, m, ""),
+			CoverUAH: debtCoverUAH(src.debts, src.debtMarks, src.debtOps, rates,
+				monthStart(today, m), true),
+			PlannedUAH: plannedInMonth(src, rates, today, m, "", domain.PaidFromCard),
 		}
 	}
 	return out

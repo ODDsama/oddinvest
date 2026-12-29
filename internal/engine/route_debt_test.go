@@ -13,8 +13,8 @@ import (
 // routeDebtDoc — документ із боргом під ставкою 3 000 ₴.
 //
 // СТЕЛІ ДОСТРОКОВОГО ТУТ БІЛЬШЕ НЕМАЄ: маршрут не веде гроші в борг
-// (фаза 45). Борг у проході тане ЛИШЕ за графіком обовʼязкових платежів —
-// саме це решта тестів файла й перевіряє.
+// (фаза 45), і скільки боргу лишиться, теж не каже (довід — у шапці
+// route.go). Решта тестів файла — про платежі місяцями й рубіж покриття.
 func routeDebtDoc() (*state.Doc, map[string]*state.MonthPlan) {
 	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)}, nil)
 	doc.Settings = routeSettings(10000, 6, 40)
@@ -22,16 +22,6 @@ func routeDebtDoc() (*state.Doc, map[string]*state.MonthPlan) {
 		TotalUAH: state.Major(3000, money.UAH), TopName: "Розстрочка", TopRatePct: 40,
 	}
 	return doc, routePlans(30000)
-}
-
-// routeDebtAhead — тіло за графіком по 1 000 ₴ у названих місяцях (зсув
-// від сьогодні), без обовʼязкового й без карткових розстрочок.
-func routeDebtAhead(principal float64, months ...int) map[string]routeDebtMonth {
-	out := map[string]routeDebtMonth{}
-	for _, m := range months {
-		out[MonthKeyAt(routeToday, m)] = routeDebtMonth{PrincipalUAH: principal}
-	}
-	return out
 }
 
 func routeDebtFlows() incomeAhead {
@@ -42,70 +32,25 @@ func routeDebtFlows() incomeAhead {
 		routeFlow("2026-12-10", 5000, "UA0001"))
 }
 
-// debtCuts тут БІЛЬШЕ НЕМАЄ: вирізок «Борг» на ногах не буває, бо маршрут
-// не веде гроші в дострокове погашення (фаза 45). Усе, що лишилось про
-// борг у проході, — його танення за ГРАФІКОМ обовʼязкових платежів, і
-// перевіряється воно колонкою debt_left_uah таблиці місяців.
-
-// Борг тане за графіком, і ТІЛЬКИ за ним: розстрочка на три місяці
-// закривається сама. Без графіка (debt == nil) він не тане взагалі —
-// контраст і є суттю тесту.
-func TestRouteDebtLeftFollowsSchedule(t *testing.T) {
-	sug := []suggestion{bondSug("UA0001", 1000, money.UAH)}
-
-	// БЕЗ ГРАФІКА БОРГ НЕ ТАНЕ ВЗАГАЛІ. Доти він танув від вирізок
-	// дострокового на кожній нозі; тепер маршрут у борг не веде, тож
-	// єдине, що його зменшує, — графік обовʼязкових платежів.
+// Рубіж покриття в проході свій на кожен місяць: доки розстрочка жива, ціль
+// резерву піднята до її платежів, а коли вони скінчились, резерв, зібраний
+// на свої шість місяців, більше нічого не бере.
+func TestRouteReserveFloorFollowsSchedule(t *testing.T) {
 	doc, plans := routeDebtDoc()
-	old := buildRoute(doc, sug, routeDebtFlows(), plans, nil, allocRates, nil, nil, routeToday)
-	for i, r := range old.Months {
-		if r.DebtLeftUAH.Major() != 3000 {
-			t.Fatalf("місяць %d: борг %.2f, чекали 3000 — без графіка танути нема від чого",
-				i, r.DebtLeftUAH.Major())
-		}
+	doc.ReserveUAH = state.Major(60_000, money.UAH)
+	doc.Reserve = &state.Reserve{DebtCoverUAH: state.Major(90_000, money.UAH)}
+	debt := map[string]routeDebtMonth{
+		MonthKeyAt(routeToday, 1): {CoverUAH: 90_000},
+		MonthKeyAt(routeToday, 2): {CoverUAH: 0},
 	}
-
-	// Тіло йде за графіком у вересні, жовтні й листопаді (зсуви 1..3 від
-	// 27 серпня): 3 000 → 2 000 → 1 000 → 0.
-	doc, plans = routeDebtDoc()
-	got := buildRoute(doc, sug, routeDebtFlows(), plans, routeDebtAhead(1000, 1, 2, 3),
-		allocRates, nil, nil, routeToday)
-	if len(got.Months) != routeHorizonMonths+1 {
-		t.Fatalf("рядків months %d, чекали %d", len(got.Months), routeHorizonMonths+1)
+	c := newRouteCarry(doc, routeToday)
+	c.enterMonth(1, plans, debt)
+	if c.fillMonth != 12_000 {
+		t.Errorf("розстрочка ще жива: стеля резерву %.2f, чекали 12 000 (40%% плану)", c.fillMonth)
 	}
-	for m, want := range map[int]float64{0: 3000, 1: 2000, 2: 1000, 3: 0, 4: 0} {
-		if r := got.Months[m]; r.DebtLeftUAH.Major() != want {
-			t.Errorf("місяць %d: лишається %.2f, чекали %.2f", m, r.DebtLeftUAH.Major(), want)
-		}
-	}
-}
-
-// Місяць без надходжень борг усе одно списує: графік не чекає на купон.
-// Ноги лише у вересні й грудні; тіло за графіком у жовтні й листопаді —
-// у грудень прохід входить із 3 000 − 1 000 (вересень) − 2 000 = 0.
-func TestRouteDebtMeltsInMonthsWithoutLegs(t *testing.T) {
-	sug := []suggestion{bondSug("UA0001", 1000, money.UAH)}
-	doc, plans := routeDebtDoc()
-	got := buildRoute(doc, sug, routeInc("nord", money.UAH,
-		routeFlow("2026-09-10", 5000, "UA0001"),
-		routeFlow("2026-12-10", 5000, "UA0001")),
-		plans, routeDebtAhead(1000, 2, 3), allocRates, nil, nil, routeToday)
-	// Тіло списується у ЖОВТНІ й ЛИСТОПАДІ, хоч ноги там немає: графік не
-	// чекає на купон. До грудня борг уже нульовий.
-	if got.Months[1].DebtLeftUAH.Major() != 3000 {
-		t.Errorf("вересень: %.2f, чекали 3000 — графік починається з жовтня",
-			got.Months[1].DebtLeftUAH.Major())
-	}
-	if got.Months[2].DebtLeftUAH.Major() != 2000 {
-		t.Errorf("жовтень: %.2f, чекали 2000", got.Months[2].DebtLeftUAH.Major())
-	}
-	// Графік має рівно два платежі по 1 000 ₴, тож 3 000 − 2 000 = 1 000
-	// лишаються під ставкою до кінця горизонту. Доти цей хвіст доїдали
-	// вирізки дострокового на ногах — тепер їх немає, і борг чесно стоїть.
-	for m := 3; m <= routeHorizonMonths; m++ {
-		if got.Months[m].DebtLeftUAH.Major() != 1000 {
-			t.Errorf("місяць +%d: лишається %.2f, чекали 1000", m, got.Months[m].DebtLeftUAH.Major())
-		}
+	c.enterMonth(2, plans, debt)
+	if c.fillMonth != 0 {
+		t.Errorf("розстрочка скінчилась: резерв бере %.2f понад свою ціль", c.fillMonth)
 	}
 }
 

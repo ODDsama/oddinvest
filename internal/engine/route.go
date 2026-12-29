@@ -89,22 +89,20 @@
 // гроші, у яких є вибір, а обовʼязкове вибором не є (allocate.go,
 // блок боргу).
 //
-// Що маршрут ВЕДЕ — дострокове: вирізка «Борг» на нозі за стелею
-// debt_fill_share_pct, як подушка й цілі. І саме тут борг мусить ТАНУТИ за
-// графіком, а не лише від дострокових платежів: розстрочка на три місяці
-// закривається сама, і стеля дострокового, яка й далі дивилась би на
-// сьогоднішній залишок, гнала б гроші в борг, якого в четвертому місяці вже
-// немає. enterMonth списує з debtLeft тіло за графіком кожного пройденого
-// місяця (routeDebtMonth.PrincipalUAH) і поновлює рубіж покриття подушкою
-// (CoverUAH) — обидва числа приходять готовими з state_debts.go, тут лише
-// віднімання. Похибка одна й названа: дострокове, віддане в проході, скорочує
-// графік, якого прохід не перебудовує, тож debtLeft може дійти нуля раніше
-// за реальність — це помилка в бік «менше в борг», протилежна до тієї, яку
-// виправлено.
+// Дострокового маршрут не веде теж (довід — в allocate.go, там само). Від
+// боргу прохід бере рівно одне число: рубіж покриття подушкою
+// (routeDebtMonth.CoverUAH), і enterMonth поновлює його щомісяця, бо з
+// кожним платежем за графіком перекривати лишається менше.
 //
-// Таблиця months під ногами — те саме, місяцями: скільки обовʼязкового
-// (і скільки з нього карткового), скільки маршрут віддав достроково, скільки
-// лишилось під ставкою на кінець місяця, і де платежів стає менше.
+// Таблиця months під ногами — платежі місяцями: скільки обовʼязкового (і
+// скільки з нього карткового), планові витрати з картки і де платежів стає
+// менше.
+//
+// ЗАЛИШКУ БОРГУ В НІЙ НЕМАЄ. Розстрочка тане за графіком, а картка — лише
+// від того, скільки на неї принесуть, і цього маршрут не знає: колонка
+// «під ставкою на кінець» рік показувала той самий борг картки, хоч за
+// самими мінімалками він росте, а за чергою погашення зникає. Відповідь
+// залежить від вибору людини, і рахує її сторінка боргів (/api/payoff).
 //
 // # ЩО ЛИШАЄТЬСЯ СЬОГОДНІШНІМ
 //
@@ -247,17 +245,14 @@ type RouteDoc struct {
 }
 
 // routeDebtMonth — борг одного місяця горизонту, готовими числами з
-// state_debts.go (debtAhead). Маршрут їх лише віднімає.
+// state_debts.go (debtAhead).
 type routeDebtMonth struct {
-	// DueUAH — обовʼязкові платежі місяця з портфельних грошей: те саме
-	// MonthPlan.DebtDueUAH, уже відняте від планових ніг.
+	// DueUAH — обовʼязкові платежі місяця, те саме MonthPlan.DebtDueUAH. План
+	// місяця від них худне лише на те, чого не покрили непортфельні гроші.
 	DueUAH float64
 	// CardInstUAH — карткові розстрочки місяця: картковий контур, у ноги не
 	// входять, але людина платить і їх.
 	CardInstUAH float64
-	// PrincipalUAH — тіло боргу під ставкою, яке піде за графіком цього
-	// місяця; на нього тане debtLeft у проході.
-	PrincipalUAH float64
 	// CoverUAH — рубіж покриття боргу подушкою станом на початок місяця
 	// (майбутні платежі з цієї дати).
 	CoverUAH float64
@@ -275,9 +270,7 @@ type routeMonthRow struct {
 	CardInstUAH state.Money `json:"card_inst_uah,omitzero"`
 	// PlannedUAH — планові разові витрати з картки цього місяця (0056).
 	PlannedUAH state.Money `json:"planned_uah,omitzero"`
-	// DebtLeftUAH — борг під ставкою на кінець місяця за проходом.
-	DebtLeftUAH state.Money `json:"debt_left_uah"`
-	PlanUAH     state.Money `json:"plan_uah"`
+	PlanUAH    state.Money `json:"plan_uah"`
 	// DropUAH — на скільки обовʼязкових платежів (разом із картковими) стало
 	// менше проти попереднього місяця: тут щось закрилось.
 	DropUAH state.Money `json:"drop_uah,omitzero"`
@@ -313,19 +306,9 @@ type routeCarry struct {
 	debtCaps bool
 	// debtCover — рубіж покриття боргу подушкою: на старті з документа, далі
 	// на кожен місяць горизонту з routeDebtMonth.CoverUAH (майбутні платежі
-	// з першого числа того місяця). Доти він їхав незмінним із доводом «число,
-	// що тануло б лише від дострокових, брехало б сильніше» — довід був
-	// правильний, доки не було графіка; тепер тане й за ним.
+	// з першого числа того місяця). Незмінним він тримав би ціль піднятою й
+	// після того, як розстрочка скінчилась.
 	debtCover float64
-	// Борг у проході вперед: скільки лишилось під ставкою й скільки з
-	// місячної стелі дострокового ще не віддано. Без цих двох чисел
-	// маршрут гнав би гроші в борг усі дванадцять місяців поспіль — рівно
-	// та вада, яку вже виправляли подушці й цілям. debtLeft тане і від
-	// вирізок ніг (apply), і від тіла за графіком (enterMonth).
-	debtLeft float64
-	// Стелі дострокового тут більше немає: маршрут не веде гроші в борг.
-	// debtLeft лишається — він потрібен таблиці «Борг на горизонті», де
-	// борг тане за ГРАФІКОМ обовʼязкових платежів.
 	// Борг перед подушкою (0057) у проході вперед. ОДНА ЗВЕДЕНА СУМА під
 	// середньозваженою ставкою, а не кожна позика окремо, і це свідоме
 	// наближення: маршрут — проєкція, а не журнал, і моделювати тут FIFO
@@ -343,13 +326,10 @@ type routeCarry struct {
 	loanOwed     float64
 	loanRate     float64 // %/рік, зважена залишками позик
 	loanInterest float64
-	// debtLeftAt — борг під ставкою на кінець кожного пройденого місяця
-	// (зсув від сьогодні → сума), для таблиці months.
-	debtLeftAt map[int]float64
-	today      domain.Date
-	month      string
-	monthIdx   int
-	kindUAH    map[string]float64
+	today        domain.Date
+	month        string
+	monthIdx     int
+	kindUAH      map[string]float64
 	// goals — КОПІЯ рядків документа: прохід уперед мутує їхні розриви й
 	// місячні частки, а джерело лишається недоторканим (той самий довід, що
 	// при doc() нижче).
@@ -376,9 +356,8 @@ func newRouteCarry(doc *state.Doc, today domain.Date) *routeCarry {
 		// Поточний місяць береться з документа як є — разом із уже
 		// відкладеним цього місяця. Перерахувати його тут означало б
 		// втратити moved і розійтися з карткою резерву на першому ж рядку.
-		today:      today,
-		month:      MonthKeyAt(today, 0),
-		debtLeftAt: map[int]float64{},
+		today: today,
+		month: MonthKeyAt(today, 0),
 		// Мапа заповнюється лише рядками виміру "kind": решта рядків
 		// ребалансу (валюта, брокер, ISIN) розкладці не потрібна, і
 		// тримати для них числа означало б обіцяти, що маршрут просуває
@@ -398,12 +377,6 @@ func newRouteCarry(doc *state.Doc, today domain.Date) *routeCarry {
 	// б втратити moved і розійтися з карткою на першому ж рядку.
 	c.goals = append([]state.Goal(nil), doc.Goals...)
 	c.goalsUAH = doc.GoalsUAH.Major()
-	if dp := doc.Debt; dp != nil {
-		// Борг — так само ЯК Є: разом із уже сплаченим достроково цього
-		// місяця. Той самий довід, що в подушки й цілей.
-		c.debtLeft = dp.TotalUAH.Major()
-	}
-	c.debtLeftAt[0] = c.debtLeft
 	for _, row := range doc.Rebalance {
 		if row.Dimension == "kind" {
 			c.kindUAH[row.Key] = row.CurrentUAH.Major()
@@ -435,14 +408,6 @@ func (c *routeCarry) doc(carryInUAH float64) *state.Doc {
 		r.GapUAH, r.FillMonthUAH, r.FillNowUAH = state.Major(c.gapUAH, money.UAH), state.Major(c.fillMonth, money.UAH), state.Major(c.fillNow, money.UAH)
 		r.FillFromUAH, r.FillOnlyUAH = state.Major(c.fillFrom, money.UAH), state.Major(c.fillOnly, money.UAH)
 		d.Reserve = &r
-	}
-	if c.base.Debt != nil {
-		dp := *c.base.Debt
-		// Лише залишок боргу: стелю дострокового розкладка більше не читає,
-		// і просунуте число без читача наступний автор «полагодить» під
-		// щось інше (те саме правило, що при CurrentPct вище).
-		dp.TotalUAH = state.Major(c.debtLeft, money.UAH)
-		d.Debt = &dp
 	}
 	d.GoalsUAH = state.Major(c.goalsUAH, money.UAH)
 	if len(c.goals) > 0 {
@@ -520,10 +485,9 @@ func (c *routeCarry) accrueLoan() {
 // Мовчить, доки місяць той самий, — і саме тому поточний місяць лишається
 // таким, яким його порахував документ.
 //
-// Місяці БЕЗ надходжень не пропускаються: розстрочка списується й у місяць,
-// коли купонів не було, тож борг тане по кожному пройденому місяцю, а не
-// лише по тих, де є нога. Стеля подушки й цілей при цьому переставляється
-// лише на цільовий місяць — вона й так щомісяця нова.
+// Місяці БЕЗ надходжень не пропускаються: відсоток позики в самого себе
+// наростає й тоді, коли купонів не було. Стеля подушки й цілей при цьому
+// переставляється лише на цільовий місяць — вона й так щомісяця нова.
 func (c *routeCarry) enterMonth(m int, plans map[string]*state.MonthPlan,
 	debt map[string]routeDebtMonth) {
 	if m <= c.monthIdx {
@@ -533,10 +497,8 @@ func (c *routeCarry) enterMonth(m int, plans map[string]*state.MonthPlan,
 		c.monthIdx++
 		c.month = MonthKeyAt(c.today, c.monthIdx)
 		if d, ok := debt[c.month]; ok {
-			c.debtLeft = math.Max(0, c.debtLeft-d.PrincipalUAH)
 			c.debtCover = d.CoverUAH
 		}
-		c.debtLeftAt[c.monthIdx] = domain.Round2(c.debtLeft)
 		c.accrueLoan()
 	}
 	mp := plans[c.month]
@@ -551,7 +513,7 @@ func (c *routeCarry) enterMonth(m int, plans map[string]*state.MonthPlan,
 	// ТУТ СКИДАЛАСЬ СТЕЛЯ ДОСТРОКОВОГО ПОГАШЕННЯ — щомісяця, щоб прохід не
 	// віддав річну норму за перші два купони. Пішла разом із самою
 	// вирізкою: маршрут більше не веде гроші в борг (довід — у
-	// allocate.go). Борг у проході й далі тане за ГРАФІКОМ, вище.
+	// allocate.go).
 
 	// Цілі — тим самим правилом і тією самою функцією, що й у документі.
 	// Стеля цілей це теж частка ОДНОГО МІСЯЦЯ, і без цього скидання прохід
@@ -819,7 +781,7 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 			"ні купонів, ні погашень, ні відсотків вкладів, — " +
 			"а план доходу порожній або вже виконаний"
 		// Борг місяцями є й без ніг: платежі йдуть незалежно від купонів.
-		out.Months = carry.debtMonths(plans, debt, nil)
+		out.Months = carry.debtMonths(plans, debt)
 		return out
 	}
 
@@ -961,21 +923,16 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 		pot.clamp()
 		out.Legs = append(out.Legs, leg)
 	}
-	out.Months = carry.debtMonths(plans, debt, out.Legs)
+	out.Months = carry.debtMonths(plans, debt)
 	return out
 }
 
 // debtMonths — таблиця «Борг на горизонті». nil без боргу в документі.
-//
-// Прохід доводиться до горизонту (enterMonth до останнього місяця), щоб борг
-// танув і після останньої ноги: графік розстрочки не чекає на купон.
-// Дострокове береться з готових ніг, а не рахується вдруге.
 func (c *routeCarry) debtMonths(plans map[string]*state.MonthPlan,
-	debt map[string]routeDebtMonth, legs []RouteLeg) []routeMonthRow {
+	debt map[string]routeDebtMonth) []routeMonthRow {
 	if c.base.Debt == nil {
 		return nil
 	}
-	c.enterMonth(routeHorizonMonths, plans, debt)
 	out := make([]routeMonthRow, 0, routeHorizonMonths+1)
 	prevDue := -1.0
 	for m := 0; m <= routeHorizonMonths; m++ {
@@ -986,7 +943,6 @@ func (c *routeCarry) debtMonths(plans map[string]*state.MonthPlan,
 			DebtDueUAH:  state.Major(d.DueUAH, money.UAH),
 			CardInstUAH: state.Major(d.CardInstUAH, money.UAH),
 			PlannedUAH:  state.Major(d.PlannedUAH, money.UAH),
-			DebtLeftUAH: state.Major(c.debtLeftAt[m], money.UAH),
 		}
 		if mp := plans[key]; mp != nil {
 			row.PlanUAH = mp.PlanUAH
@@ -1084,7 +1040,7 @@ func (e *Engine) Route(ctx context.Context, now time.Time, pickRaw []string) (Ro
 	}
 
 	// Борг місяцями горизонту — тим самим графіком, що й план місяця й
-	// картка боргу (state_debts.go); маршрут його лише віднімає.
+	// картка боргу (state_debts.go).
 	debt := debtAhead(src, src.rates, today, routeHorizonMonths)
 
 	return buildRoute(doc, sug, inc, plans, debt, src.rates,
