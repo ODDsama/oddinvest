@@ -135,7 +135,6 @@ function reserveLoansHTML(r) {
   if (!loans.length) return "";
   const owed = r.owed_uah || 0;
   const interest = r.owed_interest_uah || 0;
-  const base = r.base_target_uah || 0;
   const overdue = loans.filter((l) => l.overdue).length;
   const rows = loans.map((l) => {
     const taken = l.currency
@@ -156,11 +155,12 @@ function reserveLoansHTML(r) {
   return `<div class="note">
     <b${overdue ? ' class="t-danger"' : ""}>Винен резерву ${fmtUAH(owed)}</b> —
     ${loans.length === 1 ? "одна позика" : `${loans.length} ${
-    plural(loans.length, "позика", "позики", "позик")}`} в самого себе,
-    з них ${fmtUAH(interest)} відсотка. Саме на нього піднята ціль:
-    ${fmtUAH(base)} базової + ${fmtUAH(interest)} = ${fmtUAH(r.target_uah || 0)}.
+    plural(loans.length, "позика", "позики", "позик")}`} в самого себе${
+    // Базова ціль приходить лише тоді, коли відсоток її справді підняв.
+    r.base_target_uah ? `, з них ${fmtUAH(interest)} відсотка. Саме на нього піднята ціль:
+    ${fmtUAH(r.base_target_uah)} базової + ${fmtUAH(interest)} = ${fmtUAH(r.target_uah || 0)}` : ""}.
     Тіло ціль не піднімає — резерв уже впав на нього, коли ти його брав,
-    і розрив його вже вимагає. Повернеш усе — ціль стане такою, якою була.
+    і розрив його вже вимагає.${r.base_target_uah ? " Повернеш усе — ціль стане такою, якою була." : ""}
     </div>
     ${rows}`;
 }
@@ -322,9 +322,10 @@ export const reserveFields = (ctx, row = null, at = null) => [
  *  повертати цю суму з відсотком». Виняток тут — витрата подушки за
  *  призначенням, і зняти галочку дешевше, ніж щоразу її ставити.
  *
- *  Ставка порожня НЕ означає нуль: порожнє поле бере reserve_loan_rate_pct,
- *  а явний 0 лишається нулем («поверну ту саму суму» — теж обіцянка).
- *  Різницю тримає бекенд, тут вона лише не затирається значенням.
+ *  Порожня ставка бере reserve_loan_rate_pct, а явний 0 лишається нулем
+ *  («поверну ту саму суму» — теж обіцянка). Різницю тримає бекенд, тут вона
+ *  лише не затирається значенням. Без налаштування порожнє поле — це 0, і
+ *  підказка каже саме так: число-приклад тут читалось би як типова ставка.
  *
  *  На ПРАВЦІ полів немає: умови позики міняє власний ресурс
  *  /api/reserve/loans, і другий шлях до них розійшовся б із першим —
@@ -335,7 +336,7 @@ function reserveLoanFields(ctx, row) {
   return [
     checkField("loan", "Зняття — це позика: поверну з відсотком", { checked: true }),
     pctField("loan_rate_pct", "Ставка позики, % річних", {
-      ph: rate != null ? String(rate) : "12",
+      ph: rate != null ? String(rate) : "0 — без відсотка",
     }),
     // Порожньо, а не «сьогодні»: позика, яку треба повернути в день
     // зняття, — не позика, а помилка в типовому значенні.
@@ -377,10 +378,11 @@ export const reserveBody = (f, row = null) => {
     note: f.note.value.trim(),
     loan_id: row ? row.repays_loan_id || 0 : 0,
   };
-  // Позика — лише на ЗНЯТТІ. «Позичити, кладучи гроші в подушку» не
-  // означає нічого, і бекенд це теж відкидає; тут воно ще й не долітає,
-  // щоб форма не обіцяла того, чого не станеться.
-  if (f.loan && f.loan.checked && Number(body.amount) < 0) {
+  // Позика — лише на ЗНЯТТІ, і знак дивиться бекенд: на поповненні прапорець
+  // для нього нічого не означає. Перевіряти знак тут означало б розбирати
+  // суму вдруге, іншими правилами: «-5000,50» для Number() — не число, і
+  // зняття записувалось без позики, нікому про це не кажучи.
+  if (f.loan && f.loan.checked) {
     body.loan = true;
     body.loan_rate_pct = f.loan_rate_pct.value.trim();
     body.loan_due = f.loan_due.value;
