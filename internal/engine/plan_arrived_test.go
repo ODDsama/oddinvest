@@ -1,6 +1,10 @@
 package engine
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -190,5 +194,61 @@ func TestBuildPlanHistoryReadsFlowAsItArrived(t *testing.T) {
 	if p := byMonth["2026-10"]; p.PlanUAH.Major() != 20000 || p.ReceivedUAH.Major() != 20000 {
 		t.Errorf("жовтень план=%v отримано=%v, чекали 20000 і 20000: відмітка заднім числом не тягне пізнішу ревізію",
 			p.PlanUAH.Major(), p.ReceivedUAH.Major())
+	}
+}
+
+// Розкладають відмітку за умовами ТОГО місяця, за який вона: чеклист
+// гортається назад, і жовтневу зарплату, відмічену в грудні, розкладає
+// жовтнева частка, а не змінена в листопаді.
+func TestReceiptTermsAreOfItsMonth(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "t.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	was, now := arrivedFlow(1, "05", 5000, domain.UsePlanReserve), arrivedFlow(1, "05", 2500, domain.UsePlanInvest)
+	if _, err := st.AddPlanFlow(ctx, was); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdatePlanFlow(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	marked := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	ids := map[string]int64{}
+	// Січень відмічено НАПЕРЕД, ще до листопадової правки: частка в нього
+	// стара, хоч сам місяць і пізніший за неї.
+	for month, at := range map[string]time.Time{"2026-10": marked, "2026-12": marked,
+		"2027-01": arrivedEdit.AddDate(0, 0, -3)} {
+		if ids[month], err = st.AddPlanReceipt(ctx, store.PlanReceipt{FlowID: 1, Month: month,
+			Amount: 4_000_000, Currency: "UAH", MarkedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Журнал пише мить сам, тож дати правок — окремим зʼєднанням.
+	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for op, at := range map[string]time.Time{"create": arrivedSeed, "update": arrivedEdit} {
+		if _, err := db.Exec(`UPDATE plan_flow_revisions SET changed_at=? WHERE op=?`, at.Format(time.RFC3339), op); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	e := New(st, testLogger())
+	for _, c := range []struct {
+		month string
+		uses  string
+		bp    int64
+	}{{"2026-10", domain.UsePlanReserve, 5000}, {"2026-12", domain.UsePlanInvest, 2500},
+		{"2027-01", domain.UsePlanReserve, 5000}} {
+		uses, bp, err := e.ReceiptTerms(ctx, fmt.Sprintf("receipt:%d", ids[c.month]),
+			time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC))
+		if err != nil || uses != c.uses || bp != c.bp {
+			t.Errorf("%s: дозвіл %q, частка %d (%v), чекали %q і %d", c.month, uses, bp, err, c.uses, c.bp)
+		}
 	}
 }

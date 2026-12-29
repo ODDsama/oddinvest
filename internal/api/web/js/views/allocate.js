@@ -13,7 +13,7 @@
 // «скільки паперів влізе в 22 000» у браузері було б другою ціною того
 // самого паперу на сусідніх екранах.
 
-import { esc, uah0 as fmtUAH, cur2 as fmtCur, curSym, pct, dayMonth } from "../format.js";
+import { esc, uah0 as fmtUAH, cur2 as fmtCur, money as fmtMoney, curSym, pct, dayMonth } from "../format.js";
 import { check as checkField, selectOf } from "../fields.js";
 import { openEdit } from "../forms.js";
 import { opsGrid } from "../grid.js";
@@ -160,6 +160,14 @@ function goalsSkipHTML(res) {
     : "";
 }
 
+// Чому розкладається менше, ніж прийшло: сума відмітки валова, а частку в
+// портфель бере бекенд із самого джерела.
+function grossHTML(res) {
+  if (!res.gross) return "";
+  return `<div class="sub mb-sm">З ${fmtMoney(res.gross)} у портфель за планом іде
+    <b>${fmtMoney(res.amount)}</b> — їх і розкладено.</div>`;
+}
+
 function summaryHTML(res) {
   const parts = [];
   if (res.reserve && res.reserve.amount_uah > 0) {
@@ -201,9 +209,9 @@ function routedHTML(leg) {
     Нижче — розкладка, порахована щойно.</div>`;
 }
 
-/** Модалка розкладки. amount/currency — сума, яку розкладаємо (валова сума
- *  відмітки); title — чиї це гроші, щоб у діалозі було видно, звідки він
- *  узявся.
+/** Модалка розкладки. amount/currency — сума, що прийшла (у відмітки —
+ *  валова: частку в портфель бере бекенд за sourceRef); title — чиї це
+ *  гроші, щоб у діалозі було видно, звідки він узявся.
  *
  *  routed — нога маршруту, якщо модалку відкрито з неї.
  *
@@ -211,11 +219,11 @@ function routedHTML(leg) {
  *  поверненням власного тіла, у ТІЙ САМІЙ валюті. Обидва потрібні бекенду,
  *  щоб вирішити, чи має подушка право на ці гроші.
  *
- *  sourceRef — ЯКЕ САМЕ це надходження ("flow:<id>" або "receipt:<id>").
- *  Третє питання поруч із двома попередніми, і воно окреме: source каже
- *  про рівень політики («планові гроші чи портфельні»), а sourceRef — про
- *  дозвіл самого джерела («цю оренду в подушку не клади»). Порожньо =
- *  обмежень немає, тобто ручна сума, набрана руками.
+ *  sourceRef — ЯКЕ САМЕ це надходження ("receipt:<id>"). Третє питання
+ *  поруч із двома попередніми, і воно окреме: source каже про рівень
+ *  політики («планові гроші чи портфельні»), а sourceRef — про дозвіл і
+ *  частку самого джерела («цю оренду в подушку не клади, а в портфель —
+ *  десяту частину»). Порожньо = обмежень немає й розкладається вся сума.
  *
  *  Полем воно тут НЕ стає, на відміну від «чиї це гроші»: посилання не
  *  вибирають — його ставить рядок, з якого модалку відкрили, і випадайка
@@ -254,6 +262,7 @@ export async function openAllocate(ctx, opts) {
   const goalCuts = (res.goals || []).filter((g) => g.amount_uah > 0);
   const nothing = !goalCuts.length && !(res.reserve && res.reserve.amount_uah > 0);
   const fields = routedHTML(routed)
+    + grossHTML(res)
     + selectOf("source", "Чиї це гроші", SOURCES, source)
     + reserveHTML(res)
     + reserveSkipHTML(res)

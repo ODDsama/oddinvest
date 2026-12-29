@@ -121,20 +121,20 @@ const receiptNoteHTML = (r) =>
 // стоїть поруч і чекає, доки по неї прийдуть.
 //
 // Нуль («не отримано») кнопки не дістає: розкладати нема чого, а кнопка над
-// нулем читалась би як пропозиція купити на нічого.
+// нулем читалась би як пропозиція купити на нічого. Частка в портфель 0 % —
+// те саме: за планом із цих грошей не вкладається нічого.
 //
-// data-allocref каже бекенду, ЯКЕ САМЕ це надходження. Без нього розкладка
-// не знала б дозволу («ця оренда — тільки на інвестиції») і різала б із
-// неї подушку нарівні з рештою. Посилання, а не сам дозвіл: узяти його зі
-// сторінки означало б дати застарілій вкладці право обійти щойно
-// поставлену заборону.
-function allocBtn(name, m, ref) {
-  const amt = (m || {}).amount;
-  if (!amt || amtOf(m) <= 0) return "";
-  return `<button type="button" class="sm" data-alloc="${esc(amt)}"
-    data-alloccur="${esc(m.currency || "UAH")}" data-allocwho="${esc(name)}"
-    data-allocref="${esc(ref || "")}"
-    title="Розкласти цю суму: резерв, цілі, папери"
+// data-allocref каже бекенду, ЯКЕ САМЕ це надходження: з нього він бере
+// дозвіл («ця оренда — тільки на інвестиції») і частку в портфель, а сума
+// тут валова. Посилання, а не самі умови: узяти їх зі сторінки означало б
+// дати застарілій вкладці право обійти щойно поставлену заборону. І саме
+// відмітка, а не потік: вона знає свій місяць, а частка в потоці міняється.
+function allocBtn(name, r) {
+  if (amtOf(r.amount) <= 0 || !(r.invest_pct > 0)) return "";
+  return `<button type="button" class="sm" data-alloc="${esc(r.amount.amount)}"
+    data-alloccur="${esc(r.amount.currency || "UAH")}" data-allocwho="${esc(name)}"
+    data-allocref="receipt:${esc(r.id)}"
+    title="Розкласти те, що звідси йде в портфель: резерв, цілі, папери"
     aria-label="Розкласти «${esc(name)}»">⤵</button>`;
 }
 
@@ -196,12 +196,12 @@ function receiptCols(split) {
       ? receiptStateHTML(r)
       : `<span class="pill coupon">${esc(fmtMoney(r.amount))}</span>`) },
     { key: "acts", label: "", cls: "row-actions nowrap", cell: (r) => (r.planned
-      ? (r.receipt ? allocBtn(r.name, r.receipt.amount, "flow:" + r.flow_id) : "")
+      ? (r.receipt ? allocBtn(r.name, r.receipt) : "")
         + `<button type="button" class="sm" data-editrec="${r.flow_id}"
            data-month="${esc(r.month)}" aria-label="Вписати суму для «${esc(r.name)}»">✎</button>`
         + (r.receipt ? `<button type="button" class="sm warn" data-delrec="${r.receipt.id}"
            aria-label="Зняти відмітку з «${esc(r.name)}»">✕</button>` : "")
-      : allocBtn(r.name, r.amount, "receipt:" + r.id)
+      : allocBtn(r.name, r)
         + `<button type="button" class="sm" data-editother="${r.id}"
            aria-label="Змінити «${esc(r.name)}»">✎</button>
          <button type="button" class="sm warn" data-delrec="${r.id}"

@@ -6,6 +6,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 )
 
 // --- стеля цілей: чиста арифметика ---
@@ -147,6 +151,13 @@ func TestAllocateSourceRefRespectsFlowPermission(t *testing.T) {
 		  "from_date":"2026-01-01","invest_pct":"100","uses":["invest"]}`); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("оренда: %d %s", resp.StatusCode, b)
 	}
+	month := string(domain.NewDate(time.Now()))[:7]
+	for _, flow := range []string{"1", "2"} {
+		if resp, b := do(t, "POST", srv.URL+"/api/plan/receipts",
+			`{"flow_id":`+flow+`,"month":"`+month+`","amount":"10000"}`); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("відмітка: %d %s", resp.StatusCode, b)
+		}
+	}
 
 	var plan struct {
 		Reserve *struct {
@@ -171,13 +182,13 @@ func TestAllocateSourceRefRespectsFlowPermission(t *testing.T) {
 	before := plan.Reserve.AmountUAH
 
 	// Зарплата — та сама вирізка: дозвіл у неї повний.
-	get(`{"amount":"10000","source_ref":"flow:1"}`)
+	get(`{"amount":"10000","source_ref":"receipt:1"}`)
 	if plan.Reserve == nil || math.Abs(plan.Reserve.AmountUAH-before) > 0.01 {
 		t.Errorf("зарплата дала вирізку %+v, чекали ту саму %.2f", plan.Reserve, before)
 	}
 
 	// Оренда — вирізки немає, і причина називає САМЕ ЇЇ.
-	get(`{"amount":"10000","source_ref":"flow:2"}`)
+	get(`{"amount":"10000","source_ref":"receipt:2"}`)
 	if plan.Reserve != nil {
 		t.Errorf("оренда дала вирізку %+v — вона подушці заборонена", plan.Reserve)
 	}
@@ -198,8 +209,8 @@ func TestAllocateUnknownSourceRefFails(t *testing.T) {
 	srv, _ := testServer(t)
 
 	if resp, _ := do(t, "POST", srv.URL+"/api/allocate",
-		`{"amount":"1000","source_ref":"flow:404"}`); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("неіснуючий потік мав дати 404, маємо %d", resp.StatusCode)
+		`{"amount":"1000","source_ref":"receipt:404"}`); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("неіснуюча відмітка мала дати 404, маємо %d", resp.StatusCode)
 	}
 	if resp, _ := do(t, "POST", srv.URL+"/api/allocate",
 		`{"amount":"1000","source_ref":"хтозна"}`); resp.StatusCode != http.StatusBadRequest {
@@ -254,5 +265,94 @@ func TestAllocateCarriesBookAmountsInReportCurrency(t *testing.T) {
 	}
 	if len(plan.Goals) != 1 || math.Abs(plan.Goals[0].BookUAH-5_000) > 0.01 {
 		t.Fatalf("ціль для запису %+v, чекали 5 000 ₴", plan.Goals)
+	}
+}
+
+// Відмічають валову суму, а в портфель іде ЧАСТКА джерела — розкладається
+// вона, а не вся зарплата. Доти зарплата з часткою 10 % розписувалась по
+// паперах цілком, і вирізка резерву, яку модалка записує, бралась із неї ж.
+func TestAllocateTakesPortfolioShareOfSource(t *testing.T) {
+	srv, _ := testServer(t)
+	post := func(path, body string) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+path, body); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	if resp, b := do(t, "PUT", srv.URL+"/api/settings",
+		`{"monthly_expenses":"10000","monthly_expenses_currency":"UAH","reserve_target_months":"6",
+		  "reserve_fill_share_pct":"30","target_bonds_pct":"100"}`); resp.StatusCode >= 300 {
+		t.Fatalf("налаштування: %d %s", resp.StatusCode, b)
+	}
+	// Платіжний день не важить: цей місяць розкладається за теперішнім планом.
+	post("/api/plan/flows", `{"name":"Зарплата","kind":"income","amount":"20000.00","cadence":"month",
+		"from_date":"2026-01-01","invest_pct":"10"}`)
+	post("/api/plan/flows", `{"name":"На картку","kind":"income","amount":"30000.00","cadence":"month",
+		"from_date":"2026-01-01","invest_pct":"0"}`)
+	month := string(domain.NewDate(time.Now()))[:7]
+	post("/api/plan/receipts", `{"flow_id":1,"month":"`+month+`","amount":"20000"}`)
+	post("/api/plan/receipts", `{"flow_id":0,"month":"`+month+`","name":"Премія","amount":"8000.01","invest_pct":"25"}`)
+	post("/api/plan/receipts", `{"flow_id":2,"month":"`+month+`","amount":"30000"}`)
+
+	type alloc struct {
+		Amount    engine.MoneyJSON  `json:"amount"`
+		Gross     *engine.MoneyJSON `json:"gross"`
+		AmountUAH float64           `json:"amount_uah"`
+		Reserve   *struct {
+			BookUAH float64 `json:"book_uah"`
+		} `json:"reserve"`
+	}
+	get := func(body string) (a alloc) {
+		t.Helper()
+		resp, b := do(t, "POST", srv.URL+"/api/allocate", body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, resp.StatusCode, b)
+		}
+		if err := json.Unmarshal([]byte(b), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	// Сума розкладки дорівнює смузі під рядком цього надходження
+	// (GET /api/month-split).
+	var split struct {
+		Sources []struct {
+			Ref string  `json:"ref"`
+			UAH float64 `json:"uah"`
+		} `json:"sources"`
+	}
+	_, b := do(t, "GET", srv.URL+"/api/month-split", "")
+	if err := json.Unmarshal([]byte(b), &split); err != nil {
+		t.Fatal(err)
+	}
+	inSplit := map[string]float64{}
+	for _, s := range split.Sources {
+		inSplit[s.Ref] = s.UAH
+	}
+	a := get(`{"amount":"20000","source_ref":"receipt:1"}`)
+	if a.AmountUAH != 2_000 || a.Amount.Amount != "2000.00" || a.AmountUAH != inSplit["flow:1"] {
+		t.Errorf("розкладено %.2f (%+v), чекали 2000 — 10 %% від 20 000, у смузі %.2f",
+			a.AmountUAH, a.Amount, inSplit["flow:1"])
+	}
+	if a.Gross == nil || a.Gross.Amount != "20000.00" {
+		t.Errorf("уся сума не названа: %+v — розкладка 2 000 із 20 000 читалась би як загублені гроші", a.Gross)
+	}
+	// Паперів із ціною тут немає, тож резерв добирає все — і це число
+	// модалка запише. Більше за частку воно бути не може.
+	if a.Reserve == nil || a.Reserve.BookUAH != 2_000 {
+		t.Errorf("у резерв %+v, чекали 2000", a.Reserve)
+	}
+	// Позапланове має власну частку.
+	if a := get(`{"amount":"8000.01","source_ref":"receipt:2"}`); a.AmountUAH != 2_000 || a.AmountUAH != inSplit["receipt:2"] {
+		t.Errorf("премія: розкладено %.2f, чекали 2000 — 25 %% від 8 000,01, у смузі %.2f", a.AmountUAH, inSplit["receipt:2"])
+	}
+	// Без посилання — виплата портфеля чи ручна сума: вся й без пояснення.
+	if a := get(`{"amount":"20000"}`); a.AmountUAH != 20_000 || a.Gross != nil {
+		t.Errorf("без посилання: %.2f, уся сума %+v", a.AmountUAH, a.Gross)
+	}
+	// Частка 0 % — розкладати нічого, і це сказано словами.
+	if resp, b := do(t, "POST", srv.URL+"/api/allocate", `{"amount":"30000","source_ref":"receipt:3"}`); resp.StatusCode != http.StatusBadRequest || !strings.Contains(b, "в портфель не йде нічого") {
+		t.Errorf("частка 0 %%: %d %s", resp.StatusCode, b)
 	}
 }

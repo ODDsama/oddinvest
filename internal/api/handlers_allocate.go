@@ -19,7 +19,7 @@ import (
 )
 
 type allocateReq struct {
-	Amount   string `json:"amount"`             // десятковий, як усюди в цьому API
+	Amount   string `json:"amount"`             // десятковий, як усюди в цьому API; валовий
 	Currency string `json:"currency,omitempty"` // порожньо = UAH
 	// Source — чиї це гроші: plan (планове надходження) чи portfolio
 	// (виплата з портфеля). Порожньо = plan, і це не байдужість: усі три
@@ -32,16 +32,16 @@ type allocateReq struct {
 	// віддати подушці рівно курс.
 	Source    string `json:"source,omitempty"`
 	Principal string `json:"principal,omitempty"`
-	// SourceRef — ЯКЕ САМЕ надходження розкладаємо: "flow:<id>" або
-	// "receipt:<id>". Синтетичний ключ із префіксом, як domain.NPFPlanDest,
-	// і з тієї ж причини: джерел із часом буде більше одного виду, а
-	// префікс лишає під них місце, не плодячи по полю на вид.
+	// SourceRef — ЯКЕ САМЕ надходження розкладаємо: "receipt:<id>", тобто
+	// відмітка. Не потік: у нього немає місяця, а частка й дозвіл — ті, що
+	// діяли на мить приходу. Ключ із префіксом, як у смуг під рядками
+	// (GET /api/month-split), — той самий рядок там і там.
 	//
-	// Потрібен рівно заради дозволу (plan_flows.uses, 0041): «чиї це
-	// гроші» відповідає на питання політики, а «які саме» — на питання
-	// джерела, і зводити їх в одне слово не можна. Порожньо = обмежень
-	// немає, тобто поведінка до появи поля: ручну суму, набрану руками,
-	// ніхто нічим не позначав.
+	// Потрібен заради дозволу (plan_flows.uses, 0041) і частки в портфель
+	// (invest_bp), на яку множиться Amount: «чиї це гроші» відповідає на
+	// питання політики, а «які саме» — на питання джерела, і зводити їх в
+	// одне слово не можна. Порожньо = обмежень немає й розкладається вся
+	// сума: ручну суму, набрану руками, ніхто нічим не позначав.
 	SourceRef string `json:"source_ref,omitempty"`
 	// PickISIN — папір, який людина обрала САМА замість вершини рейтингу.
 	// Той самий вибір, що їде в GET /api/route параметром pick: нога
@@ -66,6 +66,18 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, engine.BadRequestf("сума розкладки має бути > 0"))
 		return
 	}
+	now := time.Now()
+	uses, investBP, err := s.ReceiptTerms(r.Context(), req.SourceRef, now)
+	if err != nil {
+		writeStoreErr(w, err, http.StatusBadRequest)
+		return
+	}
+	gross := engine.ToMoneyJSON(money.New(minor, cur))
+	if minor = (minor*investBP + 5000) / 10000; minor <= 0 {
+		writeErr(w, http.StatusBadRequest,
+			engine.BadRequestf("за планом із цього надходження в портфель не йде нічого"))
+		return
+	}
 	src := engine.AllocFromPlan
 	if strings.TrimSpace(req.Source) == engine.AllocFromPortfolio {
 		src = engine.AllocFromPortfolio
@@ -81,7 +93,6 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	now := time.Now()
 	doc, err := s.BuildState(r.Context(), now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -111,11 +122,6 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 			principalUAH = float64(pm.Amount()) / 100
 		}
 	}
-	uses, err := s.UsesForRef(r.Context(), req.SourceRef, now)
-	if err != nil {
-		writeStoreErr(w, err, http.StatusBadRequest)
-		return
-	}
 	pick, err := engine.PickSuggestion(sug, req.PickISIN)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -136,6 +142,9 @@ func (s *Server) handleAllocate(w http.ResponseWriter, r *http.Request) {
 			Uses:     uses,
 			PickISIN: pick,
 		}, cur, s.NPFIDByName(r.Context()))
+	if investBP < 10000 {
+		out.Gross = &gross
+	}
 	out.StampBook()
 	if err := s.Present(r.Context(), &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
