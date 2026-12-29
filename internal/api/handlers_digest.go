@@ -9,6 +9,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -45,13 +46,13 @@ type digestCause struct {
 
 type digestResp struct {
 	Days int `json:"days"`
-	// FromDate / ToDate — СПРАВЖНІ дати знімків, а не межі вікна: демон
-	// міг лежати, і підписати різницю замовленими датами означало б
-	// приписати їй проміжок, якого вона не міряє. Той самий прийом, що в
-	// periodStructureOf.
+	// FromDate — СПРАВЖНЯ дата знімка, а не межа вікна: демон міг лежати, і
+	// підписати різницю замовленою датою означало б приписати їй проміжок,
+	// якого вона не міряє. Той самий прийом, що в periodStructureOf.
 	FromDate string `json:"from_date,omitempty"`
-	// ToDate — дата області (present: asof): «стало» і причини — курсом
-	// другого знімка, «було» — першого, дельта — різниця перекладених.
+	// ToDate — завжди сьогодні, і це дата області (present: asof): «стало»
+	// і причини — сьогоднішнім курсом, «було» — курсом дня знімка, дельта —
+	// різниця перекладених.
 	ToDate    string           `json:"to_date,omitempty" money:"asof"`
 	FromUAH   state.Money      `json:"from_uah,omitzero" money:"asof=from_date"`
 	ToUAH     state.Money      `json:"to_uah,omitzero"`
@@ -85,12 +86,23 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	from := today.AddDays(-days)
 	out := digestResp{Days: days}
 
-	snaps, err := s.st.ListSnapshots(ctx, "", "")
+	doc, err := s.BuildState(ctx, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	st, why := periodStructureOf(snaps, from, "проміжок", "проміжку")
+	snaps, err := s.st.ListSnapshots(ctx, "", today.AddDays(-1))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Кінець — стан на зараз, а не сьогоднішній ранковий знімок: рухи нижче
+	// беруться по сьогодні включно, і покупка, записана вдень, стояла б у
+	// «Своїх грошах» і не стояла в «Стало» — тобто йшла в «Решту» мінусом.
+	snaps = append(snaps, store.SnapshotOf(today, doc))
+	// Початок — ранок дня from, той самий знімок, що в capital_delta_30:
+	// «до from+1», тобто останній не пізніший за from.
+	st, why := periodStructureOf(snaps, from.AddDays(1), "проміжок", "проміжку")
 	if st == nil {
 		out.Why = why
 		writeJSON(w, http.StatusOK, out)
@@ -107,16 +119,17 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Проміжок для потоків — ТОЙ САМИЙ, що між знімками. Інакше причини
-	// покривали б інші дні, ніж різниця, яку вони пояснюють, і залишок
-	// приймав би на себе чужі гроші.
+	// Проміжок для потоків — ТОЙ САМИЙ, що між знімком і зараз. Інакше
+	// причини покривали б інші дні, ніж різниця, яку вони пояснюють, і
+	// залишок приймав би на себе чужі гроші. День знімка входить: знімок
+	// ранковий, а гроші вносять удень (довід при buildCapitalDelta).
 	events, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	fromD, toD := domain.Date(st.FromDate).AddDays(1), domain.Date(st.ToDate)
-	sum := engine.SummarizeCash(events, fromD, toD)
+	fromD := domain.Date(st.FromDate)
+	sum := engine.SummarizeCash(events, fromD, today)
 
 	// Тіло погашення НЕ дохід: це повернення власних грошей. Капітал без
 	// рахунків від нього падає, і те саме падіння стоїть у «Своїх грошах»
@@ -130,7 +143,7 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	}
 	earned := sum.IncomeUAH - principal
 
-	fx, fxWhy := s.DigestFX(ctx, fromD)
+	fx, fxWhy := s.DigestFX(ctx, doc, fromD)
 	own, income := sum.Major(sum.OwnUAH()), sum.Major(earned)
 
 	out.Causes = []digestCause{

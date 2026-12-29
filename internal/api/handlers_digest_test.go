@@ -2,11 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -130,6 +132,101 @@ func TestDigestNamesRealSnapshotDates(t *testing.T) {
 	}
 	if out.FromDate >= out.ToDate {
 		t.Fatalf("дати не в порядку: %s → %s", out.FromDate, out.ToDate)
+	}
+}
+
+func (d digestBody) cause(t *testing.T, key string) float64 {
+	t.Helper()
+	for _, c := range d.Causes {
+		if c.Key == key {
+			return c.UAH
+		}
+	}
+	t.Fatalf("причини %q немає: %+v", key, d.Causes)
+	return 0
+}
+
+// TestDigestEndsNow — записане сьогодні вдень мусить стояти в «Стало», а не
+// лише в «Своїх грошах». Доти кінець брався з ранкового знімка, і кожен
+// денний внесок ішов у «Решту» мінусом: гроші є, а капітал їх не бачить.
+func TestDigestEndsNow(t *testing.T) {
+	srv, st := testServer(t)
+	seedDigestHistory(t, st)
+	today := domain.NewDate(time.Now())
+	if err := st.SaveSnapshot(t.Context(), store.Snapshot{Date: today, NominalUAHEq: 135_000_00}); err != nil {
+		t.Fatal(err)
+	}
+	was := getDigest(t, srv.URL+"/api/digest?window=7")
+	if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
+		Date: today, Amount: 1_000_00, Currency: "UAH", Place: "готівка"}); err != nil {
+		t.Fatal(err)
+	}
+	now := getDigest(t, srv.URL+"/api/digest?window=7")
+	if now.ToDate != string(today) {
+		t.Errorf("кінець проміжку %s, а сьогодні %s", now.ToDate, today)
+	}
+	if d := now.ToUAH - was.ToUAH; d != 1000 {
+		t.Errorf("«Стало» зрушило на %.2f, а внесено 1000", d)
+	}
+	if d := now.cause(t, "own") - was.cause(t, "own"); d != 1000 {
+		t.Errorf("«Свої гроші» зрушили на %.2f, а внесено 1000", d)
+	}
+	if a, b := was.cause(t, "rest"), now.cause(t, "rest"); a != b {
+		t.Errorf("внесок зрушив «Решту»: %.2f → %.2f", a, b)
+	}
+}
+
+// TestDigestMatchesCapitalDelta30 — «30 днів» тут і «за 30 днів» на
+// «Сьогодні» — те саме питання: той самий знімок на початку й ті самі рухи,
+// разом із днем самого знімка. Перевіряється в обох валютах: у доларі кожен
+// кінець має свій курс, і на завтрашньому легко розійтись.
+func TestDigestMatchesCapitalDelta30(t *testing.T) {
+	srv, st := testServer(t)
+	seedDigestHistory(t, st)
+	today := domain.NewDate(time.Now())
+	from := today.AddDays(-30)
+	for _, on := range []domain.Date{from.AddDays(-1), from, from.AddDays(1)} {
+		if err := st.SaveSnapshot(t.Context(), store.Snapshot{
+			Date: on, NominalUAHEq: 100_000_00 + int64(on.Day())*1_000_00}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for on, amount := range map[domain.Date]int64{from: 3_000_00, today: 1_000_00} {
+		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
+			Date: on, Amount: amount, Currency: "UAH", Place: "готівка"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for on, e4 := range map[domain.Date]int64{from: 400000, today: 420000, today.AddDays(1): 450000} {
+		if err := st.SaveRate(t.Context(), "USD", e4, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, cur := range []string{"UAH", "USD"} {
+		if err := st.SetSetting(t.Context(), engine.ReportCurrencyKey, cur); err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Delta struct {
+				From    string  `json:"from_date"`
+				Delta   float64 `json:"delta_uah"`
+				Contrib float64 `json:"contributed_uah"`
+			} `json:"capital_delta_30"`
+		}
+		_, body := do(t, "GET", srv.URL+"/api/summary", "")
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatal(err)
+		}
+		d := getDigest(t, srv.URL+"/api/digest?window=30")
+		if d.FromDate != string(from) || d.FromDate != doc.Delta.From {
+			t.Errorf("%s: початок %s, у «за 30 днів» %s, а мало бути %s", cur, d.FromDate, doc.Delta.From, from)
+		}
+		if math.Abs(d.DeltaUAH-doc.Delta.Delta) > 0.011 || d.DeltaUAH == 0 {
+			t.Errorf("%s: зміна %.2f, а «за 30 днів» %.2f", cur, d.DeltaUAH, doc.Delta.Delta)
+		}
+		if own := d.cause(t, "own"); math.Abs(own-doc.Delta.Contrib) > 0.011 || own == 0 {
+			t.Errorf("%s: своїх %.2f, а «внесено» %.2f", cur, own, doc.Delta.Contrib)
+		}
 	}
 }
 

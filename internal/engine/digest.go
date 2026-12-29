@@ -6,9 +6,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -18,11 +18,7 @@ import (
 // початок вікна застосунок не зберігає: у знімку є частка долара й немає
 // євро. Похибка при цьому в один бік і названа: гроші, що зайшли
 // всередині вікна, порахуються повним рухом курсу.
-func (e *Engine) DigestFX(ctx context.Context, from domain.Date) (float64, string) {
-	doc, err := e.BuildState(ctx, time.Now())
-	if err != nil || doc == nil {
-		return 0, "курс не пораховано: стан не зібрався"
-	}
+func (e *Engine) DigestFX(ctx context.Context, doc *state.Doc, from domain.Date) (float64, string) {
 	total := 0.0
 	var parts []string
 	for cur, share := range map[string]float64{
