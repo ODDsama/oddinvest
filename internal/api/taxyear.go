@@ -23,9 +23,21 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 )
 
+// lastClosedMonth — день в останньому закритому місяці. Одна відповідь на
+// «який період показати, коли його не названо», для всього, що дивиться
+// назад: «Місяць» бере звідси місяць, а «Рік», «Податки» й CSV — його рік.
+//
+// Саме рік закритого місяця, а не сьогоднішній: увесь січень новий рік ще
+// порожній — «внесено 0,00», податок 0 %, — а питають тоді якраз про
+// минулий, бо по декларацію приходять саме взимку.
+//
+// Clamp, а не AddMonths: 31 грудня мінус місяць у Go — перше грудня, і
+// «минулим» виходив би місяць, який ще триває.
+func lastClosedMonth(today domain.Date) domain.Date { return today.AddMonthsClamp(-1) }
+
 // taxYear — період звітності з параметрів запиту.
 //
-// Пріоритет: ?year= → пара ?from=&?to= → поточний календарний рік.
+// Пріоритет: ?year= → пара ?from=&?to= → рік останнього закритого місяця.
 //
 // Пара лишається саме як запасний шлях, а не як рівноправна: нею
 // користуються, коли треба подивитись «останні пів року», і повертається
@@ -63,6 +75,6 @@ func taxYear(q url.Values, now time.Time) (year int, from, to domain.Date, err e
 		return 0, from, to, nil
 	}
 
-	y := now.Year()
+	y := lastClosedMonth(domain.NewDate(now)).Year()
 	return y, domain.Date(fmt.Sprintf("%d-01-01", y)), domain.Date(fmt.Sprintf("%d-12-31", y)), nil
 }

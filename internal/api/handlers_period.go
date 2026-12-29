@@ -212,7 +212,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	today := domain.NewDate(time.Now())
 	month := r.URL.Query().Get("month")
 	if month == "" {
-		month = string(today.AddMonths(-1))[:7]
+		month = string(lastClosedMonth(today))[:7]
 	}
 	from, to, err := monthBounds(month)
 	if err != nil {

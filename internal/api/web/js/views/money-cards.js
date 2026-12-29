@@ -28,7 +28,6 @@ import { refSelect, refSuggest, refValue } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { routeFor, seg } from "../routes.js";
 import { disclosure } from "../disclosure.js";
-import { pref } from "../uistate.js";
 
 // ---------- РЕЗЕРВ («МАТРАЦ») ----------
 // Гроші, які вкладати не збираються: запропонувати купити за них папір
@@ -742,15 +741,13 @@ export function flowHTML(f) {
 // гроші, і рядок «податок з'їв стільки-то» каже це пряміше.
 // Рік звітності. Живе в localStorage, як і решта перемикачів періоду:
 // декларацію заповнюють не в той самий день, коли дивляться картку, і
-// повертатись до того самого року щоразу руками — зайва робота.
-const TAX_KEY = "oddinvest.taxYear";
-export function taxYear() {
+// повертатись до того самого року щоразу руками — зайва робота. Який рік
+// показати без вибору, вирішує бекенд (api/taxyear.go).
+export const TAX_KEY = "oddinvest.taxYear";
+export const taxYears = () => {
   const now = new Date().getFullYear();
-  const v = parseInt(pref(TAX_KEY, null, ""), 10);
-  // Межа знизу та сама, що й у бекенді: сміття в сховищі не має
-  // перетворюватись на запит, який упаде чотирисоткою.
-  return v >= 1990 && v <= now ? v : now;
-}
+  return Array.from({ length: 5 }, (_, i) => now - i);
+};
 
 // taxRowAttrs — рядок НКД належить купонам НАД ним, а не сусідить із
 // ними. Ключ bond_accrued приходить із бекенда саме для цього, тож умова
@@ -772,10 +769,8 @@ function gapsHTML(gaps) {
 
 export function taxHTML(x) {
   if (!x) return "";
-  const now = new Date().getFullYear();
-  const sel = x.year || taxYear();
-  const years = Array.from({ length: 5 }, (_, i) => now - i);
-  const picker = `<select data-tax-year aria-label="Податковий рік">${years.map((y) =>
+  const sel = x.year;
+  const picker = `<select data-tax-year aria-label="Податковий рік">${taxYears().map((y) =>
     `<option value="${y}"${y === sel ? " selected" : ""}>${y}</option>`).join("")}</select>`;
   // Податок — ЗАВЖДИ в гривні, хоч би в чому звітував документ: платиться
   // він у гривні за курсом на дату події, і звіт для декларації бекенд у

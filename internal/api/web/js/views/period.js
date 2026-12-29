@@ -26,7 +26,7 @@ import { infoBtn } from "../info.js";
 import { tile, empty, kindPill } from "../components.js";
 import { opsGrid } from "../grid.js";
 import { flowHTML } from "./money-cards.js";
-import { pref, wirePrefs } from "../uistate.js";
+import { pref, setPref, wirePrefs } from "../uistate.js";
 
 const MONTH_KEY = "oi.period.month";
 
@@ -34,8 +34,17 @@ const MONTH_KEY = "oi.period.month";
  *
  *  У localStorage з тієї ж причини, що й вікно кривої поруч: вибір
  *  переживає перезавантаження сторінки, бо на неї повертаються дивитись
- *  той самий місяць. */
-const chosenMonth = () => pref(MONTH_KEY, null, "");
+ *  той самий місяць.
+ *
+ *  Найсвіжіший місяць вибором не є — він означає «останній закритий», і
+ *  збережений назвою лишив би сторінку в листопаді, коли закриється
+ *  грудень. Місяць, що вже випав із кнопок, — теж: він тримав би сторінку
+ *  на періоді, якого серед них не видно. */
+function chosenMonth() {
+  const month = pref(MONTH_KEY, recentMonths(6).slice(1), "");
+  if (!month) setPref(MONTH_KEY, "");
+  return month;
+}
 
 /** Останні N закритих місяців, найновіший першим. */
 function recentMonths(n) {

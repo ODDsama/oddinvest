@@ -441,16 +441,18 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 // Доти цей обробник типово брав ковзні дванадцять місяців, а вивантаження
 // поруч — календарний рік, і зійтись вони могли хіба випадково.
 func (s *Server) handleTax(w http.ResponseWriter, r *http.Request) {
-	year, from, to, err := taxYear(r.URL.Query(), time.Now())
+	now := time.Now()
+	year, from, to, err := taxYear(r.URL.Query(), now)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	out, err := s.TaxReport(r.Context(), year, from, to, time.Now())
+	out, err := s.TaxReport(r.Context(), year, from, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	out.DefaultYear = lastClosedMonth(domain.NewDate(now)).Year()
 	writeJSON(w, http.StatusOK, out)
 }
 

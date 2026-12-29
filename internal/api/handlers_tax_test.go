@@ -18,14 +18,15 @@ import (
 )
 
 type taxJSON struct {
-	Year     int     `json:"year"`
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	GrossUAH float64 `json:"gross_uah"`
-	TaxUAH   float64 `json:"tax_uah"`
-	RatePct  float64 `json:"rate_pct"`
-	Note     string  `json:"note"`
-	ByKind   []struct {
+	Year        int     `json:"year"`
+	DefaultYear int     `json:"default_year"`
+	From        string  `json:"from"`
+	To          string  `json:"to"`
+	GrossUAH    float64 `json:"gross_uah"`
+	TaxUAH      float64 `json:"tax_uah"`
+	RatePct     float64 `json:"rate_pct"`
+	Note        string  `json:"note"`
+	ByKind      []struct {
 		Kind     string  `json:"kind"`
 		GrossUAH float64 `json:"gross_uah"`
 		TaxUAH   float64 `json:"tax_uah"`
@@ -57,12 +58,12 @@ func TestTaxDefaultsToCalendarYear(t *testing.T) {
 	srv, st := testServer(t)
 	seed(t, st)
 	got := getTax(t, srv.URL, "")
-	year := time.Now().Year()
-	if got.Year != year {
-		t.Errorf("рік = %d, очікували %d", got.Year, year)
+	year := lastClosedMonth(domain.NewDate(time.Now())).Year()
+	if got.Year != year || got.DefaultYear != year {
+		t.Errorf("рік = %d (типовий %d), очікували %d", got.Year, got.DefaultYear, year)
 	}
-	// Межі рахуються від поточного року, а не зашиті числом: інакше тест
-	// зеленів би до 31 грудня й падав першого січня.
+	// Межі рахуються від того самого року, а не зашиті числом: інакше тест
+	// зеленів би до 31 січня й падав першого лютого.
 	wantFrom := fmt.Sprintf("%d-01-01", year)
 	wantTo := fmt.Sprintf("%d-12-31", year)
 	if got.From != wantFrom || got.To != wantTo {
@@ -116,6 +117,42 @@ func TestTaxYearHelperIsShared(t *testing.T) {
 	}
 }
 
+// Період без вибору — останній закритий місяць і його рік: увесь січень це
+// ще минулий рік, а з лютого — вже новий. 31-ше число стереже окремо:
+// «мінус місяць» у Go дає з нього той самий місяць, тобто незакритий.
+func TestDefaultPeriodIsLastClosedMonth(t *testing.T) {
+	for _, c := range []struct {
+		now, month string
+		year       int
+	}{
+		{"2026-12-31", "2026-11", 2026},
+		{"2027-01-01", "2026-12", 2026},
+		{"2027-01-05", "2026-12", 2026},
+		{"2027-01-31", "2026-12", 2026},
+		{"2027-02-01", "2027-01", 2027},
+		{"2027-03-01", "2027-02", 2027},
+		{"2027-03-31", "2027-02", 2027},
+	} {
+		today := domain.Date(c.now)
+		if got := string(lastClosedMonth(today))[:7]; got != c.month {
+			t.Errorf("%s: місяць %s, чекали %s", c.now, got, c.month)
+		}
+		// «Податки» й CSV.
+		if y, _, to, err := taxYear(url.Values{}, today.Time()); err != nil || y != c.year ||
+			string(to) != fmt.Sprintf("%d-12-31", c.year) {
+			t.Errorf("%s: податковий рік %d до %s (%v), чекали %d", c.now, y, to, err, c.year)
+		}
+		// «Рік» — той самий, якщо торік щось уже було.
+		if y := defaultYear([]engine.FlowEvent{{Date: "2026-06-01"}}, today); y != c.year {
+			t.Errorf("%s: «Рік» відкриває %d, чекали %d", c.now, y, c.year)
+		}
+	}
+	// Перший рух — цього січня: торішнього року в цього портфеля немає.
+	if y := defaultYear([]engine.FlowEvent{{Date: "2027-01-10"}}, "2027-01-15"); y != 2027 {
+		t.Errorf("новий портфель: «Рік» відкриває %d, чекали 2027", y)
+	}
+}
+
 // TestTaxAndCSVAgreeOnPeriod — картка й вивантаження бачать ОДНІ Й ТІ САМІ
 // події.
 //
@@ -126,9 +163,11 @@ func TestTaxAndCSVAgreeOnPeriod(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
 	const isin = "UA4000888888"
-	// Два купони: один торік, другий цьогоріч. Погашення далеко попереду,
-	// щоб папір лишався в портфелі.
-	year := time.Now().Year()
+	// Два купони у два закриті роки: рік обидва маршрути дістають явно, а
+	// весняний купон поточного до весни ще не прийшов би. Погашення далеко
+	// попереду, щоб папір лишався в портфелі.
+	year := time.Now().Year() - 1
+	q := fmt.Sprintf("year=%d", year)
 	thisYear := domain.Date(time.Date(year, 3, 17, 0, 0, 0, 0, time.UTC).Format("2006-01-02"))
 	lastYear := domain.Date(time.Date(year-1, 3, 17, 0, 0, 0, 0, time.UTC).Format("2006-01-02"))
 	maturity := domain.Date(time.Date(year+2, 3, 17, 0, 0, 0, 0, time.UTC).Format("2006-01-02"))
@@ -152,11 +191,11 @@ func TestTaxAndCSVAgreeOnPeriod(t *testing.T) {
 	}
 
 	// Купон цього року — у вікні обох маршрутів.
-	got := getTax(t, srv.URL, "")
+	got := getTax(t, srv.URL, q)
 	if got.GrossUAH == 0 {
 		t.Fatalf("податкова картка порожня, хоч купон цього року є: %+v", got)
 	}
-	resp, csvBody := do(t, "GET", srv.URL+"/api/export/csv", "")
+	resp, csvBody := do(t, "GET", srv.URL+"/api/export/csv?"+q, "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("csv дав %d", resp.StatusCode)
 	}
@@ -191,7 +230,7 @@ func TestTaxAndCSVAgreeOnPeriod(t *testing.T) {
 func TestTaxUsesRateOnEventDate(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
-	year := time.Now().Year()
+	year := time.Now().Year() - 1
 	div := domain.Date(fmt.Sprintf("%d-03-10", year))
 
 	// Курс НА ДАТУ ПОДІЇ вдвічі нижчий за сьогоднішній: якщо обробник
@@ -210,7 +249,7 @@ func TestTaxUsesRateOnEventDate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := getTax(t, srv.URL, "")
+	got := getTax(t, srv.URL, fmt.Sprintf("year=%d", year))
 	// $100 × 20 = 2000 ₴, а не $100 × 40 = 4000 ₴.
 	if got.GrossUAH != 2000 {
 		t.Errorf("нараховано %v ₴, очікували 2000 (курс 20 на дату події, а не 40 сьогодні)", got.GrossUAH)
@@ -230,7 +269,7 @@ func TestTaxUsesRateOnEventDate(t *testing.T) {
 func TestTaxReportsFXBasisAndGaps(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
-	year := time.Now().Year()
+	year := time.Now().Year() - 1
 
 	// Курс є, але на місяць раніше за подію — саме той випадок, який дає
 	// помісячна історія.
@@ -253,7 +292,7 @@ func TestTaxReportsFXBasisAndGaps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, body := do(t, "GET", srv.URL+"/api/tax", "")
+	resp, body := do(t, "GET", fmt.Sprintf("%s/api/tax?year=%d", srv.URL, year), "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
@@ -294,7 +333,7 @@ func TestTaxReportsFXBasisAndGaps(t *testing.T) {
 func TestCSVTaxMatchesTaxEndpoint(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
-	year := time.Now().Year()
+	year := time.Now().Year() - 1
 	seed(t, st)
 
 	// Курси на дві різні дати: якщо котрийсь із маршрутів візьме
@@ -346,8 +385,9 @@ func TestCSVTaxMatchesTaxEndpoint(t *testing.T) {
 		}
 	}
 
-	card := getTax(t, srv.URL, "")
-	resp, csvBody := do(t, "GET", srv.URL+"/api/export/csv", "")
+	q := fmt.Sprintf("year=%d", year)
+	card := getTax(t, srv.URL, q)
+	resp, csvBody := do(t, "GET", srv.URL+"/api/export/csv?"+q, "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("csv дав %d", resp.StatusCode)
 	}

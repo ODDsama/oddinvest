@@ -19,11 +19,9 @@ import { tile, empty } from "../components.js";
 import { opsGrid } from "../grid.js";
 import { structureHTML, decisionsHTML } from "./period.js";
 import { taxRowAttrs } from "./money-cards.js";
-import { pref, wirePrefs } from "../uistate.js";
+import { pref, setPref, wirePrefs } from "../uistate.js";
 
 const YEAR_KEY = "oi.year";
-
-const chosenYear = () => pref(YEAR_KEY, null, "");
 
 /** Гроші зі знаком; рівний нуль — прочерк (довід у period.js). */
 const signed = (v) => (!v ? "—" : signedUAH(v));
@@ -145,13 +143,20 @@ function taxHTML(tax) {
 }
 
 export async function year(ctx, main) {
-  const chosen = chosenYear();
-  const y = await ctx.soft("year" + (chosen ? `?year=${chosen}` : ""), null);
+  const chosen = pref(YEAR_KEY, null, "");
+  let y = chosen ? await ctx.soft(`year?year=${chosen}`, null) : null;
+  // Сховище одне на всі портфелі, а роки в кожного свої: рік, якого серед
+  // кнопок немає, — не вибір, а порожня сторінка без жодної натиснутої.
+  if (!y || !y.years.includes(y.year)) y = await ctx.soft("year", null);
   if (!y) {
     main.innerHTML = `<div class="card"><h2>Рік у цифрах</h2>
       ${empty("", "Бекенд не віддав рік. Спробуй оновити сторінку.")}</div>`;
     return;
   }
+  // Типовий рік вибором не є (довід — у chosenMonth в period.js). Стираємо
+  // лише його: відповідь без року приходить і тоді, коли вибраний є в
+  // іншого портфеля або запит зірвався, — а це не привід його забути.
+  if (chosen === String(y.default_year)) setPref(YEAR_KEY, "");
   const tax = await ctx.soft(`tax?year=${y.year}`, null);
   main.innerHTML = `<div class="card">${headHTML(y)}${tilesHTML(y)}</div>
     <div class="card"><h2>Дні з рухом грошей</h2>${heatmapHTML(y)}</div>

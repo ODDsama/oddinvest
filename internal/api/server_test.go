@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -1782,6 +1783,10 @@ func seedPastBond(t *testing.T, st *store.Store, isin string, coupon, redeem dom
 func TestTaxByInstrument(t *testing.T) {
 	srv, st := testServer(t)
 	ctx := context.Background()
+	// Минулий рік, і названий явно: дати «стільки-то днів тому» в перші
+	// місяці року розʼїжджались би на два податкові роки.
+	year := time.Now().Year() - 1
+	day := func(md string) domain.Date { return domain.Date(fmt.Sprintf("%d-%s", year, md)) }
 
 	get := func() (rate float64, byKind map[string]float64, gross float64) {
 		t.Helper()
@@ -1793,7 +1798,7 @@ func TestTaxByInstrument(t *testing.T) {
 				RatePct float64 `json:"rate_pct"`
 			} `json:"by_kind"`
 		}
-		_, b := do(t, "GET", srv.URL+"/api/tax", "")
+		_, b := do(t, "GET", fmt.Sprintf("%s/api/tax?year=%d", srv.URL, year), "")
 		if err := json.Unmarshal([]byte(b), &d); err != nil {
 			t.Fatalf("tax: %v: %s", err, b)
 		}
@@ -1807,8 +1812,8 @@ func TestTaxByInstrument(t *testing.T) {
 	// Самі лише вклади: ефективна ставка дорівнює ставці податку вкладу.
 	if _, err := st.AddTermDeposit(ctx, domain.Deposit{
 		Bank: "ПРУТ", Currency: "UAH", Principal: 10000000, RateBP: 1600,
-		OpenDate:     domain.NewDate(time.Now()).AddDays(-180),
-		MaturityDate: domain.NewDate(time.Now()).AddDays(185),
+		OpenDate:     day("02-01"),
+		MaturityDate: day("12-01"),
 		Payout:       domain.PayoutMonthly, TaxBP: 1950,
 	}); err != nil {
 		t.Fatal(err)
@@ -1825,11 +1830,10 @@ func TestTaxByInstrument(t *testing.T) {
 	}
 
 	// Додаємо купони ОВДП — вони звільнені, тож ефективна ставка ПАДАЄ.
-	past := domain.NewDate(time.Now()).AddDays(-90)
-	seedPastBond(t, st, "UA4000227748", past, domain.NewDate(time.Now()).AddDays(275))
+	seedPastBond(t, st, "UA4000227748", day("06-01"), domain.NewDate(time.Now()).AddDays(275))
 	if resp, b := do(t, "POST", srv.URL+"/api/lots",
 		`{"isin":"UA4000227748","qty":50,"price_per_bond":"1000.00","buy_date":"`+
-			string(domain.NewDate(time.Now()).AddDays(-120))+`","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
+			string(day("03-01"))+`","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, b)
 	}
 	mixed, byKind2, _ := get()
@@ -1843,7 +1847,7 @@ func TestTaxByInstrument(t *testing.T) {
 
 	// І фонд — за ФАКТИЧНО утриманим, а не за зашитою ставкою.
 	if _, err := st.AddFundOp(ctx, domain.FundOp{
-		Date: domain.NewDate(time.Now()).AddDays(-10), Fund: "Inzhur", Kind: domain.FundDividend,
+		Date: day("10-10"), Fund: "Inzhur", Kind: domain.FundDividend,
 		Amount: 100000, Tax: 14000, Currency: "UAH", Broker: "ПРУТ",
 	}); err != nil {
 		t.Fatal(err)

@@ -63,8 +63,12 @@ type yearDay struct {
 }
 
 type yearResp struct {
-	Year int    `json:"year"`
-	From string `json:"from"`
+	Year int `json:"year"`
+	// DefaultYear — рік, який відкривається без вибору. Сторінка звіряє з
+	// ним показаний: збіг означає «останній», і памʼятати його числом не
+	// можна — за рік воно стало б торішнім.
+	DefaultYear int    `json:"default_year"`
+	From        string `json:"from"`
 	// To — дата області для підсумків року (present: asof), як у періоду.
 	To string `json:"to" money:"asof"`
 	// Partial — рік ще триває: числа «поки що», і сторінка каже це
@@ -93,7 +97,13 @@ type yearResp struct {
 func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	today := domain.NewDate(time.Now())
-	year := today.Year()
+	events, err := s.CashEvents(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	def := defaultYear(events, today)
+	year := def
 	if q := r.URL.Query().Get("year"); q != "" {
 		y, err := strconv.Atoi(q)
 		if err != nil || y < 2000 || y > 2200 {
@@ -105,11 +115,6 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	from := domain.Date(fmt.Sprintf("%04d-01-01", year))
 	to := domain.Date(fmt.Sprintf("%04d-12-31", year))
 
-	events, err := s.CashEvents(ctx)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
 	snaps, err := s.st.ListSnapshots(ctx, "", to)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -121,6 +126,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := buildYear(year, from, to, today, events, snaps, list)
+	out.DefaultYear = def
 	if err := s.Present(r.Context(), &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -244,6 +250,14 @@ func heatDays(byDay map[string]*yearDay) []yearDay {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	return out
+}
+
+// defaultYear — рік останнього закритого місяця (lastClosedMonth), але не
+// раніший за перший рух грошей: хто почав у січні, тому минулий рік
+// показав би порожнечу, якої серед кнопок року й немає.
+func defaultYear(events []engine.FlowEvent, today domain.Date) int {
+	years := yearsOf(events, nil, today)
+	return max(lastClosedMonth(today).Year(), years[len(years)-1])
 }
 
 // yearsOf — роки від першого руху грошей (або знімка) до сьогодні.

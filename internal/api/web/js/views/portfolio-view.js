@@ -26,11 +26,11 @@ import { wireDisclosures } from "../disclosure.js";
 import { bondBuyFormHTML } from "./bonds.js";
 import { depositFormHTML, closedDepositsHTML } from "./deposits.js";
 import {
-  reserveFormHTML, reserveFields, reserveBody, taxHTML, taxYear, importHTML, wireImport,
+  reserveFormHTML, reserveFields, reserveBody, taxHTML, taxYears, TAX_KEY, importHTML, wireImport,
   fxWindowHTML,
 } from "./money-cards.js";
 import { setFundOps, wireFundOps, fundStatementHTML, fundOpFormHTML } from "../fund-ops.js";
-import { setPref } from "../uistate.js";
+import { pref, setPref } from "../uistate.js";
 import { goalCreateFormHTML, goalFields, goalBody } from "./goals.js";
 import {
   positionsTableHTML, loadPositionsData, wirePositionRows,
@@ -169,11 +169,14 @@ export async function household(ctx, main) {
  *  місяця, бо сюди приходять раз на рік і
  *  цілеспрямовано, з декларацією перед очима. */
 export async function tax(ctx, main) {
-  const x = await ctx.soft("tax?year=" + taxYear(), null);
+  const chosen = pref(TAX_KEY, taxYears(), "");
+  const x = await ctx.soft("tax" + (chosen ? `?year=${chosen}` : ""), null);
+  // Типовий рік вибором не є (довід — у chosenMonth в period.js).
+  if (x && x.year === x.default_year) setPref(TAX_KEY, "");
   main.innerHTML = taxHTML(x);
 
   main.querySelector("[data-tax-year]")?.addEventListener("change", (e) => {
-    setPref("oddinvest.taxYear", e.target.value);
+    setPref(TAX_KEY, e.target.value);
     ctx.reload();
   });
   // Вивантаження — тим самим шляхом, що й бекап у «Налаштуваннях»:

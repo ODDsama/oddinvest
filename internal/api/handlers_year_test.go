@@ -87,6 +87,11 @@ func TestYearMoneyAgreesWithMonthsAndDays(t *testing.T) {
 	if len(got.Years) == 0 || got.Years[0] < 2026 {
 		t.Errorf("роки %v мають починатись із поточного", got.Years)
 	}
+	// Без вибору сторінка відкриває саме типовий рік — той, що називає сама
+	// відповідь: за ним вона впізнає вибір, який памʼятати не треба.
+	if def := yearOf(t, srv.URL, ""); def.Year != got.DefaultYear || got.DefaultYear < 2026 {
+		t.Errorf("без вибору %d, а типовим названо %d", def.Year, got.DefaultYear)
+	}
 }
 
 // Рік без жодної події не падає й не вигадує чисел; неправильний рік —
