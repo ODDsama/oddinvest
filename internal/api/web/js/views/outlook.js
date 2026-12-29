@@ -105,7 +105,10 @@ const sharePct = (key) => ((data.strategy || []).find((s) => s.key === key) || {
 
 /** Дрібний рядок під числом смуги: що саме в ній лежить. */
 function bandNote(b) {
-  if (b.key === "outside") return "як сьогодні: не поповнюються й не ростуть";
+  if (b.key === "outside") {
+    return hasPace() && data.pace.aside > 0
+      ? `+${uah0(data.pace.aside)}/міс за темпом, без відсотків` : "як сьогодні: не поповнюються й не ростуть";
+  }
   if (view === "currency") {
     // Нативна сума — лише для валюти: для гривні вона та сама, що й число.
     return b.key !== "UAH" && b.native ? `${cur2(b.native[month], b.key)} у самій валюті` : "";
@@ -231,6 +234,7 @@ function setView(v) {
 function basisHTML(ctx) {
   const outside = outsideUAH(ctx.summary || {});
   const all = data.scope === "all";
+  const aside = data.pace.aside;
   const kv = (l, v) => `<div class="kv"><span class="muted fine">${l}</span><span class="fine">${v}</span></div>`;
   const gy = Math.round((data.glide_years || 0) * 12);
   const rows = [
@@ -238,8 +242,9 @@ function basisHTML(ctx) {
       ? "увесь капітал, разом із резервом і цілями"
       : outside > 0 ? `без резерву й цілей (${uah0(outside)}): вони не інвестуються` : "те, що вже вкладено"}`),
     kv("Щомісяця додається", hasPace()
-      ? `${uah0(data.pace.monthly)} — виміряний темп за ${data.pace.months || "—"} міс`
-      : "планові надходження: темпу ще немає"),
+      ? `${uah0(data.pace.invest)}${aside > 0 ? ` у папери${all ? ` і ${uah0(aside)} у резерв і цілі` : ""}` : ""} — виміряний темп за ${
+        data.pace.months || "—"} міс${aside > 0 && !all ? `; ще ${uah0(aside)} іде в резерв і цілі, тут їх немає` : ""}`
+      : "планові надходження: у папери за пів року нічого не додалось"),
     kv("Уже куплене", "купони, відсотки й погашення — за графіком виплат; фонди й НПФ — кожен за своєю ставкою"),
   ];
   for (const c of data.sleeves || []) {
@@ -387,7 +392,8 @@ function paceCardHTML() {
     <div class="tiles flush">${tile(`${CONTRIB.actual.label} — ${CONTRIB.actual.hint}`,
     avg > 0 ? `${uah0(avg)}/міс` : "—",
     `<div class="sub-xs">${avg > 0
-      ? `середнє за ${p.months || "—"} міс (вікно — останні ${dayWord})`
+      ? `середнє за ${p.months || "—"} міс (вікно — останні ${dayWord})${
+        p.aside > 0 ? ` · з них у папери ${uah0(p.invest)}/міс` : ""}`
       : `за останні ${dayWord} нових грошей нетто не додалось`}</div>`)}</div>
     <div class="chart-wrap">${fluid(
     (w, h) => svgPaceBars(bars.map((b) => ({
@@ -399,7 +405,7 @@ function paceCardHTML() {
     avg > 0 && { color: C_PLAN, label: "середній темп" },
     bars.some((b) => !b.in_window) && { color: C_ACTUAL, label: "поза вікном темпу", faint: true },
   ])}
-    <div class="sub">Нові гроші в портфелі за місяць, нетто: куплене мінус виплати, які не перевкладено, разом із резервом і цілями. Саме це число — внесок у прогнозі вище.</div>
+    <div class="sub">Нові гроші в портфелі за місяць, нетто: куплене мінус виплати, які не перевкладено, разом із резервом і цілями. У прогноз вище йде лише те, що пішло в папери.</div>
   </div>`;
 }
 
@@ -416,7 +422,7 @@ export function outlookHTML(ctx, d) {
   if (!data) return none;
   if (!hasPace() && !data.points.some((p) => p.plan > 0)) {
     return { ...none, forecast: `<div class="card"><h2 class="h-row"><span>Прогноз капіталу ${infoBtn("outlook")}</span></h2>
-      ${empty("", "Прогноз будується з капіталу й темпу поповнень — щойно в портфелі зʼявиться перший папір, крива намалюється сама.",
+      ${empty("", "Прогноз будується з капіталу й темпу покупок — щойно в портфелі зʼявиться перший папір, крива намалюється сама.",
       { href: routeFor("policy/strategy/main"), label: "Задати мету капіталу" })}</div>` };
   }
   month = Math.max(1, Math.min(maxMonth(), Number(pref(KEY, null, "")) || DEFAULT_MONTHS));

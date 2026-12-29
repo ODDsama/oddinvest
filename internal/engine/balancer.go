@@ -136,7 +136,9 @@ func (e *Engine) Balancer(ctx context.Context, now time.Time, amountMinor int64,
 	case month != nil:
 		amount = month.AvailUAH.Major()
 	default:
-		amount = math.Max(0, tap.in.ActualMonthly)
+		// Весь темп, а не лише те, що йде в папери: питання «куди дівати
+		// нові гроші», і відповідь на нього ще попереду.
+		amount = tap.pace
 	}
 
 	// Повзунок підставляється в КОПІЮ налаштувань: далі всі читають правило

@@ -12,6 +12,10 @@
 // гроші»). Другої моделі тут немає, і дати рубежів, мети й фінансової
 // незалежності беруться звідти ж, звідки їх бере прогноз.
 //
+// РУБЕЖІ СТОЯТЬ НА ДРУГІЙ ЛІНІЇ — вартості без резерву й цілей (Portfolio):
+// саме її міряють мета й проміжні цілі. На лінії всіх грошей позначка мети
+// висіла б там, де сума вже в півтора раза більша за неї.
+//
 // НА СТИКУ — відома нерівність: минуле стоїть у грошах свого дня, а майбутнє
 // — у сьогоднішніх. Її названо в поясненні на сторінці.
 //
@@ -76,6 +80,8 @@ type TimeEvent struct {
 type TimePoint struct {
 	Date  domain.Date `json:"date"`
 	Value state.Money `json:"value"`
+	// Portfolio — те саме без резерву й цілей.
+	Portfolio state.Money `json:"portfolio"`
 	// Put / Grown у майбутньому є лише за темпом: внесків на лінії плану
 	// прогноз окремо не рахує.
 	Put   state.Money `json:"put"`
@@ -336,7 +342,9 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time, indexed bool) (*Ti
 		if out.Pace {
 			// Самі внески, без старту: у Contributed прогнозу сидить ще й
 			// резерв, що знецінюється, — і внесене падало б щомісяця.
-			r.put = putNow + uah(state.Major(tap.in.paceContributed(0, p.Month), money.UAH))
+			// Відкладене в резерв і цілі — теж внесене: стрічка про всі гроші.
+			r.put = putNow + uah(state.Major(tap.in.paceContributed(0,
+				tap.in.ActualMonthly+tap.in.AsideMonthly, p.Month), money.UAH))
 		} else {
 			r.value, r.income = uah(p.Plan), uah(p.IncomePlan)
 		}
@@ -379,7 +387,7 @@ func (d *TimelineDoc) fill(rows []timelineRow, report string) {
 	m := func(v int64) state.Money { return state.Minor(v, report) }
 	for i := range rows {
 		r := &rows[i]
-		p := TimePoint{Date: r.date, Value: m(r.value), Put: m(r.put),
+		p := TimePoint{Date: r.date, Value: m(r.value), Portfolio: m(r.value - r.bands[bandOutside]), Put: m(r.put),
 			Income: m(r.income), Low: m(r.low), High: m(r.high),
 			Events: append([]TimeEvent{}, r.events...)}
 		if i <= d.Today || d.Pace {

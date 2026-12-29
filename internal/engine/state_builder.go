@@ -109,8 +109,10 @@ type projectionTap struct {
 	// contribM — плановий внесок, виведений із мети й дедлайну: лінія «за
 	// планом» мусить іти тим самим внеском, що й таблиця projection.
 	contribM float64
-	// moves — зовнішні гроші портфеля, ті самі, з яких рахується темп.
+	// moves — зовнішні гроші, ті самі, з яких рахується темп; pace — він
+	// самий, разом із резервом і цілями.
 	moves []moneyMove
+	pace  float64
 }
 
 // realProjectionTap — вхід проєкції РЕАЛЬНОГО стану, без гіпотези.
@@ -956,7 +958,8 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		MarketRateByCur: auctionRateByCur(src.auctions, today),
 		YieldByCur:      portfolioYieldByCur, AvgRateByCur: src.avgRate,
 		ReinvestMinByCur: reinvestMinByCur,
-		Rates:            rates, Deval: deval, ActualMonthly: actualMonthly,
+		Rates:            rates, Deval: deval,
+		ActualMonthly: mth.InvestMonthlyUAH, AsideMonthly: max(0, actualMonthly-mth.InvestMonthlyUAH),
 		IncomeMonthlyNow: incomeMonthlyNow, Today: today,
 		PlanFlows: src.planFlows, PlanActions: src.planActions,
 		PlanReceipts: src.planReceipts,
@@ -977,7 +980,8 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	}
 	prj := buildProjection(prjIn)
 	if tap != nil {
-		tap.in, tap.contribM, tap.moves = prjIn, prj.ContribM, externalMovesFrom(flows, src)
+		tap.in, tap.contribM = prjIn, prj.ContribM
+		tap.moves, tap.pace = externalMovesFrom(flows, src), actualMonthly
 	}
 	// target — місячний план. Не читається з налаштувань: виводиться з
 	// цілі й дедлайну (див. state_projection.go).
@@ -1091,8 +1095,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		AccruedUAH:  state.Minor(accruedUAH, money.UAH), NBURefreshedAt: nbuAt,
 		DepositsAccruedUAH: capital.DepositsAccruedUAH,
 		ActualMonthlyUAH:   state.Major(actualMonthly, money.UAH), ActualMonths: actualMonths,
-		SavingsRatePct: savingsRatePct(actualMonthly, mth.GrossAvgUAH),
-		SavingsBaseUAH: savingsBase(actualMonthly, mth.GrossAvgUAH),
+		ActualInvestMonthlyUAH: state.Major(mth.InvestMonthlyUAH, money.UAH),
+		SavingsRatePct:         savingsRatePct(actualMonthly, mth.GrossAvgUAH),
+		SavingsBaseUAH:         savingsBase(actualMonthly, mth.GrossAvgUAH),
 	}
 	// Похідні — те, що виводиться з уже покладеного (state/derive.go).
 	// Capital зібраний вище один раз; state його лише читає.

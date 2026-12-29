@@ -95,7 +95,7 @@ function cols(calcOf, edit) {
     { key: "plan", label: "За планом", cls: "nowrap",
       cell: calc((m) => esc(whenText(m.plan_months, m.plan_date))) },
     { key: "actual", label: "За фактом", cls: "nowrap", cell: calc((m) =>
-      // Немає виміряного темпу — немає й відповіді; «не досягається» тут
+      // У папери нічого не йде — немає й відповіді; «не досягається» тут
       // було б вигадкою. Наявність темпу каже саме зведення.
       (m.hasActual ? esc(whenText(m.actual_months, m.actual_date)) : "—")
       // Було — лише коли дата справді зсунулась: повтор тієї самої нічого
@@ -110,7 +110,7 @@ function gridHTML(ctx, rows, edit, shift = null) {
   const s = ctx.summary || {};
   const shifts = new Map(((shift || {}).milestones || []).map((x) => [x.id, x]));
   const byId = new Map((s.capital_milestones || []).map((m) =>
-    [m.id, { ...m, hasActual: s.actual_monthly_uah > 0, shift: shifts.get(m.id) }]));
+    [m.id, { ...m, hasActual: s.actual_invest_monthly_uah > 0, shift: shifts.get(m.id) }]));
   return opsGrid({
     cols: cols((r) => byId.get(r.id), edit),
     rows,

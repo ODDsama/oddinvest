@@ -166,8 +166,15 @@ type projectionInput struct {
 	PlannedByMonth []float64
 	// Поля DebtFillSharePct тут більше немає: прохід уперед не ріже
 	// дострокового погашення взагалі, тож вимикати нема чого.
-	// ActualMonthly — фактичний темп поповнень, ₴/міс (0 = історії замало).
+	// ActualMonthly — скільки нових грошей щомісяця ЙДЕ В ПАПЕРИ, ₴/міс (0 =
+	// не йде нічого). Не весь темп: відкладене в резерв і цілі не
+	// реінвестується, і вкладене тут, воно наближало б мету грошима, яких у
+	// портфелі не буде.
 	ActualMonthly float64
+	// AsideMonthly — решта темпу, у резерв і цілі. Рукави її не бачать; додає
+	// її лише «Усі гроші» (outlook.go), без відсотків. Не від'ємна: резерв, що
+	// меншає, не меншатиме вічно.
+	AsideMonthly float64
 	// ContribIndexed — внесок росте разом із курсом (domain.Sleeve). Вмикає
 	// його лише «Машина часу»: решта прогнозів лишається на сталій сумі.
 	ContribIndexed bool
@@ -1155,8 +1162,8 @@ func buildProjection(in projectionInput) projectionPhase {
 			IncomeMonthly: state.Major(res.IncomeMonthlyTodayUAH, money.UAH),
 		}
 		if in.ActualMonthly > 0 {
-			// Факт ЗАМІНЮЄ план, а не додається: фактичний темп — усі
-			// зовнішні гроші, тобто й ті, що план описує зарплатою. Доти тут
+			// Факт ЗАМІНЮЄ план, а не додається: у фактичному темпі вже є й
+			// ті гроші, що план описує зарплатою. Доти тут
 			// стояв buildSleeves (з плановими векторами), і план 20 000 плюс
 			// факт 20 000 давали 40 000 на місяць.
 			act := domain.ProjectSleeves(factory.buildPlanFree(in.ActualMonthly, 0), in.Deval, m)

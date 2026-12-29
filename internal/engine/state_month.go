@@ -59,6 +59,9 @@ type monthPhase struct {
 	// ActualMonthlyUAH — темп нових грошей, ₴/міс; ActualMonths — на якій
 	// довжині історії він порахований (щоб було видно, наскільки вірити).
 	ActualMonthlyUAH float64
+	// InvestMonthlyUAH — скільки з цих грошей іде в інструменти, те саме вікно
+	// й той самий знаменник: на цьому стоїть прогноз портфеля.
+	InvestMonthlyUAH float64
 	ActualMonths     int
 	// GrossAvgUAH — середній валовий дохід плану за ті самі ActualMonths
 	// місяців (поточний і попередні): знаменник норми заощаджень у ТОМУ Ж
@@ -228,13 +231,12 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// сама поправка знімає й вибух на старті: одне поповнення сьогодні дає
 	// знаменник 1, а не 0.1, тож окремий поріг не потрібен.
 	//
-	// Чого тут свідомо НЕ зроблено: гроші під матрацом у прогнозі «За
-	// фактом» реінвестуються під дохідність портфеля, хоч насправді не
-	// працюють. Це та сама вада, що вже є в «Плані» (plan_provides_uah теж
-	// не питає, куди підуть гроші), і лікувати її треба обом одразу — інакше
-	// два сусідні числа знову стануть про різне.
+	// Поруч — та частина, що дійшла до інструментів, і рахується вона
+	// СУМОЮ, а не «темп мінус відкладене»: інакше ремонт, оплачений із
+	// резерву, чи куплене авто забирали б внески в папери, яких не чіпали.
+	// Темп при цьому буває й меншим за неї — тоді резерв або цілі меншають.
 	first := today
-	var totalUAH int64
+	var totalUAH, investUAH int64
 	for _, m := range externalMovesFrom(flows, src) {
 		if n := domain.DaysBetween(m.Date, today); n < 0 || n > actualWindowDays {
 			continue
@@ -246,12 +248,16 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 		// прогноз «За фактом» малював би дисципліну, якої немає.
 		if u, cerr := fx.ToUAH(money.New(m.Amount, m.Currency), rates); cerr == nil {
 			totalUAH += u.Amount()
+			if !m.Aside {
+				investUAH += u.Amount()
+			}
 		}
 	}
-	if totalUAH > 0 {
+	if totalUAH > 0 || investUAH > 0 {
 		months := paceMonths(first, today)
 		out.ActualMonths = int(months + 0.5)
-		out.ActualMonthlyUAH = domain.Round2(float64(totalUAH) / 100 / months)
+		out.ActualMonthlyUAH = domain.Round2(float64(max(totalUAH, 0)) / 100 / months)
+		out.InvestMonthlyUAH = domain.Round2(float64(max(investUAH, 0)) / 100 / months)
 	}
 
 	out.Plan = buildMonthPlan(src, rates, today, 0, float64(out.DepositedUAH.Amount())/100, "")

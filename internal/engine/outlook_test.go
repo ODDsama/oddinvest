@@ -29,7 +29,7 @@ func outlookFixture(t *testing.T, actual float64) (projectionPhase, *OutlookDoc)
 func mixedInput(t *testing.T) projectionInput {
 	t.Helper()
 	in := forecastInput(t, goalSettings("", "2030-07-15"))
-	in.ActualMonthly = 5_000
+	in.ActualMonthly, in.AsideMonthly = 5_000, 2_000
 	in.NominalByCur = map[string]int64{money.UAH: 5_000_000} // 50 000 ₴ номіналу
 	in.DepositBodyByCur = map[string]float64{money.UAH: 25_000}
 	in.Capital.BondsUAH = state.Major(50_000, money.UAH)
@@ -102,10 +102,13 @@ func TestOutlookScopeAllAddsOnlyOutside(t *testing.T) {
 	if out.Values[0].Major() != 40_000 {
 		t.Errorf("резерв на старті %.2f, а внесено 40 000", out.Values[0].Major())
 	}
-	// Гривневий резерв знецінюється: за десять років він коштує менше.
-	if out.Values[120].Major() >= out.Values[0].Major() {
-		t.Errorf("гривня під матрацом не знецінилась: %.2f → %.2f",
-			out.Values[0].Major(), out.Values[120].Major())
+	// Росте він лише темпом, без відсотків, а гривня під матрацом
+	// знецінюється: через десять років це сума всіх відкладених гривень за
+	// цінами сьогодні.
+	near(t, "резерв через десять років", out.Values[120].Major(),
+		(40_000+120*in.AsideMonthly)/math.Pow(1+in.Deval/100, 10))
+	if g := all.Pace; g.Invest.Major() != in.ActualMonthly || g.Aside.Major() != in.AsideMonthly {
+		t.Errorf("темп розкладено на %v і %v", g.Invest, g.Aside)
 	}
 	for i := range all.Points {
 		a, p := all.Points[i], port.Points[i]
@@ -184,6 +187,24 @@ func TestOutlookStartsFromCapital(t *testing.T) {
 	}
 	near(t, "старт", look.Start.Major(), doc.CapitalUAH.Major())
 	near(t, "нульова точка", look.Points[0].Amount.Major(), doc.CapitalUAH.Major())
+}
+
+// Валютна частина відкладеного купівельної спроможності не втрачає, гривнева
+// втрачає; внесок, що росте з курсом, не втрачає ваги до дня внеску.
+func TestOutsideMoneyGrowsByPace(t *testing.T) {
+	const deval, m = 10.0, 24
+	g := math.Pow(1+deval/100, float64(m)/12)
+	usd := outsideMoney{fx: 1_000, monthly: 100}
+	today, nominal := usd.at(deval, m)
+	near(t, "долари", today, 1_000+domain.RealContributed(0, 100, deval, m))
+	near(t, "долари номіналом", nominal, today*g)
+	uah := outsideMoney{uah: 1_000, monthly: 100}
+	today, nominal = uah.at(deval, m)
+	near(t, "гривні номіналом", nominal, 1_000+100*m)
+	near(t, "гривні", today, nominal/g)
+	usd.indexed = true
+	today, _ = usd.at(deval, m)
+	near(t, "долари, внесок росте з курсом", today, 1_000+100*m)
 }
 
 // Повзунок на «пропорція»: нові гроші — рівно за частками стратегії. Без

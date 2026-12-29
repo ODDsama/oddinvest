@@ -35,7 +35,7 @@ const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : null);
  *  на істинність числа: gap === 0 означає «вистачає з запасом» і мусить
  *  малюватись, а не зникати.
  *
- *  → { need, needLo, needHi, plan, actual, actualMonths, gap,
+ *  → { need, needLo, needHi, plan, actual, invest, actualMonths, gap,
  *      goal, date, months, hasGoal, hasPlan, hasActual } */
 export function contribTriad(ctx) {
   const s = (ctx && ctx.summary) || {};
@@ -45,6 +45,9 @@ export function contribTriad(ctx) {
 
   const plan = num(s.plan_provides_uah);
   const actual = num(s.actual_monthly_uah);
+  // Та частина факту, що йде в папери. Нуль змістовний — «усе в резерв і
+  // цілі», — тож не num().
+  const invest = s.actual_invest_monthly_uah || 0;
 
   // ТРЕБА — сума з нуля, план не віднімається.
   //
@@ -79,7 +82,7 @@ export function contribTriad(ctx) {
   const toGoal = typeof rawToGoal === "number" && isFinite(rawToGoal) && rawToGoal > 0 ? rawToGoal : 0;
 
   return {
-    need, needLo, needHi, plan, actual, gap, toGoal,
+    need, needLo, needHi, plan, actual, invest, gap, toGoal,
     actualMonths: num(s.actual_months),
     goal: num(f.goal_amount),
     date: f.date || "",
@@ -106,6 +109,19 @@ export function toGoalText(t, fmt) {
   return t.toGoal > 0
     ? `з плану до мети капіталу доходить ${fmt(t.toGoal)}/міс — ${first}`
     : `з плану до мети капіталу не доходить нічого — ${first}`;
+}
+
+/** Скільки з ФАКТУ йде в папери — текстом, без розмітки. Порожньо, коли йде
+ *  весь.
+ *
+ *  Мета, проміжні цілі й прогноз стоять саме на цій частині: відкладене в
+ *  резерв і цілі в портфелі не зʼявляється. Без цього рядка «факт 640» поруч із
+ *  «22 % від потрібного» читався б як помилка ділення. */
+export function investText(t, fmt) {
+  const d = t.invest - (t.actual || 0);
+  if (Math.abs(d) < 1) return "";
+  return d < 0 ? `з них у папери ${fmt(t.invest)}/міс`
+    : `у папери ${fmt(t.invest)}/міс: частину взято з резерву чи цілей`;
 }
 
 /** Яку частку від ПОТРІБНОГО покриває v, %. null — коли ділити нема на що

@@ -155,16 +155,21 @@ export function goalsHTML(ctx) {
       t.plan, "var(--oi-series-invested)")
     : "";
 
+  // Міряється лише те, що йде в папери: відкладене в резерв і цілі до мети
+  // капіталу не наближає, і відсоток від усього темпу обіцяв би зайве.
   let actualBlock = "";
   if (actual) {
+    const rest = t.actual - t.invest >= 1
+      ? `<div class="muted fine-xs mt-xs">усього відкладаєш ${pay(t.actual)}/міс, решта йде в резерв і цілі</div>` : "";
     actualBlock = coverRow(
-      `За фактом ${hist > 0 ? `<span class="muted fine">за ${humanMonths(hist)} історії</span>` : ""}`,
+      `За фактом у папери ${hist > 0 ? `<span class="muted fine">за ${humanMonths(hist)} історії</span>` : ""}`,
       payOf(actual), "var(--oi-info)",
-      `<div class="muted fine-xs mt-xs">на дедлайн ${goalFmt(actual.amount)}${
+      `${rest}<div class="muted fine-xs mt-xs">на дедлайн ${goalFmt(actual.amount)}${
         goal > 0 ? ` — ${(actual.goal_pct || 0).toFixed(1)}% мети` : ""} · за цим темпом мета ${goalEta(actual)}</div>`);
   } else {
-    actualBlock = `<div class="muted fine rule-top">
-      Прогноз за фактичним темпом зʼявиться після першого поповнення.</div>`;
+    actualBlock = `<div class="muted fine rule-top">${t.hasActual
+      ? `У папери нових грошей за пів року не додалось: усі ${pay(t.actual)}/міс ідуть у резерв і цілі.`
+      : "Прогноз за фактичним темпом зʼявиться після першої покупки."}</div>`;
   }
 
   // «Якщо дохідність збережеться» — не четвертий ринок, а інше припущення,
@@ -270,7 +275,7 @@ export function sensitivityHTML(ctx) {
   if (!s || !(s.rows || []).length) return "";
   const baseWhen = goalWhen(s.base_goal_months, s.base_goal_date);
   const baseFrom = s.base_from === "actual"
-    ? "від фактичного темпу" : "від планового внеску";
+    ? "від фактичного темпу в папери" : "від планового внеску";
 
   const groups = LEVER_GROUP.map(([key, title, why]) => {
     // «Однаковий крок» збирає ДВА ключі — це одна група з двох рядків,

@@ -19,9 +19,9 @@
 // «наросло», і браузер лише вибирає точку. Одна симуляція на серію, не на
 // точку — ProjectSleevesSeries проходить місяці раз.
 //
-// ВІДОМА ВАДА, спільна з рядком «За фактом» і названа в state_month.go:
-// темп рахує всі зовнішні гроші, зокрема ті, що пішли в резерв і цілі, а
-// модель кладе їх у папери. Лікувати треба обидва місця разом.
+// У ПАПЕРИ ЙДЕ ЛИШЕ ТЕ, ЩО ЙДЕ В ПАПЕРИ (projectionInput.ActualMonthly).
+// Решта темпу — резерв і цілі — у портфелі не з'являється, а в «Усіх грошах»
+// накопичується поверх нього без відсотків.
 package engine
 
 import (
@@ -88,7 +88,11 @@ type PaceBar struct {
 
 // OutlookPace — темп і те, з чого він складений.
 type OutlookPace struct {
-	Monthly    state.Money `json:"monthly"`
+	Monthly state.Money `json:"monthly"`
+	// Invest — скільки з темпу йде в папери: внесок лінії. Aside — решта, у
+	// резерв і цілі: вона росте лише в OutlookAll.
+	Invest     state.Money `json:"invest"`
+	Aside      state.Money `json:"aside"`
 	Months     int         `json:"months"`
 	WindowDays int         `json:"window_days"`
 	Bars       []PaceBar   `json:"bars"`
@@ -158,9 +162,9 @@ type OutlookShare struct {
 // Що входить у суми прогнозу.
 //
 // OutlookPortfolio — лише те, що інвестується: старт без резерву й цілей
-// накопичення (projectionStart). OutlookAll додає їх зверху рівною смугою —
-// «як сьогодні»: модель не знає ні їхнього поповнення, ні дня, коли гроші
-// під ціль підуть, тож не вигадує ні того, ні того. Потрібне, щоб старт
+// накопичення (projectionStart). OutlookAll додає їх зверху — ті, що є, і ту
+// частину темпу, що йде туди щомісяця, без відсотків. Дня, коли гроші під
+// ціль підуть, модель не знає, тож смуга росте без межі. Потрібне, щоб старт
 // кривої збігався з плиткою «Капітал».
 const (
 	OutlookPortfolio = "portfolio"
@@ -180,8 +184,12 @@ func (e *Engine) BuildOutlook(ctx context.Context, now time.Time, scope string) 
 }
 
 // outsideMoney — резерв і цілі накопичення: гривнева частина й валютна,
-// обидві в грн-екв. сьогодні.
-type outsideMoney struct{ uah, fx float64 }
+// обидві в грн-екв. сьогодні, і скільки гривень щомісяця до них додається.
+type outsideMoney struct {
+	uah, fx, monthly float64
+	// indexed — внесок росте разом із курсом (projectionInput.ContribIndexed).
+	indexed bool
+}
 
 func outsideOf(c state.Capital) outsideMoney {
 	total := c.ReserveUAH.Major() + c.GoalsUAH.Major()
@@ -195,12 +203,29 @@ func outsideOf(c state.Capital) outsideMoney {
 	return outsideMoney{uah: uah, fx: total - uah}
 }
 
-// at — ці гроші через m місяців, якщо їх не чіпати: у сьогоднішніх
-// гривнях і номіналом. Та сама угода, що в Sleeve.toUAH: гривня втрачає
-// знеціненням, валюта тримає купівельну спроможність.
+// at — ці гроші через m місяців: у сьогоднішніх гривнях і номіналом. Та сама
+// угода, що в Sleeve.toUAH: гривня втрачає знеціненням, валюта тримає
+// купівельну спроможність. Доданого відсотки не чіпають, а валюти в ньому
+// стільки ж, скільки в уже зібраному: іншої відповіді «в чому відкладатиму»
+// немає.
 func (o outsideMoney) at(devalPct float64, m int) (today, nominal float64) {
-	g := math.Pow(1+domain.MonthlyRate(devalPct), float64(m))
-	return o.uah/g + o.fx, o.uah + o.fx*g
+	dM := domain.MonthlyRate(devalPct)
+	uah, fx := o.uah, o.fx
+	share := 0.0
+	if fx > 0 {
+		share = fx / (uah + fx)
+	}
+	for k := 1; k <= m && o.monthly > 0; k++ {
+		g := math.Pow(1+dM, float64(k))
+		put := o.monthly
+		if o.indexed {
+			put *= g
+		}
+		uah += put * (1 - share)
+		fx += put * share / g
+	}
+	g := math.Pow(1+dM, float64(m))
+	return uah/g + fx, uah + fx*g
 }
 
 // buildOutlook — чиста частина: вхід проєкції → точки й стовпчики.
@@ -209,16 +234,24 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	factory := newSleeveFactory(in)
 	rateSpreadPP, devalSpreadPP := projectionSpreads(in.Settings)
 	p0 := projectionStart(in.Capital)
+	// outside — як сьогодні, для лінії плану; outsidePace — разом із тим, що
+	// додає темп, для лінії за темпом.
 	var outside outsideMoney
 	if scope == OutlookAll {
 		outside = outsideOf(in.Capital)
 	} else {
 		scope = OutlookPortfolio
 	}
+	outsidePace := outside
+	if scope == OutlookAll && in.ActualMonthly > 0 {
+		outsidePace.monthly, outsidePace.indexed = in.AsideMonthly, in.ContribIndexed
+	}
 
 	out := &OutlookDoc{
 		Pace: OutlookPace{
-			Monthly:    state.Major(in.ActualMonthly, money.UAH),
+			Monthly:    state.Major(tap.pace, money.UAH),
+			Invest:     state.Major(in.ActualMonthly, money.UAH),
+			Aside:      state.Major(in.AsideMonthly, money.UAH),
 			WindowDays: actualWindowDays,
 			Bars:       paceBars(tap.moves, in.Rates, in.Today),
 		},
@@ -251,7 +284,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		high = domain.ProjectSleevesSeries(factory.buildPlanFree(in.ActualMonthly, rateSpreadPP),
 			math.Max(0, in.Deval-devalSpreadPP), months, 1)
 	} else {
-		out.Why = "Темпу ще немає: за останні пів року нових грошей у портфель не додалось."
+		out.Why = "У папери за останні пів року нових грошей не додалось."
 	}
 
 	// Скільки в кожному рукаві лежить сьогодні — нульовий крок тієї самої
@@ -276,26 +309,27 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	// сценарій бере своє знецінення: гірший ринок знецінює й гривню під
 	// матрацом, а не лише ту, що в паперах.
 	lowDeval, highDeval := in.Deval+devalSpreadPP, math.Max(0, in.Deval-devalSpreadPP)
-	uah := func(s []domain.SeriesPoint, i int, devalPct float64) state.Money {
+	uah := func(s []domain.SeriesPoint, i int, devalPct float64, o outsideMoney) state.Money {
 		if i >= len(s) {
 			return state.Major(0, money.UAH)
 		}
-		extra, _ := outside.at(devalPct, s[i].Month)
+		extra, _ := o.at(devalPct, s[i].Month)
 		return state.Major(domain.Round2(s[i].UAH+extra), money.UAH)
 	}
 	for i, p := range plan {
-		extra, extraNominal := outside.at(in.Deval, p.Month)
+		extra, extraNominal := outsidePace.at(in.Deval, p.Month)
 		pt := OutlookPoint{
 			Month: p.Month, Date: in.Today.AddMonthsClamp(p.Month),
-			Plan:   uah(plan, i, in.Deval),
-			Amount: uah(actual, i, in.Deval), Low: uah(low, i, lowDeval), High: uah(high, i, highDeval),
+			Plan:   uah(plan, i, in.Deval, outside),
+			Amount: uah(actual, i, in.Deval, outsidePace),
+			Low:    uah(low, i, lowDeval, outsidePace), High: uah(high, i, highDeval, outsidePace),
 			IncomePlan: state.Major(domain.Round2(p.IncomeUAH), money.UAH),
 		}
 		if i < len(actual) {
 			pt.Income = state.Major(domain.Round2(actual[i].IncomeUAH), money.UAH)
 			pt.Nominal = state.Major(domain.Round2(actual[i].NominalUAH+extraNominal), money.UAH)
 			pt.Contributed = state.Major(domain.Round2(
-				in.paceContributed(p0, p.Month)+extra), money.UAH)
+				in.paceContributed(p0, in.ActualMonthly, p.Month)+extra), money.UAH)
 			pt.Gain = state.Major(pt.Amount.Major()-pt.Contributed.Major(), money.UAH)
 		}
 		out.Points = append(out.Points, pt)
@@ -308,7 +342,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	out.Strategy = kindShares(in.Settings)
 	level := splitLevel(in.Settings)
 	out.SplitLevelPct = level * 100
-	out.ByCurrency, out.ByOrigin, out.ByKind = outlookBands(lead, in, out.Strategy, level, outside)
+	out.ByCurrency, out.ByOrigin, out.ByKind = outlookBands(lead, in, out.Strategy, level, outsidePace)
 
 	// Скільки місяців історії стоїть за числом темпу — те саме, що
 	// actual_months документа стану; тут рахується з тих самих рухів.
@@ -316,15 +350,15 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	return out
 }
 
-// paceContributed — старт і внески темпом за months місяців, у сьогоднішніх
-// гривнях. Внесок, що росте разом із курсом, купівельної спроможності не
-// втрачає, тож знецінювати його нема на що.
-func (in projectionInput) paceContributed(start float64, months int) float64 {
+// paceContributed — старт і внески по monthly за months місяців, у
+// сьогоднішніх гривнях. Внесок, що росте разом із курсом, купівельної
+// спроможності не втрачає, тож знецінювати його нема на що.
+func (in projectionInput) paceContributed(start, monthly float64, months int) float64 {
 	deval := in.Deval
 	if in.ContribIndexed {
 		deval = 0
 	}
-	return domain.RealContributed(start, in.ActualMonthly, deval, months)
+	return domain.RealContributed(start, monthly, deval, months)
 }
 
 // Ключі смуг розрізів. Види — ті самі рядки, що в rebalance[].key і в

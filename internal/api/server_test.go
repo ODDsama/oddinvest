@@ -657,15 +657,11 @@ func TestForecastActualPaceRow(t *testing.T) {
 	}
 
 	// Два внески з розривом >60 днів: темп ≈ 3000/міс, нижчий за план.
-	// Внесок тепер — гроші на межі інструмента (рахунків більше немає);
-	// подушка тут найпростіша межа: у неї немає виплат, які б віднімались
-	// від нетто й робили темп залежним від сьогоднішнього числа.
-	first := domain.NewDate(time.Now().AddDate(0, 0, -90))
-	for _, d := range []domain.Date{first, domain.NewDate(time.Now())} {
-		if _, err := st.AddReserveOp(context.Background(), store.ReserveOp{Date: d, Amount: 4500_00,
-			Currency: money.UAH, Place: "готівка"}); err != nil {
-			t.Fatal(err)
-		}
+	// Внесок — гроші на межі інструмента; сертифікат тут найпростіший: у
+	// нього немає виплат, які б віднімались від нетто й робили темп залежним
+	// від сьогоднішнього числа.
+	for _, ago := range []int{90, 0} {
+		fundOp(t, st, domain.NewDate(time.Now().AddDate(0, 0, -ago)), domain.FundBuy, 4500_00)
 	}
 
 	r := rows()

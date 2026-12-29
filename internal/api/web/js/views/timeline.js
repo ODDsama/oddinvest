@@ -145,6 +145,12 @@ function eventsHTML() {
     : `<div class="note">${at > data.today ? "Нічого з відомого наперед." : "Жодного руху."}</div>`}`;
 }
 
+/** Лінія без резерву й цілей: на ній стоять мета й проміжні цілі. Немає
+ *  відкладеного — немає й другої лінії. */
+const PORTFOLIO = { label: "Без резерву й цілей", color: "var(--oi-muted)" };
+const hasOutside = () => data.points.some((p) => p.portfolio !== p.value);
+const legendHTML = () => legend([...areas(), hasOutside() && PORTFOLIO]);
+
 /** Підписи осі: роки на січнях із кроком під ширину й «сьогодні». */
 function axis(w) {
   const pts = data.points.slice(0, end() + 1);
@@ -162,8 +168,10 @@ function drawChart(w, h) {
   const pts = data.points.slice(0, end() + 1);
   const value = pts.map((p) => p.value);
   const dots = pts.flatMap((p, i) =>
-    (p.events.some((e) => LANDMARK.includes(e.kind)) ? [{ i, v: p.value }] : []));
-  return svgBandLine(axis(w), {}, [{ color: "var(--oi-text)", values: value }], 0, {
+    (p.events.some((e) => LANDMARK.includes(e.kind)) ? [{ i, v: p.portfolio }] : []));
+  const lines = [{ color: "var(--oi-text)", values: value }];
+  if (hasOutside()) lines.push({ color: PORTFOLIO.color, values: pts.map((p) => p.portfolio), dash: "4 3" });
+  return svgBandLine(axis(w), {}, lines, 0, {
     W: w, H: h, hits: true, mark: at, split: data.today, dots,
     areas: areas().map((b) => ({ color: b.color, values: b.values.slice(0, pts.length) })),
   });
@@ -259,12 +267,12 @@ export async function drawTimeline(ctx, main) {
       ${range("time_at", "Час", { max: last(), value: at })}
       <button type="button" class="quiet" data-time-near${
   nearEnd() < last() ? "" : " hidden"}>Ближче</button></div>
-    <div data-time-legend>${legend(areas())}</div>
+    <div data-time-legend>${legendHTML()}</div>
     <div class="seg time-jumps" role="group" aria-label="Перейти до">${jumps().map((j) =>
     `<button type="button" data-jump="${j.i}">${esc(j.label)}</button>`).join("")}</div>
     <div class="tiles flush" data-time-read></div>
     <div class="time-cols"><div data-time-mix></div><div data-time-events></div></div>
-    ${data.pace ? "" : `<div class="sub">Темпу поповнень ще немає, тож майбутнє стоїть на плані.</div>`}
+    ${data.pace ? "" : `<div class="sub">У папери за пів року нових грошей не додалось, тож майбутнє стоїть на плані.</div>`}
     ${data.missing.length ? `<div class="sub">Без ${esc(data.missing.join(", "))}: цих паперів немає в
       довіднику НБУ, і вартість по днях порахувати нема з чого.</div>` : ""}
   </div>`;
@@ -283,7 +291,7 @@ export async function drawTimeline(ctx, main) {
   main.querySelectorAll("[data-time-area]").forEach((b) => b.addEventListener("click", () => {
     setPref(AREA_KEY, b.dataset.timeArea);
     main.querySelectorAll("[data-time-area]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    main.querySelector("[data-time-legend]").innerHTML = legend(areas());
+    main.querySelector("[data-time-legend]").innerHTML = legendHTML();
     fitCharts(main);
   }));
   main.querySelectorAll("[data-time-contrib]").forEach((b) => b.addEventListener("click", () => {

@@ -87,12 +87,12 @@ type MilestoneETA struct {
 	YM int64 `json:"eta_ym"`
 }
 
-// SaveMilestoneETAs — дати рубежів за фактичним темпом із документа дня.
-// Без темпу не пишеться нічого: у документі тоді нуль, а він означає
+// SaveMilestoneETAs — дати рубежів за фактичним темпом у папери із документа
+// дня. Без нього не пишеться нічого: у документі тоді нуль, а він означає
 // «не досягається», і записаний він був би вигадкою. Рядок без курсу
 // (AmountUAH нуль) пропускається з того самого доводу.
 func (s *Store) SaveMilestoneETAs(ctx context.Context, date domain.Date, doc *state.Doc) error {
-	if doc.ActualMonthlyUAH.Minor() <= 0 {
+	if doc.ActualInvestMonthlyUAH.Minor() <= 0 {
 		return nil
 	}
 	for _, m := range doc.CapitalMilestones {

@@ -44,10 +44,12 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 			srv, st := testServer(t)
 			richPortfolio(t, srv.URL, st)
 			// Фікстура стоїть на goldenNow, а стрічка рахує від сьогодні: без
-			// свіжого внеску темп зникає, щойно липень 2026-го виходить із
-			// піврічного вікна.
+			// свіжих внесків темп зникає, щойно липень 2026-го виходить із
+			// піврічного вікна. Двох — у папери й у резерв: стрічка про всі гроші.
+			on := domain.NewDate(time.Now().AddDate(0, 0, -10))
+			fundOp(t, st, on, domain.FundBuy, 10_000_000)
 			if _, err := st.AddReserveOp(context.Background(), store.ReserveOp{
-				Date: domain.NewDate(time.Now().AddDate(0, 0, -10)), Amount: 10_000_000, Currency: money.UAH,
+				Date: on, Amount: 5_000_000, Currency: money.UAH,
 			}); err != nil {
 				t.Fatal(err)
 			}

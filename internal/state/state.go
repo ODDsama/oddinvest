@@ -542,6 +542,10 @@ type Doc struct {
 	// 0 = у вікні немає руху грошей або нето від'ємне.
 	ActualMonthlyUAH Money `json:"actual_monthly_uah,omitzero"`
 	ActualMonths     int   `json:"actual_months,omitempty"`
+	// ActualInvestMonthlyUAH — та частина, що йде в інструменти, а не в резерв
+	// і цілі. На ній стоїть усе «за фактом»: дата мети, рубежі, незалежність.
+	// Буває й більшою за весь темп — коли резерв чи цілі тим часом меншають.
+	ActualInvestMonthlyUAH Money `json:"actual_invest_monthly_uah,omitzero"`
 
 	// SavingsRatePct — НОРМА ЗАОЩАДЖЕНЬ: яка частка валового доходу
 	// справді відкладається. ActualMonthlyUAH ділиться на SavingsBaseUAH —

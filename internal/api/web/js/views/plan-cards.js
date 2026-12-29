@@ -19,7 +19,7 @@ import { opsGrid } from "../grid.js";
 import { sym } from "../currency.js";
 import { bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
-import { CONTRIB, contribTriad, toGoalText } from "../contrib.js";
+import { CONTRIB, contribTriad, investText, toGoalText } from "../contrib.js";
 import {
   fluid, svgInflowProfile, svgGrouped, wireChartTips, CAT_COLORS, EVENT_COLORS,
 } from "../charts.js";
@@ -80,16 +80,17 @@ export function planVerdictHTML(ctx, doc = null) {
       ${empty("", "Заведи перше джерело доходу нижче — і побачиш, скільки план реально дає щомісяця.")}</div>`;
   }
 
-  const tile = (label, val, cls = "", hero = false) =>
+  const tile = (label, val, sub = "", hero = false) =>
     `<div class="tile${hero ? " hero" : ""}"><div class="lbl">${label}</div>
-      <div class="val${cls ? " " + cls : ""}">${fmtUAH(val)}<span class="muted fine">/міс</span></div></div>`;
+      <div class="val">${fmtUAH(val)}<span class="muted fine">/міс</span></div>${
+  sub ? `<div class="sub-xs">${sub}</div>` : ""}</div>`;
+  const actualTile = t.hasActual ? tile(CONTRIB.actual.label, t.actual, investText(t, fmtUAH)) : "";
 
   // Без цілі «треба» не існує — і це не порожнє місце, а чесна відповідь:
   // не задавши цілі, ти не питав, скільки треба.
   if (!t.hasGoal) {
     return `<div class="card"><h2 class="card-head"><span>План ${infoBtn("planFlows")}</span></h2>
-      <div class="tiles flush">${tile(CONTRIB.plan.label, t.plan, "", true)}${
-  t.hasActual ? tile(CONTRIB.actual.label, t.actual) : ""}</div>
+      <div class="tiles flush">${tile(CONTRIB.plan.label, t.plan, "", true)}${actualTile}</div>
       <div class="sub-xs mt-sm">Задай мету капіталу й дедлайн у
         <a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>,
         щоб побачити, чи цього досить.</div>
@@ -98,7 +99,7 @@ export function planVerdictHTML(ctx, doc = null) {
 
   const tiles = tile(CONTRIB.need.label, t.need, "", true)
     + (t.hasPlan ? tile(CONTRIB.plan.label, t.plan) : "")
-    + (t.hasActual ? tile(CONTRIB.actual.label, t.actual) : "");
+    + actualTile;
 
   // gap === 0 — законна відповідь «вистачає», а не «немає даних», тож
   // перевіряємо саме на null, а не на істинність.
