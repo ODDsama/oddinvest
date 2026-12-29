@@ -319,9 +319,17 @@ export function bindBackup(ctx, main) {
       const text = await file.text();
       const data = JSON.parse(text);
       const n = (data.lots || []).length;
+      // Файл завжди одного портфеля, а лягає він у ВІДКРИТИЙ, чий би не був:
+      // перенести дані між портфелями — законна дія. Але переплутаний файл
+      // стирав увесь портфель так само мовчки, тож, коли назви різні, питання
+      // називає обидві. Старі файли назви не мають — для них воно загальне.
+      const open = ((ctx.portfolios || []).find((p) => p.slug === ctx.portfolio) || {}).name;
+      const question = data.portfolio && open && data.portfolio !== open
+        ? `Це файл портфеля «${data.portfolio}», а відкритий — «${open}». Відновлення ЗАМІНИТЬ усі дані портфеля «${open}»`
+        : "Відновити з бекапу? Це ЗАМІНИТЬ усі поточні дані";
       // Діалог застосунку, а не window.confirm (див. forms.js confirmDialog).
       if (!await confirmDialog(ctx,
-        `Відновити з бекапу? Це ЗАМІНИТЬ усі поточні дані (${n} лот(ів) у файлі). Дію не скасувати.`,
+        `${question} (${n} лот(ів) у файлі). Дію не скасувати.`,
         { yes: "Відновити" })) {
         e.target.value = "";
         return;

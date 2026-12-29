@@ -70,7 +70,8 @@ type Backup struct {
 	// мітки старший за неї самої, а отже й за 0064.
 	Migration string `json:"migration,omitempty"`
 	// Portfolio — назва портфеля-джерела (0054), лише для людини: restore
-	// її не читає, бо відновлює в той портфель, на який націлений запит.
+	// її не читає, бо відновлює в той портфель, на який націлений запит, а
+	// вікно підтвердження називає її, коли відкрито інший (settings-view.js).
 	Portfolio string       `json:"portfolio,omitempty"`
 	Lots      []BackupLot  `json:"lots"`
 	Sales     []BackupSale `json:"sales"`
