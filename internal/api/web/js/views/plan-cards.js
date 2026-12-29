@@ -136,8 +136,8 @@ export function planVerdictHTML(ctx, doc = null) {
 // Вердикт довго вмів лише констатувати розрив («бракує 118 250 ₴/міс») і
 // замовкати — а це найменш корисна з трьох відповідей, бо вона єдина, яку
 // не можна виконати. Дві інші вже пораховані й лежать у тому самому
-// зведенні: коли план доходить до цілі САМ (sensitivity.base_goal_*) і
-// скільки буде на дедлайн, якщо нічого не міняти (кінець кривої).
+// зведенні: коли мета збереться САМА (sensitivity.base_goal_*) і скільки
+// буде на дедлайн, якщо нічого не міняти (кінець кривої за фактом).
 //
 // Це арифметика на власних числах користувача, а не порада: застосунок
 // показує, що дає кожен важіль, вибір лишається за людиною.
@@ -146,6 +146,10 @@ function leversHTML(ctx) {
   const f = s.forecast || {};
   const { gap } = contribTriad(ctx);
   if (gap == null || gap <= 0) return ""; // ціль і так береться — важелі ні до чого
+  // Обидва важелі міряють від того, що СПРАВДІ йде в папери. Без цього база —
+  // внесок, підібраний під саму мету: він приходить рівно в неї, і копійка
+  // округлення радила б посунути дедлайн на місяць.
+  if ((s.sensitivity || {}).base_from !== "actual") return "";
 
   const bits = [];
   // 1. Посунути дедлайн: наскільки пізніше план дійде сам.
@@ -156,12 +160,11 @@ function leversHTML(ctx) {
     bits.push(`посунути дедлайн на ${esc(humanMonths(selfMonths - planMonths))}` +
       (sens.base_goal_date ? ` (до ${esc(dayMonth(sens.base_goal_date))})` : ""));
   }
-  // 2. Знизити ціль до того, що виходить само. Остання точка кривої — це
-  //    капітал на дедлайн у сьогоднішніх гривнях за реалістичним сценарієм.
-  const pts = (f.curve || {}).points || [];
-  const last = pts.length ? pts[pts.length - 1] : null;
-  if (last && last.plan > 0 && f.goal_amount > 0 && last.plan < f.goal_amount) {
-    bits.push(`знизити мету до ${esc(fmtUAH(last.plan))}`);
+  // 2. Знизити мету до того, що виходить само: капітал на дедлайн — кінець
+  //    кривої «за фактом».
+  const last = ((f.curve || {}).points || []).at(-1);
+  if (last && last.actual > 0 && last.actual < f.goal_amount) {
+    bits.push(`знизити мету до ${esc(fmtUAH(last.actual))}`);
   }
   if (!bits.length) return "";
   return `<div class="sub-xs mt-sm">Те саме іншими важелями: ${bits.join(" · ")}.</div>`;
