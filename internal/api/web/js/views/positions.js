@@ -423,10 +423,19 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
       <td colspan="${POS_COLS}">${it.detail}</td></tr>` : ""}`;
   }).join("");
 
+  // Під таблицею — лише те, що можна натиснути. Що означають обидва числа
+  // дохідності, каже «i» біля заголовка: одним місцем, а не абзацом під
+  // кожною таблицею. Розклад по кліку мають не всі рядки (realCell вище),
+  // тож у таблиці самих фондів обіцяти його не можна.
+  const hints = [
+    items.some((it) => it.rateParts)
+      && "Натисни на дохідність паперу чи вкладу — побачиш, з чого вона складається.",
+    rowDetail && "Стрілка розкриває лоти, продажі й поповнення.",
+  ].filter(Boolean).join(" ");
   return `<div class="card"><h2 class="h-row">${esc(title)} ${infoBtn("positions")}</h2>
     ${bar}
     <div class="table-scroll"><table class="pos-table">
-      <caption class="sr-only">${esc(title)}: вкладено, вартість, реальна дохідність, строк</caption>
+      <caption class="sr-only">${esc(title)}: вкладено, вартість, дохідність, строк</caption>
       <thead><tr>
       <th class="col-kind" scope="col">Тип</th><th scope="col">Назва</th>
       <th class="num" scope="col" data-prio="3">Вкладено</th>
@@ -435,12 +444,7 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
       <th scope="col" data-prio="2">Строк</th><th scope="col"><span class="sr-only">Дії</span></th>
       </tr></thead>
       <tbody>${rows}</tbody></table></div>
-    <div class="sub mt">Велике число — <b>реальна</b> річна дохідність після
-      податку, у сьогоднішній купівельній спроможності: саме вона порівнює ОВДП, фонд і вклад між
-      собою. Дрібне під ним — <b>номінальна</b>: скільки гривень додасться, те, що видно у виписці.
-      Далі — звідки число взялося: у ОВДП і вкладу це <b>обіцянка</b>, ставка зафіксована до
-      погашення; у фонду <b>факт</b> по прожитому, бо ні строку, ні ставки він не має.
-      ${rowDetail ? "Стрілка розкриває лоти, продажі й поповнення." : ""}</div>
+    ${hints ? `<div class="sub mt">${hints}</div>` : ""}
   </div>`;
 }
 
