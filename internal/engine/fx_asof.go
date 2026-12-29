@@ -35,6 +35,12 @@ type asOfRates struct {
 	st    *store.Store
 	cache map[string]int64 // "USD|2026-07-15" → курс ×10⁴
 
+	// latestOn — день, чий курс — найновіший відомий, а не офіційний: те
+	// саме «сьогодні», що в документі (quotesSince). Ставлять його ті, хто
+	// порівнює себе з капіталом документа, — зведений результат і суперники.
+	// Порожньо у податку й CSV: декларація хоче курс НБУ на дату події.
+	latestOn domain.Date
+
 	// maxLag — найбільше відставання курсу від дати події, у днях.
 	// missing — скільки подій лишились без курсу взагалі.
 	//
@@ -60,7 +66,13 @@ func (a *asOfRates) Rate(ctx context.Context, code string, on domain.Date) (int6
 	if r, ok := a.cache[key]; ok {
 		return r, nil
 	}
-	p, err := a.st.RatePointOnOrBefore(ctx, code, on)
+	var p store.RatePoint
+	var err error
+	if on == a.latestOn {
+		p, err = a.st.NewestRate(ctx, code)
+	} else {
+		p, err = a.st.RatePointOnOrBefore(ctx, code, on)
+	}
 	if err != nil {
 		return 0, err
 	}

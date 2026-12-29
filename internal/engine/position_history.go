@@ -216,12 +216,12 @@ type historyConv func(minor int64, cur string, on domain.Date) int64
 func (e *Engine) historyRates(ctx context.Context, report string, today domain.Date) (historyConv, error) {
 	books := map[string]*presenter{}
 	for _, cur := range []string{money.USD, money.EUR} {
-		q, err := e.quotesSince(ctx, cur, "")
+		q, err := e.quotesSince(ctx, cur, "", today)
 		if err != nil {
 			return nil, err
 		}
 		sort.SliceStable(q, func(i, j int) bool { return q[i].On < q[j].On })
-		books[cur] = &presenter{quotes: q, today: latestAsOf(q, today)}
+		books[cur] = &presenter{quotes: q}
 	}
 	rate := func(cur string, on domain.Date) float64 {
 		if cur == money.UAH {
@@ -230,9 +230,6 @@ func (e *Engine) historyRates(ctx context.Context, report string, today domain.D
 		b := books[cur]
 		if b == nil || len(b.quotes) == 0 {
 			return 0
-		}
-		if on == today {
-			on = b.today // найновіша точка, як у документі (latestAsOf)
 		}
 		if v, ok := b.At(on); ok {
 			return v

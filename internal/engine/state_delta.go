@@ -73,11 +73,10 @@ func buildCapitalDelta(src *sources, capitalNow, accruedNow float64, rates fx.Ra
 		for _, p := range src.fxHistory[src.report] {
 			q = append(q, domain.Quote{On: p.Date, V: fx.Major(p.RateE4)})
 		}
-		r0, ok0 := q.AsOf(from)
-		// Сьогоднішній — найновіша точка, як у презентера й у rates
-		// документа (latestAsOf): курс НБУ буває датований завтра.
-		r1, ok1 := q.AsOf(latestAsOf(q, today))
-		if ok0 && ok1 && r0 > 0 && r1 > 0 {
+		// Сьогоднішній — той самий, яким зібрано капітал: курс НБУ буває
+		// датований завтра, і шукати його за сьогоднішньою датою не можна.
+		r1 := fx.Major(rates[src.report])
+		if r0, ok := q.AsOf(from); ok && r0 > 0 && r1 > 0 {
 			fromRep, nowRep = fromUAH/r0, capitalNow/r1
 		}
 	}

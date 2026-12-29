@@ -204,6 +204,7 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	}
 
 	ar := NewAsOfRates(e.st)
+	ar.latestOn = today
 	flows, err := e.rivalFlows(ctx, level, ar, from)
 	if err != nil {
 		return out, err
@@ -230,7 +231,7 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	out.FirstDay, out.DayCount = string(from), len(days)
 	out.Young = len(days) < rivalYoungDays
 
-	in, err := e.rivalInputs(ctx, from)
+	in, err := e.rivalInputs(ctx, from, today)
 	if err != nil {
 		return out, err
 	}
@@ -371,7 +372,7 @@ func (e *Engine) rivalFlows(ctx context.Context, level string, ar *asOfRates, fr
 // довідника брокерів. Ряди малі за природою (курс — по точці на день,
 // аукціони — раз-два на тиждень), тож читаються цілком і розвʼязуються
 // в памʼяті.
-func (e *Engine) rivalInputs(ctx context.Context, from domain.Date) (domain.RivalInputs, error) {
+func (e *Engine) rivalInputs(ctx context.Context, from, today domain.Date) (domain.RivalInputs, error) {
 	var out domain.RivalInputs
 	for _, c := range []struct {
 		code string
@@ -380,7 +381,7 @@ func (e *Engine) rivalInputs(ctx context.Context, from domain.Date) (domain.Riva
 		// Разом із точкою ПЕРЕД початком сітки (quotesSince): історія курсів
 		// помісячна, і без неї суперник замовк би на всіх днях до першого
 		// числа наступного місяця.
-		q, err := e.quotesSince(ctx, c.code, from)
+		q, err := e.quotesSince(ctx, c.code, from, today)
 		if err != nil {
 			return out, err
 		}

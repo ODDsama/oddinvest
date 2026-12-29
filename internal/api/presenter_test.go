@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 type summaryView struct {
@@ -178,6 +180,97 @@ func TestPresenterUsesTomorrowsRateLikeRates(t *testing.T) {
 	if got := v.InvestedUAH.Minor(); got != 11056 {
 		t.Errorf("invested перекладено не тим курсом, що в rates: %v", v.InvestedUAH)
 	}
+}
+
+// «Сьогодні» — той самий найновіший курс скрізь, де число стоїть поруч із
+// капіталом: у кінці «Як росте», у «Машині часу», в резерві. Доти рядок із
+// сьогоднішньою датою брав офіційний курс дня, і капітал, внесене й наросле
+// не сходились між сторінками рівно на добову зміну курсу.
+//
+// Податок — навпаки: декларація хоче курс НБУ на дату події, і завтрашній
+// туди потрапити не має.
+func TestTodayUsesNewestRateEverywhere(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	ago := today.AddDays(-60)
+	for on, e4 := range map[domain.Date]int64{ago: 400000, today: 420000, today.AddDays(1): 450000} {
+		if err := st.SaveRate(ctx, "USD", e4, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetSetting(ctx, engine.ReportCurrencyKey, "USD"); err != nil {
+		t.Fatal(err)
+	}
+	fundOp(t, st, ago, domain.FundBuy, 10_000_00)
+	for on, amount := range map[domain.Date]int64{ago: 4_500_00, today: 900_00} {
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{
+			Date: on, Amount: amount, Currency: "UAH", Place: "готівка"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today, Fund: "Долар",
+		Kind: domain.FundDividend, Amount: 100_00, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string, v any) {
+		t.Helper()
+		_, body := do(t, "GET", srv.URL+path, "")
+		if err := json.Unmarshal([]byte(body), v); err != nil {
+			t.Fatalf("%s: %v: %s", path, err, body)
+		}
+	}
+	same := func(what string, got, want float64) {
+		t.Helper()
+		if math.Abs(got-want) > 0.02 {
+			t.Errorf("%s: %.2f проти %.2f", what, got, want)
+		}
+	}
+
+	var doc struct {
+		Capital float64 `json:"capital_uah"`
+		Reserve struct {
+			Return struct {
+				Gain float64 `json:"gain_uah"`
+			} `json:"return"`
+		} `json:"reserve"`
+	}
+	get("/api/summary", &doc)
+	// (10 000 + 5 400) ₴ за 45, а не за 42.
+	same("капітал", doc.Capital, 15_400.0/45)
+
+	var snaps []struct {
+		Funds   float64 `json:"funds_uah"`
+		Reserve float64 `json:"reserve_uah"`
+		Put     float64 `json:"put"`
+	}
+	get("/api/snapshots?live=1", &snaps)
+	live := snaps[len(snaps)-1]
+	same("жива точка «Як росте» проти капіталу", live.Funds+live.Reserve, doc.Capital)
+
+	var line struct {
+		Today  int `json:"today"`
+		Points []struct {
+			Grown float64 `json:"grown"`
+		} `json:"points"`
+	}
+	get("/api/timeline", &line)
+	same("«Наросло» на «Як росте» й на «Машині часу»",
+		live.Funds+live.Reserve-live.Put, line.Points[line.Today].Grown)
+
+	var hist struct {
+		Totals struct {
+			Grown float64 `json:"grown"`
+		} `json:"totals"`
+	}
+	get("/api/position-history?item=reserve", &hist)
+	same("наросло в резерві на картці й на «Як росло»", doc.Reserve.Return.Gain, hist.Totals.Grown)
+	if hist.Totals.Grown >= 0 {
+		t.Errorf("гривневий резерв у доларах мав втратити на курсі, а не дати %.2f", hist.Totals.Grown)
+	}
+
+	tax := getTax(t, srv.URL, "year="+string(today)[:4])
+	same("податкова база — курс дня події", tax.GrossUAH, 4_200)
 }
 
 // Попросили долар, а курсу ще немає: гривня і примітка, а не 500 і не нулі.

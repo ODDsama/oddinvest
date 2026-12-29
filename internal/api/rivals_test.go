@@ -86,6 +86,30 @@ func TestRivalsUAHCashEqualsContributions(t *testing.T) {
 	}
 }
 
+// Курс НБУ на завтра вже в базі: мій капітал рахується ним, тож і суперник
+// мусить — і купуючи долар сьогодні, і оцінюючи його ввечері. Інакше
+// долар, відкладений доларом, «вигравав» би в себе самого.
+func TestRivalsPriceTodayLikeTheDocument(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	twoRatePoints(t, st, "USD", 400000, 400000)
+	if err := st.SaveRate(ctx, "USD", 440000, today.AddDays(1)); err != nil {
+		t.Fatal(err)
+	}
+	openWindow(t, st, today.AddDays(-3), store.Snapshot{})
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{
+		Date: today, Amount: 1_000_00, Currency: "USD", Place: "готівка"}); err != nil {
+		t.Fatal(err)
+	}
+	rv := getRivals(t, srv.URL, engine.LevelAll)
+	usd := rv.Row(domain.RivalUSDCash)
+	if rv.ActualUAH.Major() != 44_000 || usd.TerminalUAH.Major() != 44_000 || rv.InUAH.Major() != 44_000 {
+		t.Errorf("маю %.0f, доларом %.0f, внесено %.0f — усі три мусять бути 44 000",
+			rv.ActualUAH.Major(), usd.TerminalUAH.Major(), rv.InUAH.Major())
+	}
+}
+
 // ІНВАРІАНТ ДВОХ РІВНІВ: різниця баз — це рівно подушка, цілі й пенсійний,
 // і різниця внесків — рівно ті самі три журнали.
 //

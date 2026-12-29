@@ -67,6 +67,7 @@ func (e *Engine) totalReturn(ctx context.Context, byCur map[string][]domain.Flow
 
 	report = cmp.Or(report, money.UAH)
 	asOf := NewAsOfRates(e.st)
+	asOf.latestOn = today
 	var flows []domain.Flow
 	for _, cur := range xirrCurrencies {
 		for _, f := range byCur[cur] {

@@ -88,7 +88,8 @@ func TestCapitalDeltaPctInReportCurrency(t *testing.T) {
 			money.USD: {{Date: ago, RateE4: 400000}, {Date: today, RateE4: 440000}},
 		},
 	}
-	out := buildCapitalDelta(src, 1100, 0, fx.Rates{}, today)
+	rates := fx.Rates{money.USD: 440000}
+	out := buildCapitalDelta(src, 1100, 0, rates, today)
 	if out == nil {
 		t.Fatal("дельти немає")
 	}
@@ -99,7 +100,7 @@ func TestCapitalDeltaPctInReportCurrency(t *testing.T) {
 		t.Errorf("суми мусять лишитись гривневими: %v / %v", out.FromUAH, out.DeltaUAH)
 	}
 	src.report = money.UAH
-	if out := buildCapitalDelta(src, 1100, 0, fx.Rates{}, today); out.DeltaPct != 10 {
+	if out := buildCapitalDelta(src, 1100, 0, rates, today); out.DeltaPct != 10 {
 		t.Errorf("у гривні +10%%, дістали %v%%", out.DeltaPct)
 	}
 }

@@ -77,19 +77,12 @@ func (e *Engine) Presenter(ctx context.Context, today domain.Date) (*presenter, 
 	if report == "" || report == money.UAH {
 		return p, nil
 	}
-	q, err := e.quotesSince(ctx, report, "")
+	q, err := e.quotesSince(ctx, report, "", today)
 	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(q, func(i, j int) bool { return q[i].On < q[j].On })
 	p.quotes = q
-	// «Сьогодні» для курсу — найновіша відома точка, навіть якщо вона
-	// датована завтра: НБУ вдень публікує курс на наступний день, і саме
-	// його документ віддає в rates (LatestRate). Брати тут «останню не
-	// пізніше сьогодні» означало б перекладати капітал старішим курсом, ніж
-	// той, що стоїть поруч у тому самому документі, — і 33 480 ₴ ставали б
-	// 752 $ при курсі, за яким це 751,47.
-	p.today = latestAsOf(q, today)
 	if _, ok := p.At(p.today); !ok {
 		// Свіжа база до першого оновлення НБУ. Не помилка й не нулі: людина
 		// попросила долар, а показати його нема чим — сказати це прямо й
@@ -99,17 +92,6 @@ func (e *Engine) Presenter(ctx context.Context, today domain.Date) (*presenter, 
 	}
 	p.report = report
 	return p, nil
-}
-
-// latestAsOf — «сьогодні» очима курсів: сама дата, або найновіша точка,
-// коли вона вже датована пізніше (завтрашній курс НБУ). Одне правило для
-// презентера й для будівника (дельта капіталу), щоб вони брали ту саму
-// точку, що й rates у документі.
-func latestAsOf(q domain.Quotes, today domain.Date) domain.Date {
-	if n := len(q); n > 0 && q[n-1].On > today {
-		return q[n-1].On
-	}
-	return today
 }
 
 // At — курс на дату: остання точка НЕ ПІЗНІША за неї (та сама умова, що в
@@ -153,8 +135,8 @@ func (e *Engine) PresentAtRates(ctx context.Context, v any, rates fx.Rates) erro
 	if err != nil {
 		return err
 	}
-	// Дописана в кінець: p.today не раніше за жодну відому точку, а з двох
-	// рівних дат At бере останню.
+	// Дописана в кінець: пізніших за сьогодні точок у ряді немає
+	// (quotesSince), а з двох рівних дат At бере останню.
 	if e4 := rates[p.report]; e4 > 0 {
 		p.quotes = append(p.quotes, domain.Quote{On: p.today, V: fx.Major(e4)})
 	}
@@ -169,7 +151,15 @@ func (e *Engine) PresentAtRates(ctx context.Context, v any, rates fx.Rates) erro
 // Точка ПЕРЕД початком потрібна окремо: історія курсів помісячна, і без
 // неї ряд мовчав би на всіх днях до першого числа наступного місяця.
 // Порожній from — уся історія.
-func (e *Engine) quotesSince(ctx context.Context, code string, from domain.Date) (domain.Quotes, error) {
+//
+// КУРС «СЬОГОДНІ» — НАЙНОВІША ВІДОМА ТОЧКА, і правило стоїть тут, бо звідси
+// ряд беруть усі: презентер, криві й суперники. НБУ вдень публікує курс на
+// наступний день, і саме його документ віддає в rates (LatestRate) та рахує
+// ним капітал. Тож точка, датована пізніше за сьогодні, стає сьогоднішньою.
+// Доти це правило діяло лише для сум без власної дати: рядок, датований
+// сьогодні, брав офіційний курс дня, і той самий капітал стояв у шапці
+// одним числом, а в кінці «Як росте» — іншим.
+func (e *Engine) quotesSince(ctx context.Context, code string, from, today domain.Date) (domain.Quotes, error) {
 	pts, err := e.st.RatesSince(ctx, code, from)
 	if err != nil {
 		return nil, err
@@ -181,7 +171,7 @@ func (e *Engine) quotesSince(ctx context.Context, code string, from domain.Date)
 	}
 	q := make(domain.Quotes, 0, len(pts))
 	for _, p := range pts {
-		q = append(q, domain.Quote{On: p.Date, V: fx.Major(p.RateE4)})
+		q = append(q, domain.Quote{On: min(p.Date, today), V: fx.Major(p.RateE4)})
 	}
 	return q, nil
 }
