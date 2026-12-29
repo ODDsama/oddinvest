@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // Порядок черги — за ЧАСОМ, далі за типом задачі. Найважливіше, що тут
@@ -621,5 +623,107 @@ func TestWaitingTaskTellsNewDepositFromExisting(t *testing.T) {
 	}
 	if !seen[actOpenDeposit] || !seen[actTopUpDeposit] {
 		t.Errorf("порад про вклад дві — новий і наявний, а дії в задачах: %v", seen)
+	}
+}
+
+// Невідмічене надходження не гасне опівночі першого числа: перші десять
+// днів черга питає ще й про місяць, який щойно скінчився, окремою задачею,
+// що веде саме в нього.
+func TestReceiptTasksKeepPreviousMonth(t *testing.T) {
+	flow := func(id int64, name string, from domain.Date) store.PlanFlow {
+		return store.PlanFlow{ID: id, Name: name, Kind: "income", Amount: 2_000_000,
+			Currency: "UAH", Cadence: "month", FromDate: from, InvestBP: 5000}
+	}
+	src := &sources{planFlows: []store.PlanFlow{
+		flow(1, "Аванс", "2026-01-01"), flow(2, "Зарплата", "2026-01-29"),
+	}}
+	run := func(today domain.Date) []string {
+		var out []string
+		for _, task := range receiptTasks(src, today) {
+			out = append(out, task.Title+" → "+task.Ref)
+		}
+		return out
+	}
+	december := "Запиши надходження грудня: Аванс, Зарплата → month:2026-12"
+	january := "Запиши, скільки зайшло: Аванс → month:2027-01"
+	for _, c := range []struct {
+		today domain.Date
+		want  []string
+	}{
+		{"2026-12-31", []string{"Запиши, скільки зайшло: Аванс, Зарплата → month:2026-12"}},
+		{"2027-01-01", []string{december, january}},
+		{"2027-01-05", []string{december, january}},
+		{"2027-01-10", []string{december, january}},
+		{"2027-01-11", []string{january}},
+		{"2027-01-15", []string{january}},
+		// Лютий коротший за платіжний день — зарплата в ньому однаково є.
+		{"2027-03-01", []string{"Запиши надходження лютого: Аванс, Зарплата → month:2027-02",
+			"Запиши, скільки зайшло: Аванс → month:2027-03"}},
+	} {
+		if got := run(c.today); !slices.Equal(got, c.want) {
+			t.Errorf("%s:\n є  %q\n чекали %q", c.today, got, c.want)
+		}
+	}
+
+	// Відмічене — і «не прийшло» теж — із задачі зникає.
+	src.planReceipts = []store.PlanReceipt{
+		{FlowID: 1, Month: "2026-12", Amount: 0, Currency: "UAH"},
+		{FlowID: 2, Month: "2026-12", Amount: 2_000_000, Currency: "UAH"},
+	}
+	if got := run("2027-01-05"); !slices.Equal(got, []string{january}) {
+		t.Errorf("грудень відмічено весь, а черга каже %q", got)
+	}
+
+	// Джерело видалено в січні. Журнал грудня його памʼятає, але відмітити вже
+	// нема чого — і задача про нього не питає.
+	src.planReceipts = nil
+	src.planRevs = []store.PlanFlowRevision{
+		{FlowID: 1, Op: "create", Flow: src.planFlows[0], ChangedAt: time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)},
+		{FlowID: 2, Op: "create", Flow: src.planFlows[1], ChangedAt: time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)},
+		{FlowID: 2, Op: "delete", Flow: src.planFlows[1], ChangedAt: time.Date(2027, 1, 3, 9, 0, 0, 0, time.UTC)},
+	}
+	src.planFlows = src.planFlows[:1]
+	if got := run("2027-01-05"); !slices.Equal(got, []string{
+		"Запиши надходження грудня: Аванс → month:2026-12", january}) {
+		t.Errorf("джерело видалено, а черга каже %q", got)
+	}
+}
+
+// Рядки минулого місяця задача називає так, як чеклист, на який вона веде:
+// ревізією, що діяла на мить приходу. Журнал від початку поточного місяця
+// її не бачив би.
+func TestReceiptTasksReadPreviousMonthFromJournal(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	f := store.PlanFlow{Name: "Аванс", Kind: "income", Amount: 2_000_000,
+		Currency: "UAH", Cadence: "month", FromDate: "2026-01-05", InvestBP: 5000}
+	id, err := st.AddPlanFlow(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ID, f.Name = id, "Премія"
+	if err := st.UpdatePlanFlow(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	// Миті правок журнал ставить сам, тож дати їм дає копія: заведено в
+	// січні, перейменовано 20 грудня — коли грудневий аванс уже прийшов.
+	b, err := st.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.PlanFlowRevisions[0].ChangedAt = "2026-01-02T12:00:00Z"
+	b.PlanFlowRevisions[1].ChangedAt = "2026-12-20T12:00:00Z"
+	if err := st.ImportAll(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := New(st, testLogger()).loadSources(ctx, "2027-01-05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := receiptTasks(src, "2027-01-05")
+	if len(got) != 2 || got[0].Title != "Запиши надходження грудня: Аванс" ||
+		got[1].Title != "Запиши, скільки зайшло: Премія" {
+		t.Errorf("грудень мав лишитись авансом, а січень — премією: %+v", got)
 	}
 }

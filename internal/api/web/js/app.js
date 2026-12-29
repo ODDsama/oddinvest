@@ -349,13 +349,16 @@ export class OddInvestApp extends HTMLElement {
     this._markEntry();
     this._place = this._places.get(this._entry);
     this._hash = window.location.hash;
-    const changed = r.tab !== this._tab || r.item !== this._item || r.pane !== this._pane;
+    // Якір-форма лише доводить до місця на вже намальованій сторінці, а
+    // будь-який інший (місяць чеклиста) — це інший її зміст.
+    const changed = r.tab !== this._tab || r.item !== this._item || r.pane !== this._pane
+      || (r.anchor && !ANCHORS[r.anchor]);
     this._tab = r.tab;
     this._item = r.item;
     this._pane = r.pane;
     // Якір — теж частина адреси, і панель має право його знати ще ДО
     // першого малювання: посилання на форму мусить одразу довести саме до
-    // неї.
+    // неї, а на місяць — показати саме його.
     this._anchor = r.anchor;
     // Шухляда закривається ПЕРШОЮ, до рендеру. Порядок тут не смаковий:
     // поки вона відкрита, <main> лежить під inert, а фокус на inert-елемент
@@ -373,6 +376,9 @@ export class OddInvestApp extends HTMLElement {
     if (changed || !this._painted) {
       await this._loadPage();
       this._painted = true;
+      // Якір спрацьовує раз, на вході: інакше кожне перемальовування після
+      // запису повертало б до нього з місця, куди людина вже перейшла.
+      this._anchor = "";
       // Фокус їде в панель: без цього читач екрана лишається на
       // посиланні списку й не дізнається, що вміст замінився цілком.
       if (changed) main.focus({ preventScroll: true });

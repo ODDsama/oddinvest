@@ -667,7 +667,7 @@
           "when": { "type": "string", "description": "дата, строк або головне число задачі" },
           "action": { "type": "string", "enum": ["record-buy", "top-up-deposit", "open-deposit", "fill-reserve", "record-npf", "confirm-payment", "record-receipt", "review-limits", "see-suggestions", "review-deposit", "how-to-fund", "confirm-route", "fill-goal", "pay-planned", "pay-card", "review-rebalance"], "description": "семантичний ТОКЕН дії, а не підпис кнопки: маршрутизувати по перекладеній прозі означало б ламати посилання кожною редактурою. Порожньо, коли робити нічого не треба" },
           "amount_uah": { "type": "number", "description": "сума, про яку йдеться, грн-екв.: проза для людини, число для автоматизації" },
-          "ref": { "type": "string", "description": "конкретний запис, якого задача стосується: deposit:<id> | goal:<id> | fund:<назва>. Порожньо — задача не про один запис (адитивне поле)" }
+          "ref": { "type": "string", "description": "конкретний запис, якого задача стосується: deposit:<id> | goal:<id> | fund:<назва> | month:<YYYY-MM> (місяць, надходження якого не відмічено). Порожньо — задача не про один запис (адитивне поле)" }
         },
         "required": ["id", "sev", "rank", "title", "why"]
       }

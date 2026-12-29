@@ -45,7 +45,7 @@ import { planVerdictHTML, profileHTML, planVsFactHTML } from "./plan-cards.js";
 import {
   planFlowsListHTML, planFlowFormHTML, revisionsHTML, wirePlanFlows,
 } from "./plan-flows.js";
-import { receiptsHTML, wirePlanReceipts } from "./plan-receipts.js";
+import { openReceiptMonth, receiptsHTML, wirePlanReceipts } from "./plan-receipts.js";
 import { renderRoute } from "./route.js";
 export { debts } from "./debts.js";
 // Планові витрати малюють себе самі: сторінка з єдиної картки, якій не
@@ -63,6 +63,7 @@ import {
  *  хоч обидва й малюють графіки: вони відповідають на «чи прийшло те, що
  *  планувалось», тобто на питання ЦІЄЇ сторінки, а не на «куди це веде». */
 export async function inflow(ctx, main) {
+  openReceiptMonth(ctx.anchor);
   const [flows, actions, timeline, split] = await Promise.all([
     ctx.soft("plan/flows", []),
     ctx.soft("plan/actions", []),

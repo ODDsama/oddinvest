@@ -109,12 +109,13 @@ type sources struct {
 	// робить те саме ядро, що й розгортання, — щоб означення надходження
 	// лишалось одне.
 	planReceipts []store.PlanReceipt
-	// planRevs — журнал ревізій потоків (0026) від початку ПОТОЧНОГО
+	// planRevs — журнал ревізій потоків (0026) від початку МИНУЛОГО
 	// місяця, з основою. Потрібен рівно одному правилу: надходження, що вже
-	// прийшло цього місяця, читається тією ревізією потоку, яка діяла на
-	// мить приходу, а не теперішнім рядком (planFlowsOfMonth). Глибший
-	// журнал документові ні до чого — минулі місяці читає стрічка плану, і
-	// вона вантажить свій.
+	// прийшло, читається тією ревізією потоку, яка діяла на мить приходу, а
+	// не теперішнім рядком (planFlowsOfMonth). Минулий місяць тут заради
+	// задачі про невідмічене (receiptTasks): називати його рядки вона
+	// мусить так само, як чеклист. Глибший журнал документові ні до чого —
+	// давніші місяці читає стрічка плану, і вона вантажить свій.
 	planRevs []store.PlanFlowRevision
 	// planExpenses — вирішені разові витрати (0056). Сирими: «чи тисне вона
 	// в жовтні» вміє сказати лише domain.PlanExpense.PressMonth, і другого
@@ -278,8 +279,8 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	// На добу раніше першого числа: журнал пише UTC, а «перше число» тут —
 	// календарне, без зони. Запас нічого не коштує — ревізія до вікна
 	// однаково приходить основою.
-	monthStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-	if src.planRevs, err = e.st.ListPlanFlowRevisionsWithBase(ctx, monthStart); err != nil {
+	revSince := time.Date(today.Year(), today.Month()-1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	if src.planRevs, err = e.st.ListPlanFlowRevisionsWithBase(ctx, revSince); err != nil {
 		return nil, err
 	}
 	if src.planExpenses, err = e.st.ListPlanExpenses(ctx); err != nil {

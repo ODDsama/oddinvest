@@ -57,6 +57,12 @@ let monthSel = 0;
 const RECEIPT_BACK = 12;
 const RECEIPT_FWD = 12;
 
+/** Відкрити місяць, названий в адресі («…/main/2026-12»): з ним сюди веде
+ *  задача про невідмічені надходження. Інший якір вибору не чіпає. */
+export function openReceiptMonth(anchor) {
+  for (let i = -RECEIPT_BACK; i <= RECEIPT_FWD; i++) if (monthKeyOffset(i) === anchor) monthSel = i;
+}
+
 // Прочерк «тут нічого й не мало бути» — на відміну від нуля, який означає
 // «мало, але не прийшло». Своя константа в кожного модуля, який його
 // пише, а не спільний токен: по всьому застосунку це літерал (format.js,

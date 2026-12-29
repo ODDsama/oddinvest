@@ -37,6 +37,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 
 	money "github.com/Rhymond/go-money"
 )
@@ -111,6 +112,11 @@ const backupStaleDays = 2
 // журналі, і черга задач — не те місце, де її виправляють. Обмежене вікно
 // заразом тримає ціну фази постійною: історія росте, робота — ні.
 const taskPastDays = 90
+
+// receiptPrevDays — скільки днів нового місяця питаємо ще й про попередній.
+// Десять: зарплату кінця місяця відмічають, коли сідають за план наступного,
+// а далі минулий місяць — уже історія, і черзі задач вона не до речі.
+const receiptPrevDays = 10
 
 // nbuStaleDays — після скількох днів мовчання довідник вважаємо несвіжим.
 // Те саме число, що показував веб, коли ця перевірка жила в ньому.
@@ -593,7 +599,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	}
 
 	// ---------- надходження плану ----------
-	if t, ok := receiptTask(src, today); ok {
+	for _, t := range receiptTasks(src, today) {
 		add(t)
 	}
 
@@ -990,36 +996,55 @@ func unconfirmedTask(src *sources, today domain.Date) (state.Task, bool) {
 	}, true
 }
 
-// receiptTask — надходження ПОТОЧНОГО місяця, яке вже мало прийти.
+// receiptTasks — надходження, які вже мали прийти, а факту немає.
 //
-// Ревізії — ті, що є в джерелах: від початку поточного місяця. Задача
-// дивиться рівно на нього, а минулі місяці чеклиста тут ніхто не читає,
-// тож глибший журнал їй не потрібен.
-func receiptTask(src *sources, today domain.Date) (state.Task, bool) {
+// По задачі на місяць: поточний, а в перші receiptPrevDays днів — ще й
+// попередній. Без нього нагадування гасло саме: зарплата 29 грудня не
+// відмічена, настало перше — і про неї більше ніхто не питає. Рядки двох
+// місяців не змішуються, бо відмічають їх на різних сторінках чеклиста, —
+// Ref називає, на якій.
+func receiptTasks(src *sources, today domain.Date) []state.Task {
 	exp := buildExpectedReceipts(src.planFlows, src.planReceipts, src.planRevs, today, src.rates)
-	month := string(today)[:7]
-	var names []string
-	due := domain.Date("")
-	for _, e := range exp {
-		if e.Month != month || e.DueDate > string(today) || e.Receipt != nil {
-			continue
+	task := func(id, title, month string) (state.Task, bool) {
+		var names []string
+		due := domain.Date("")
+		for _, e := range exp {
+			if e.Month != month || e.DueDate > string(today) || e.Receipt != nil {
+				continue
+			}
+			// Видалене джерело минулого місяця журнал іще памʼятає, але
+			// відмітку на нього сервер не прийме: задача, якої не закрити,
+			// стояла б до одинадцятого.
+			if !slices.ContainsFunc(src.planFlows, func(f store.PlanFlow) bool { return f.ID == e.FlowID }) {
+				continue
+			}
+			names = append(names, e.Name)
+			if due == "" || domain.Date(e.DueDate) < due {
+				due = domain.Date(e.DueDate)
+			}
 		}
-		names = append(names, e.Name)
-		if due == "" || domain.Date(e.DueDate) < due {
-			due = domain.Date(e.DueDate)
+		return state.Task{
+			ID: id, Sev: sevNow, Rank: 50,
+			Title: title + ": " + strings.Join(names, ", "),
+			Why: "Дата вже минула, а факт не відмічений — без нього план і факт " +
+				"розходяться мовчки.",
+			When:   dayMonth(due),
+			Action: actRecordReceipt,
+			Ref:    "month:" + month,
+		}, len(names) > 0
+	}
+	var out []state.Task
+	if today.Day() <= receiptPrevDays {
+		prev := today.AddMonthsClamp(-1)
+		if t, ok := task("receipt-prev", "Запиши надходження "+monthsGen[prev.Month()-1],
+			string(prev)[:7]); ok {
+			out = append(out, t)
 		}
 	}
-	if len(names) == 0 {
-		return state.Task{}, false
+	if t, ok := task("receipt", "Запиши, скільки зайшло", string(today)[:7]); ok {
+		out = append(out, t)
 	}
-	return state.Task{
-		ID: "receipt", Sev: sevNow, Rank: 50,
-		Title: "Запиши, скільки зайшло: " + strings.Join(names, ", "),
-		Why: "Дата вже минула, а факт не відмічений — без нього план і факт " +
-			"розходяться мовчки.",
-		When:   dayMonth(due),
-		Action: actRecordReceipt,
-	}, true
+	return out
 }
 
 // overduePlannedTask — планові витрати, чия дата минула, а гроші не пішли.
