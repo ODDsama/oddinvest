@@ -1,11 +1,14 @@
 package engine
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -111,6 +114,57 @@ func TestDebtCapsReserveIgnoresFreeInstallment(t *testing.T) {
 	closed.ClosedDate = "2026-09-01"
 	if debtCapsReserve([]domain.Debt{closed}, nil, nil, 7, today) {
 		t.Error("погашений борг далі тримає стелю подушки")
+	}
+}
+
+// «Під ставкою» — те, що коштує грошей: непільгова частина картки й
+// розстрочка з комісією. Безвідсоткова туди не входить, але й блок боргу через
+// неї не зникає: її платіж однаково стоїть в обовʼязковому цього місяця.
+func TestDebtTotalSkipsFreeInstallments(t *testing.T) {
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	free := domain.Debt{Name: "Без комісії", Kind: domain.DebtInstallment, Currency: money.UAH,
+		Principal: 20_000_00, PaymentsTotal: 10, FirstPaymentDate: today, OpenedDate: today}
+	paid := free
+	paid.Name, paid.Principal, paid.FeeMonthBp = "З комісією", 9_000_00, 190
+
+	build := func(debts ...domain.Debt) *state.DebtPlan {
+		t.Helper()
+		st := testStore(t)
+		if _, err := st.AddPlanFlow(ctx, store.PlanFlow{Name: "Зарплата", Kind: "income", Amount: 50_000_00,
+			Currency: money.UAH, Cadence: "month", FromDate: "2026-01-01", InvestBP: 2000}); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range debts {
+			id, err := st.AddDebt(ctx, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !d.IsCard() {
+				continue
+			}
+			if _, err := st.AddDebtMark(ctx, domain.DebtMark{DebtID: id, Date: today,
+				Balance: -8_000_00, StatementDue: 8_000_00, NonGrace: 5_000_00}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return mustState(t, New(st, testLogger())).Debt
+	}
+
+	card := domain.Debt{Name: "Картка", Kind: domain.DebtCard, Currency: money.UAH,
+		LimitAmount: 50_000_00, StatementDay: 15, APRBp: 4788, MinPaymentBp: 500}
+	if got := build(card, paid, free); got == nil || got.TotalUAH.Major() != 14_000 {
+		t.Errorf("під ставкою %+v, чекали 14 000: 5 000 картки й 9 000 розстрочки з комісією", got)
+	}
+	only := build(free)
+	if only == nil {
+		t.Fatal("блок боргу зник, хоч за розстрочкою ще платити")
+	}
+	if !only.TotalUAH.IsZero() || only.TopName != "" {
+		t.Errorf("безвідсоткова розстрочка під ставкою: %.2f, найдорожчий %q", only.TotalUAH.Major(), only.TopName)
+	}
+	if only.DueThisMonthUAH.Major() != 2_000 {
+		t.Errorf("обовʼязкове цього місяця %.2f, чекали 2 000", only.DueThisMonthUAH.Major())
 	}
 }
 

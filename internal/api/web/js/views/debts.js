@@ -886,13 +886,15 @@ function termsOf(d) {
 /** Рядок «Сьогодні»: борг як перше, що з'їдає гроші місяця. */
 export function debtOverviewHTML(s) {
   const d = (s || {}).debt;
-  if (!d || (!d.total_uah && !d.cards_watched)) return "";
+  // Коли боргів немає, бекенд не шле блока зовсім. Нуль «під ставкою» ним не
+  // є: з картки чи розстрочки без комісії однаково треба платити цього місяця.
+  if (!d) return "";
   return `<div class="card"><h2 class="h-row">Борг ${infoBtn("debts")}</h2>
     <div class="tiles flush">
       ${tile("Під ставкою", fmtUAH(d.total_uah || 0),
     `<div class="sub">${d.top_name
       ? `найдорожчий — ${esc(d.top_name)} під ${pct(d.top_rate_pct)}`
-      : "пільговий оборот не рахується: він нічого не коштує, доки закритий вчасно"}</div>`,
+      : "пільговий оборот і розстрочки без комісії не рахуються: вони нічого не коштують"}</div>`,
     { tone: d.total_uah ? "t-danger" : "t-ok" })}
       ${tile("Обовʼязкове цього місяця", fmtUAH(d.due_this_month_uah || 0),
     `<div class="sub">уже відняте від грошей місяця</div>`)}

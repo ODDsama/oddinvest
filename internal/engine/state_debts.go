@@ -168,8 +168,10 @@ func debtCoverUAH(debts []domain.Debt, marks []domain.DebtMark,
 //
 // СКІЛЬКИ БОРГУ — це не «скільки я винен», а «скільки з того під
 // ставкою». Пільговий оборот картки не рахується (шапка файла й міграція
-// 0045), тож на здоровому місяці TotalUAH дорівнює нулю навіть за живої
-// картки. Щоб це не читалось як «боргів немає», поруч іде CardsWatched.
+// 0045), розстрочка без комісії — теж: грошей вона не коштує. Тож на
+// здоровому місяці TotalUAH дорівнює нулю навіть за живої картки. Щоб це не
+// читалось як «боргів немає», поруч іде CardsWatched, а блок лишається, доки
+// є жива розстрочка: її платіж стоїть в обовʼязковому.
 //
 // СКІЛЬКИ ВІДДАНО ПОНАД ОБОВʼЯЗКОВЕ рахується ЛИШЕ по розстрочках, і це
 // не спрощення, а межа знання. Платіж на картку — одна операція, у якій
@@ -185,6 +187,7 @@ func buildDebtPlan(src *sources, debts []domain.Debt, marks []domain.DebtMark,
 	}
 	out := &state.DebtPlan{}
 	inst := map[int64]bool{}
+	liveInst := false
 	for _, d := range debts {
 		if d.Closed() {
 			continue
@@ -208,6 +211,10 @@ func buildDebtPlan(src *sources, debts []domain.Debt, marks []domain.DebtMark,
 				}
 			}
 			if balance <= 0 {
+				continue
+			}
+			liveInst = true
+			if d.FeeMonthBp <= 0 {
 				continue
 			}
 		}
@@ -281,7 +288,7 @@ func buildDebtPlan(src *sources, debts []domain.Debt, marks []domain.DebtMark,
 	}
 	out.Exit = buildDebtExit(debts, marks, ops, set, src, rates, today)
 	out.Cards = buildDebtCards(debts, marks, ops, rates, today)
-	if out.TotalUAH.Major() == 0 && out.CardsWatched == 0 && out.Exit == nil {
+	if out.TotalUAH.Major() == 0 && out.CardsWatched == 0 && !liveInst && out.Exit == nil {
 		return nil
 	}
 	return out
@@ -809,10 +816,10 @@ func debtOwed(src *sources, d domain.Debt, today domain.Date) int64 {
 // debtOwedUAH — скільки винен УСЬОГО, грн-екв.: і те, на що нараховують, і
 // пільговий борг картки.
 //
-// Ширше за DebtPlan.TotalUAH навмисно, і це не розбіжність. Черга
-// погашення питає «що коштує грошей», тож пільговий оборот у неї не йде;
-// чистий капітал питає «скільки в мене насправді», і для нього байдуже,
-// під яку ставку ти винен.
+// Ширше за DebtPlan.TotalUAH навмисно, і це не розбіжність. Те число
+// питає «що коштує грошей», тож пільговий оборот і розстрочки без комісії
+// в нього не йдуть; чистий капітал питає «скільки в мене насправді», і для
+// нього байдуже, під яку ставку ти винен.
 func debtOwedUAH(src *sources, rates fx.Rates, today domain.Date) float64 {
 	total := 0.0
 	for _, d := range src.debts {

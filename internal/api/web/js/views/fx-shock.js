@@ -145,7 +145,7 @@ function consequences(ctx, after) {
     : ""}
     ${goals}
     ${debtA.total_uah || debtB.total_uah
-    ? delta("Борг", debtA.total_uah, debtB.total_uah, fmtUAH)
+    ? delta("Борг під ставкою", debtA.total_uah, debtB.total_uah, fmtUAH)
       + `<div class="muted fine">${currency() === BOOK
         ? "Борг гривневий, тож у гривнях він не рухається — рухається те, скільки він важить проти капіталу."
         : `Гривневий борг у ${currency() === ALT ? "доларах" : "євро"} меншає разом із гривнею: у гривнях він той самий.`}</div>`
