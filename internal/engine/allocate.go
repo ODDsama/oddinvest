@@ -1309,6 +1309,16 @@ func allocTopUp(out *allocPlan, in topUpIn) float64 {
 	// його як є означало б віддати ту саму пʼятірку гривень двічі: спершу
 	// стелею, потім проходом, і розрив пішов би у мінус.
 	var spots []allocSpot
+	// Дозвіл місяця один на всі його надходження, тож відкладене раніше цього
+	// місяця з нього знято — тут для цілей, нижче для резерву. Інакше кожне
+	// наступне надходження діставало б увесь дозвіл заново.
+	goalsMoved := 0.0
+	for i := range in.goals {
+		// Закрита ціль дозволу не їсть — так само її минає GoalsFill.
+		if g := &in.goals[i]; g.DoneDate == "" {
+			goalsMoved += g.MovedUAH.Major()
+		}
+	}
 	// --- ярус 1: цілі, що не встигають ---
 	for i := range in.goals {
 		g := &in.goals[i]
@@ -1323,7 +1333,8 @@ func allocTopUp(out *allocPlan, in topUpIn) float64 {
 			continue
 		}
 		spots = append(spots, allocSpot{
-			goal: g.ID, rank: g.ShortMonthUAH.Major(), room: room, allow: g.FillFromUAH.Major(),
+			goal: g.ID, rank: g.ShortMonthUAH.Major(), room: room,
+			allow: g.FillFromUAH.Major() - math.Max(0, goalsMoved),
 		})
 	}
 	sortSpots(spots)
@@ -1370,13 +1381,14 @@ func allocTopUp(out *allocPlan, in topUpIn) float64 {
 	// РОЗРИВ, А НЕ СТЕЛЯ, у ролі кімнати: ребалансування питає «скільки ще
 	// бракує до цілі», і саме на це питання подушка тут і відповідає.
 	if in.reserve != nil {
-		// allow — ВАЛОВА стеля, як і в цілей: відняти вже взяте — робота
-		// того, хто ріже. Два різні правила відрахування на два приймачі
-		// розійшлися б на першій же правці.
+		// allow — стеля ДО цієї розкладки, як і в цілей: відняти взяте нею —
+		// робота того, хто ріже. Два різні правила відрахування на два
+		// приймачі розійшлися б на першій же правці.
 		if room := in.reserve.GapUAH.Major() - reserveTaken(out); room > 0.005 {
 			spots = append(spots, allocSpot{
 				rank: room, room: room,
-				allow: math.Min(in.allow.ReserveUAH, in.reserve.FillFromUAH.Major()),
+				allow: math.Min(in.allow.ReserveUAH,
+					in.reserve.FillFromUAH.Major()-math.Max(0, in.reserve.FillMovedUAH.Major())),
 			})
 		}
 	}

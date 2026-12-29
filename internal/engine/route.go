@@ -21,7 +21,7 @@
 // нога маршруту збігалася з POST /api/allocate на ту саму суму. Якщо він
 // колись упаде — хтось завів друге означення «куди йдуть ці гроші».
 //
-// # ПЕРЕНОС — ВІСІМ ЧИСЕЛ, А НЕ ДОКУМЕНТ
+// # ПЕРЕНОС — КІЛЬКА ЧИСЕЛ, А НЕ ДОКУМЕНТ
 //
 // Подія N мусить знати, що зробили події 1..N−1: подушка підросла, розрив
 // виду закрився, капітал змінився. Спокуса — копіювати документ і
@@ -33,6 +33,7 @@
 //
 //	Reserve.FillNowUAH    вирізка подушки        мінус вирізка; ЩОМІСЯЦЯ ЗАНОВО
 //	Reserve.FillMonthUAH  текст причини          щомісяця заново
+//	Reserve.FillMovedUAH  дозвіл місяця          плюс вирізка; щомісяця з нуля
 //	Reserve.GapUAH        текст причини          мінус вирізка, без скидання
 //	Rebalance[].CurrentUAH  spreadMonth          плюс витрачене в цьому виді
 //	CapitalUAH            kindMajor              плюс НОВІ гроші (див. нижче)
@@ -298,6 +299,9 @@ type routeCarry struct {
 	// його не видно. Читає його розкладка: другий прохід має право обійти
 	// темп і не має права обійти дозвіл.
 	fillFrom float64
+	// fillMoved — скільки з цього дозволу вже віддано: у поточному місяці —
+	// записане в документі, далі — вирізки попередніх ніг того самого місяця.
+	fillMoved float64
 	// fillOnly — скільки з fillMonth принесуть гроші «лише в резерв»
 	// (Reserve.FillOnlyUAH); теж своє на кожен місяць.
 	fillOnly float64
@@ -367,6 +371,7 @@ func newRouteCarry(doc *state.Doc, today domain.Date) *routeCarry {
 	if r := doc.Reserve; r != nil {
 		c.gapUAH, c.fillMonth, c.fillNow = r.GapUAH.Major(), r.FillMonthUAH.Major(), r.FillNowUAH.Major()
 		c.fillFrom, c.fillOnly = r.FillFromUAH.Major(), r.FillOnlyUAH.Major()
+		c.fillMoved = r.FillMovedUAH.Major()
 		// Надбавка, що вже сидить у цьому розриві. Без неї закриття позики
 		// в проході зняло б лише те, що наросло за прохід, а піднята з
 		// самого початку ціль лишилась би піднятою назавжди.
@@ -407,6 +412,7 @@ func (c *routeCarry) doc(carryInUAH float64) *state.Doc {
 		r := *c.base.Reserve
 		r.GapUAH, r.FillMonthUAH, r.FillNowUAH = state.Major(c.gapUAH, money.UAH), state.Major(c.fillMonth, money.UAH), state.Major(c.fillNow, money.UAH)
 		r.FillFromUAH, r.FillOnlyUAH = state.Major(c.fillFrom, money.UAH), state.Major(c.fillOnly, money.UAH)
+		r.FillMovedUAH = state.Major(c.fillMoved, money.UAH)
 		d.Reserve = &r
 	}
 	d.GoalsUAH = state.Major(c.goalsUAH, money.UAH)
@@ -505,7 +511,7 @@ func (c *routeCarry) enterMonth(m int, plans map[string]*state.MonthPlan,
 	// moved = 0: у місяці, який ще не настав, у подушку ще нічого не клали.
 	c.fillMonth, c.fillNow, c.fillFrom = reserveMonthShare(c.set, c.reserveUAH, mp, 0,
 		c.debtCaps, c.debtCover, c.loanInterest)
-	c.fillOnly = 0
+	c.fillOnly, c.fillMoved = 0, 0
 	if mp != nil {
 		c.fillOnly = mp.ReserveOnlyUAH.Major()
 	}
@@ -572,6 +578,7 @@ func (c *routeCarry) apply(p allocPlan) {
 		c.reserveUAH += v.Major()
 		c.gapUAH = math.Max(0, c.gapUAH-v.Major())
 		c.fillNow = math.Max(0, c.fillNow-v.Major())
+		c.fillMoved += v.Major()
 		// Нога подушки гасить і борг перед нею — те саме правило FIFO, що
 		// в reserveLoans: поповнення без явної привʼязки йде в позику.
 		// Інакше борг у проході не танув би ніколи, а він і є те, через що
@@ -601,6 +608,7 @@ func (c *routeCarry) apply(p allocPlan) {
 			}
 			c.goals[i].GapUAH = state.Major(math.Max(0, c.goals[i].GapUAH.Major()-gc.AmountUAH.Major()), money.UAH)
 			c.goals[i].FillNowUAH = state.Major(math.Max(0, c.goals[i].FillNowUAH.Major()-gc.AmountUAH.Major()), money.UAH)
+			c.goals[i].MovedUAH = c.goals[i].MovedUAH.Add(gc.AmountUAH)
 			break
 		}
 	}

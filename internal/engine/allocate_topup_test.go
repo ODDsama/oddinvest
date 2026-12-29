@@ -365,3 +365,52 @@ func TestAllocateOrdersFutureMoneyItself(t *testing.T) {
 		t.Errorf("на майбутні 1 000 ₴ мав піти кращий папір, маємо %+v", got.Lines)
 	}
 }
+
+// Дозвіл місяця — один на всі його надходження. Резерв бере решту останнім, і
+// доки пам'яті про вже віддане не було, кожне надходження діставало дозвіл
+// заново: місяць, з якого в резерв можна 300 ₴, віддавав по 300 з кожного.
+func TestTopUpReserveAllowanceIsPerMonth(t *testing.T) {
+	doc := tailDoc(15, &state.Reserve{GapUAH: uahOf(60000), FillFromUAH: uahOf(300)})
+	doc.Settings = routeSettings(10000, 6, 1)
+	// Папір недосяжний, тож решта є в кожного надходження.
+	got := buildRoute(doc, []suggestion{bondSug("UA0001", 50000, money.UAH)},
+		routeInc("nord", money.UAH,
+			routeFlow("2026-08-28", 1900, "UA0001"), routeFlow("2026-08-30", 1900, "UA0002"),
+			routeFlow("2026-09-10", 1900, "UA0003"), routeFlow("2026-09-20", 1900, "UA0004")),
+		routePlans(300), nil, allocRates, npfOne, nil, routeToday)
+	byMonth := map[string]float64{}
+	for _, leg := range got.Legs {
+		if leg.Reserve != nil {
+			byMonth[leg.Date[:7]] += leg.Reserve.AmountUAH.Major()
+		}
+	}
+	if byMonth["2026-08"] != 300 || byMonth["2026-09"] != 300 {
+		t.Errorf("у резерв %v, чекали по 300 — дозвіл місяця", byMonth)
+	}
+	// Те саме в розкладці: уже відкладене цього місяця дозвіл зменшує.
+	doc.Reserve.FillMovedUAH = uahOf(200)
+	if p := allocTail(doc, 1900, AllocAllow{ReserveUAH: 1900}); p.Reserve == nil || p.Reserve.AmountUAH.Major() != 100 {
+		t.Errorf("резерв узяв %+v, а з 300 дозволених 200 уже відкладено", p.Reserve)
+	}
+}
+
+// Дзеркало для цілі, що не встигає: дозвіл той самий за природою.
+func TestTopUpGoalAllowanceIsPerMonth(t *testing.T) {
+	goal := state.Goal{ID: 1, Name: "Авто", Currency: money.UAH, DueDate: "2027-06-01",
+		GapUAH: uahOf(500_000), ShortMonthUAH: uahOf(30_000), FillFromUAH: uahOf(300)}
+	doc := tailDoc(15, nil)
+	doc.Goals = []state.Goal{goal}
+	got := buildRoute(doc, []suggestion{bondSug("UA0001", 50000, money.UAH)},
+		routeInc("nord", money.UAH,
+			routeFlow("2026-08-28", 1900, "UA0001"), routeFlow("2026-08-30", 1900, "UA0002")),
+		routePlans(300), nil, allocRates, npfOne, nil, routeToday)
+	if sum := got.Legs[0].GoalsUAH.Major() + got.Legs[1].GoalsUAH.Major(); sum != 300 {
+		t.Errorf("у ціль %.2f за місяць, чекали дозволені 300", sum)
+	}
+	// Рух закритої цілі дозволу не займає.
+	doc.Goals[0].MovedUAH = uahOf(200)
+	doc.Goals = append(doc.Goals, state.Goal{ID: 2, DoneDate: "2026-08-20", MovedUAH: uahOf(50)})
+	if p := allocTail(doc, 1900, AllocAllow{GoalsUAH: 1900}); p.GoalsUAH.Major() != 100 {
+		t.Errorf("ціль узяла %.2f, а з 300 дозволених 200 уже відкладено", p.GoalsUAH.Major())
+	}
+}
