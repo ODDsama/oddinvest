@@ -507,25 +507,26 @@ func TestProjectionColumnsShareUnit(t *testing.T) {
 // гривні реальна дохідність може бути на боці долара.
 func TestReinvestRanksByRealReturn(t *testing.T) {
 	srv, st := testServer(t)
+	year := func(n int) domain.Date { return domain.NewDate(time.Now().AddDate(n, 0, 0)) }
 
 	uahHigh := nbu.Security{
 		Bond: domain.Bond{ISIN: "UA0000000001", Nominal: money.New(100000, money.UAH),
-			RateBP: 1600, Maturity: "2029-07-15", Descr: "гривневий 16%"},
+			RateBP: 1600, Maturity: year(3), Descr: "гривневий 16%"},
 		Payments: []domain.Payment{
-			{ISIN: "UA0000000001", PayDate: "2027-07-15", Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
-			{ISIN: "UA0000000001", PayDate: "2028-07-15", Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
-			{ISIN: "UA0000000001", PayDate: "2029-07-15", Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
-			{ISIN: "UA0000000001", PayDate: "2029-07-15", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+			{ISIN: "UA0000000001", PayDate: year(1), Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
+			{ISIN: "UA0000000001", PayDate: year(2), Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
+			{ISIN: "UA0000000001", PayDate: year(3), Type: domain.PayCoupon, PerBond: money.New(16000, money.UAH)},
+			{ISIN: "UA0000000001", PayDate: year(3), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		},
 	}
 	usdLow := nbu.Security{
 		Bond: domain.Bond{ISIN: "UA0000000002", Nominal: money.New(100000, money.USD),
-			RateBP: 400, Maturity: "2029-07-15", Descr: "доларовий 4%"},
+			RateBP: 400, Maturity: year(3), Descr: "доларовий 4%"},
 		Payments: []domain.Payment{
-			{ISIN: "UA0000000002", PayDate: "2027-07-15", Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
-			{ISIN: "UA0000000002", PayDate: "2028-07-15", Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
-			{ISIN: "UA0000000002", PayDate: "2029-07-15", Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
-			{ISIN: "UA0000000002", PayDate: "2029-07-15", Type: domain.PayRedemption, PerBond: money.New(100000, money.USD)},
+			{ISIN: "UA0000000002", PayDate: year(1), Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
+			{ISIN: "UA0000000002", PayDate: year(2), Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
+			{ISIN: "UA0000000002", PayDate: year(3), Type: domain.PayCoupon, PerBond: money.New(4000, money.USD)},
+			{ISIN: "UA0000000002", PayDate: year(3), Type: domain.PayRedemption, PerBond: money.New(100000, money.USD)},
 		},
 	}
 	if err := st.ReplaceDirectory(context.Background(), []nbu.Security{uahHigh, usdLow}, time.Now()); err != nil {
@@ -837,10 +838,11 @@ func TestFundOpsFlowToState(t *testing.T) {
 			t.Fatalf("операція фонду: %d %s", resp.StatusCode, b)
 		}
 	}
-	add(`{"date":"2026-06-05","fund":"Inzhur REIT","kind":"buy","qty":92,"amount":"1010.16","broker":"inzhur"}`)
-	add(`{"date":"2026-07-01","fund":"Inzhur REIT","kind":"buy","qty":86,"amount":"955.93","broker":"inzhur"}`)
-	add(`{"date":"2026-07-10","fund":"Inzhur REIT","kind":"dividend","amount":"16.62","tax":"2.33","broker":"inzhur"}`)
-	add(`{"date":"2026-07-20","fund":"Inzhur REIT","kind":"sell","qty":64,"amount":"709.60","tax":"1.58","broker":"inzhur"}`)
+	day := func(n int) string { return string(domain.NewDate(time.Now()).AddDays(-n)) }
+	add(`{"date":"` + day(55) + `","fund":"Inzhur REIT","kind":"buy","qty":92,"amount":"1010.16","broker":"inzhur"}`)
+	add(`{"date":"` + day(29) + `","fund":"Inzhur REIT","kind":"buy","qty":86,"amount":"955.93","broker":"inzhur"}`)
+	add(`{"date":"` + day(20) + `","fund":"Inzhur REIT","kind":"dividend","amount":"16.62","tax":"2.33","broker":"inzhur"}`)
+	add(`{"date":"` + day(10) + `","fund":"Inzhur REIT","kind":"sell","qty":64,"amount":"709.60","tax":"1.58","broker":"inzhur"}`)
 
 	var got struct {
 		FundsUAH float64 `json:"funds_uah"`
@@ -1886,7 +1888,7 @@ func TestTaxExcludesRedemptions(t *testing.T) {
 	var d struct {
 		GrossUAH float64 `json:"gross_uah"`
 	}
-	_, b := do(t, "GET", srv.URL+"/api/tax?from=2000-01-01&to=2030-01-01", "")
+	_, b := do(t, "GET", srv.URL+"/api/tax?from=2000-01-01&to=2099-12-31", "")
 	if err := json.Unmarshal([]byte(b), &d); err != nil {
 		t.Fatalf("tax: %v: %s", err, b)
 	}

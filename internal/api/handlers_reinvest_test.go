@@ -138,13 +138,14 @@ func TestReinvestDemotesPapersNotPlacedInAYear(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
 	const fresh, stale = "UA4000239016", "UA4000227748"
+	redeem := domain.NewDate(time.Now()).AddDays(580)
 	bond := func(isin string, rateBP int64, coupon int64) nbu.Security {
 		return nbu.Security{
 			Bond: domain.Bond{ISIN: isin, Nominal: money.New(100000, money.UAH),
-				RateBP: rateBP, Maturity: "2028-03-17"},
+				RateBP: rateBP, Maturity: redeem},
 			Payments: []domain.Payment{
-				{ISIN: isin, PayDate: "2028-03-17", Type: domain.PayCoupon, PerBond: money.New(coupon, money.UAH)},
-				{ISIN: isin, PayDate: "2028-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+				{ISIN: isin, PayDate: redeem, Type: domain.PayCoupon, PerBond: money.New(coupon, money.UAH)},
+				{ISIN: isin, PayDate: redeem, Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 			},
 		}
 	}

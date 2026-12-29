@@ -71,11 +71,15 @@ func TestSummaryInReportCurrency(t *testing.T) {
 	// І той самий курс на день купівлі: зведений результат у доларах
 	// перекладає кожен потік курсом ЙОГО дати й мовчить, коли курсу
 	// бракує хоч на один (усе або нічого, engine/state_xirr.go).
-	if err := st.SaveRate(context.Background(), "USD", 441234, "2026-07-01"); err != nil {
+	//
+	// День купівлі — від сьогодні: за фіксованого дохідність лота з роками
+	// падає, і того дня, коли вона рівна знеціненню, реальна ставка — нуль.
+	bought := domain.NewDate(time.Now()).AddDays(-182)
+	if err := st.SaveRate(context.Background(), "USD", 441234, bought); err != nil {
 		t.Fatal(err)
 	}
 	resp, body := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":5,"price_per_bond":"995.00","buy_date":"2026-07-01","channel":"Дія"}`)
+		`{"isin":"UA4000227748","qty":5,"price_per_bond":"995.00","buy_date":"`+string(bought)+`","channel":"Дія"}`)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, body)
 	}
@@ -87,8 +91,8 @@ func TestSummaryInReportCurrency(t *testing.T) {
 	// Сертифікат по 10 ₴: найкраща порада мусить бути по кишені виплаті,
 	// інакше задача мовчить.
 	for _, op := range []domain.FundOp{
-		{Date: "2026-07-01", Fund: "Тест", Kind: domain.FundBuy, Qty: 10_000, Amount: 100_000_00, Currency: "UAH"},
-		{Date: "2026-07-10", Fund: "Тест", Kind: domain.FundDividend, Amount: 2_000_00, Currency: "UAH"},
+		{Date: bought, Fund: "Тест", Kind: domain.FundBuy, Qty: 10_000, Amount: 100_000_00, Currency: "UAH"},
+		{Date: bought.AddDays(9), Fund: "Тест", Kind: domain.FundDividend, Amount: 2_000_00, Currency: "UAH"},
 	} {
 		if _, err := st.AddFundOp(context.Background(), op); err != nil {
 			t.Fatal(err)

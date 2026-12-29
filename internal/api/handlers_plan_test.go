@@ -371,7 +371,7 @@ func TestPlanTimelineDoc(t *testing.T) {
 	do(t, "POST", srv.URL+"/api/plan/actions",
 		`{"date":"2026-12-15","type":"lock","amount":"50000.00","rate_pct":"20","months":24,"name":"MilTech"}`)
 	if resp, body := do(t, "PUT", srv.URL+"/api/settings",
-		`{"goal_amount_uah":"1000000","goal_date":"2030-01-01"}`); resp.StatusCode != http.StatusNoContent {
+		`{"goal_amount_uah":"1000000","goal_date":"`+time.Now().AddDate(3, 0, 0).Format("2006-01-02")+`"}`); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("put settings: %d %s", resp.StatusCode, body)
 	}
 	if resp, body := do(t, "POST", srv.URL+"/api/lots",

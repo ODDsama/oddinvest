@@ -24,20 +24,22 @@ import (
 // вищою ставкою і є тією альтернативою.
 func switchSeed(t *testing.T, st *store.Store) {
 	t.Helper()
+	coupon := seedMaturity()
+	redeem := coupon.AddDays(366)
 	mine := domain.Bond{ISIN: "UA4000227748", Nominal: money.New(100_000, money.UAH),
-		RateBP: 1000, Maturity: "2028-03-17", Descr: "мій папір"}
+		RateBP: 1000, Maturity: redeem, Descr: "мій папір"}
 	better := domain.Bond{ISIN: "UA4000239040", Nominal: money.New(100_000, money.UAH),
-		RateBP: 1800, Maturity: "2028-03-17", Descr: "те, що дають зараз"}
+		RateBP: 1800, Maturity: redeem, Descr: "те, що дають зараз"}
 	secs := []nbu.Security{
 		{Bond: mine, Payments: []domain.Payment{
-			{ISIN: mine.ISIN, PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(10_000, money.UAH)},
-			{ISIN: mine.ISIN, PayDate: "2028-03-17", Type: domain.PayCoupon, PerBond: money.New(10_000, money.UAH)},
-			{ISIN: mine.ISIN, PayDate: "2028-03-17", Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
+			{ISIN: mine.ISIN, PayDate: coupon, Type: domain.PayCoupon, PerBond: money.New(10_000, money.UAH)},
+			{ISIN: mine.ISIN, PayDate: redeem, Type: domain.PayCoupon, PerBond: money.New(10_000, money.UAH)},
+			{ISIN: mine.ISIN, PayDate: redeem, Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
 		}},
 		{Bond: better, Payments: []domain.Payment{
-			{ISIN: better.ISIN, PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(18_000, money.UAH)},
-			{ISIN: better.ISIN, PayDate: "2028-03-17", Type: domain.PayCoupon, PerBond: money.New(18_000, money.UAH)},
-			{ISIN: better.ISIN, PayDate: "2028-03-17", Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
+			{ISIN: better.ISIN, PayDate: coupon, Type: domain.PayCoupon, PerBond: money.New(18_000, money.UAH)},
+			{ISIN: better.ISIN, PayDate: redeem, Type: domain.PayCoupon, PerBond: money.New(18_000, money.UAH)},
+			{ISIN: better.ISIN, PayDate: redeem, Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
 		}},
 	}
 	if err := st.ReplaceDirectory(t.Context(), secs, time.Now()); err != nil {
@@ -91,9 +93,7 @@ func TestSwitchEmptyPortfolio(t *testing.T) {
 func TestSwitchThresholdForHeldPaper(t *testing.T) {
 	srv, st := testServer(t)
 	switchSeed(t, st)
-	if resp, body := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":5,"price_per_bond":"995.00","buy_date":"2026-07-01","channel":"Дія"}`,
-	); resp.StatusCode != http.StatusCreated {
+	if resp, body := do(t, "POST", srv.URL+"/api/lots", seedLot(5, "995.00")); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("додавання лота: %d %s", resp.StatusCode, body)
 	}
 

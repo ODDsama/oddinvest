@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/payoff"
@@ -12,12 +13,13 @@ import (
 // Наскрізь через HTTP: три стратегії, чутливість і пільговий блок.
 func TestPayoffEndpoint(t *testing.T) {
 	srv, _ := testServer(t)
+	first := domain.NewDate(time.Now()).AddMonthsClamp(-3)
 	card := addDebt(t, srv.URL, `{"name":"ПРУТ","kind":"card","currency":"UAH",
 		"limit":"200000","statement_day":"30","apr_pct":"47.88","apr_overdue_pct":"62",
 		"min_payment_pct":"3","late_fee":"100"}`)
 	addDebt(t, srv.URL, `{"name":"Холодильник","kind":"installment","currency":"UAH",
 		"card_id":"`+did(card)+`","principal":"30000","payments_total":"9",
-		"first_payment_date":"2026-09-30","fee_month_pct":"1.99"}`)
+		"first_payment_date":"`+string(first)+`","fee_month_pct":"1.99"}`)
 	if resp, out := do(t, "POST", srv.URL+"/api/debt-marks",
 		`{"debt_id":"`+did(card)+`","balance":"5000","statement_due":"12000","non_grace":"4000"}`); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("звірка: %d %s", resp.StatusCode, out)
