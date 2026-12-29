@@ -11,6 +11,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"maps"
 	"math"
 	"sort"
 	"time"
@@ -228,6 +229,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// у своїй валюті, а не в грн-еквіваленті.
 	depositBodyByCur := map[string]float64{}
 	depositsAccruedUAH := 0.0
+	depositsAccrued := map[string]float64{} // те саме нативно, за ключем вкладу
 	// Зведена реальна ставка вкладів, зважена тілом. Рахується тут, у
 	// єдиному циклі по вкладах, а не окремим проходом: формула та сама, що
 	// в api/handlers_deposits.go і в реінвест-помічнику (domain.NetRate далі
@@ -319,6 +321,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 				av := float64(u.Amount()) / 100
 				depositsUAH += av
 				depositsAccruedUAH += av
+				depositsAccrued[dep.SyntheticISIN()] = float64(acc) / 100
 				depositsUAHByCur[dep.Currency] = depositsUAHByCur[dep.Currency].Add(state.Major(av, dep.Currency))
 			}
 		}
@@ -867,7 +870,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	capital := state.Capital{
 		BondsUAH:        state.Minor(bnd.NominalUAH+acc.TotalMinor, money.UAH),
 		BondsAccruedUAH: state.Minor(acc.TotalMinor, money.UAH),
-		// Накопичені відсотки вкладів — у DepositsUAH; окремо для проєкції.
+		// Накопичені відсотки вкладів — у DepositsUAH; окремо для дельти.
 		DepositsAccruedUAH: state.Major(depositsAccruedUAH, money.UAH),
 		FundsUAH:           state.Major(fundsUAH, money.UAH), DepositsUAH: state.Major(depositsUAH, money.UAH), ReserveUAH: state.Major(reserveUAH, money.UAH),
 		GoalsUAH:   state.Major(goals.UAH, money.UAH),
@@ -935,12 +938,15 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// інструментів одразу, і серед сотні локальних змінних цього не було
 	// видно — саме тому сюди роками не потрапляли то вклади, то фонди.
 	_, cardDue0 := debtDueParts(src, rates, today, 0)
+	accruedByISIN := maps.Clone(acc.ByISIN)
+	maps.Copy(accruedByISIN, depositsAccrued)
 	prjIn := projectionInput{
 		Capital: capital, Cashflow: withoutEarmarked(ownCashflow, termDeposits), Settings: settings,
 		Milestones:       src.milestones,
 		NominalByCur:     nominalByCur,
 		ParByISIN:        parByISIN(hold, today),
 		DepositBodyByCur: depositBodyByCur,
+		AccruedByISIN:    accruedByISIN,
 		AccumByCur:       fnd.Accum, DistByCur: fnd.Dist,
 		// НПФ окремим входом, а не влитий у AccumByCur: рукав мусить
 		// отримати їх обидва, але злиття двох мап — робота фабрики, і

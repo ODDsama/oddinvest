@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"math"
 	"testing"
+	"time"
 
 	money "github.com/Rhymond/go-money"
 
@@ -119,6 +121,69 @@ func TestOutlookScopeAllAddsOnlyOutside(t *testing.T) {
 			t.Fatalf("міс %d: резерв змінив дохід", a.Month)
 		}
 	}
+}
+
+// Накопичений купон стоїть у старті, а приходить один раз — разом із
+// купоном. Доти старт був без нього, і перший місяць показував «наросло» з
+// мінусом: гроші, що вже є в капіталі, зникали до дати виплати.
+func TestOutlookAccruedIsPaidOnce(t *testing.T) {
+	const isin = "UA4000000001"
+	in := mixedInput(t)
+	pay := func(date domain.Date, typ domain.PayType, minor int64) domain.CashflowItem {
+		return domain.CashflowItem{ISIN: isin, Date: date, Type: typ, Amount: money.New(minor, money.UAH)}
+	}
+	in.Cashflow = []domain.CashflowItem{pay("2026-10-15", domain.PayCoupon, 4_000_00),
+		pay("2027-04-15", domain.PayCoupon, 4_000_00), pay("2027-04-15", domain.PayRedemption, 50_000_00)}
+	bare := buildOutlook(projectionTap{in: in}, 24, OutlookPortfolio)
+	wasGoal := goalYM(in)
+
+	const accrued = 2_000.0
+	in.Capital.BondsUAH = state.Major(50_000+accrued, money.UAH)
+	in.AccruedByISIN = map[string]float64{isin: accrued}
+	doc := buildOutlook(projectionTap{in: in}, 24, OutlookPortfolio)
+	near(t, "старт", doc.Points[0].Amount.Major()-bare.Points[0].Amount.Major(), accrued)
+	near(t, "лінія починається зі старту", doc.Points[0].Amount.Major(), doc.Start.Major())
+	if g := doc.Points[1].Gain.Major(); g < 0 {
+		t.Errorf("за перший місяць наросло %.2f", g)
+	}
+	for m := 3; m <= 24; m++ {
+		if a, b := doc.Points[m].Amount.Major(), bare.Points[m].Amount.Major(); math.Abs(a-b) > 0.01 {
+			t.Fatalf("міс %d, купон уже прийшов: %.2f, а без накопиченого в старті %.2f", m, a, b)
+		}
+	}
+	if g := goalYM(in); g != wasGoal {
+		t.Errorf("дата мети %d → %d: від того, де лежить купон, вона не залежить", wasGoal, g)
+	}
+}
+
+// «Усі гроші» починаються рівно з плитки «Капітал» — на справжньому
+// портфелі, де купон і відсотки вкладу вже наросли, а вклад резерву стоїть
+// самим тілом.
+func TestOutlookStartsFromCapital(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	own := reserveLot(today.AddDays(-5))
+	own.IsReserve = false
+	if _, err := st.AddLot(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	for _, reserve := range []bool{false, true} {
+		if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: money.UAH, Principal: 100_000_00,
+			RateBP: 1500, OpenDate: today.AddDays(-100), MaturityDate: today.AddDays(200),
+			Payout: domain.PayoutEnd, TaxBP: domain.TaxBPByLaw, IsReserve: reserve}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := mustState(t, e)
+	if doc.AccruedUAH.Major() <= 0 || doc.DepositsAccruedUAH.Major() <= 0 {
+		t.Fatalf("накопиченого немає (%v, %v) — тест нічого не перевіряє", doc.AccruedUAH, doc.DepositsAccruedUAH)
+	}
+	look, err := e.BuildOutlook(ctx, time.Now(), OutlookAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	near(t, "старт", look.Start.Major(), doc.CapitalUAH.Major())
+	near(t, "нульова точка", look.Points[0].Amount.Major(), doc.CapitalUAH.Major())
 }
 
 // Повзунок на «пропорція»: нові гроші — рівно за частками стратегії. Без

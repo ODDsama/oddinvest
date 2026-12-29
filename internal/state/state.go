@@ -526,8 +526,7 @@ type Doc struct {
 	FXWindow []FXWindowRow `json:"fx_window,omitempty"`
 
 	// AccruedUAH — накопичений купонний дохід на сьогодні, грн-екв.:
-	// зароблено, але ще не виплачено. У проєкції НЕ додається (там майбутні
-	// купони враховані повністю). NBURefreshedAt — коли востаннє успішно
+	// зароблено, але ще не виплачено. NBURefreshedAt — коли востаннє успішно
 	// оновлювався довідник НБУ (ISO), щоб ловити тиху несвіжість даних.
 	AccruedUAH Money `json:"accrued_uah,omitzero"`
 	// DepositsAccruedUAH — те саме для вкладів: нетто-відсотки, нараховані

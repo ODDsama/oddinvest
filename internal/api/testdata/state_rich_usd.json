@@ -947,7 +947,7 @@
   "projection": [
     {
       "years": 1,
-      "contributed": 33421.76,
+      "contributed": 33454.32,
       "with_reinvest": 34385.59,
       "with_reinvest_actual": 27704.74,
       "income_monthly": 137.01,
@@ -955,7 +955,7 @@
     },
     {
       "years": 3,
-      "contributed": 78576.51,
+      "contributed": 78609.08,
       "with_reinvest": 84584.59,
       "with_reinvest_actual": 64954.06,
       "income_monthly": 283.25,
@@ -963,7 +963,7 @@
     },
     {
       "years": 5,
-      "contributed": 118435.09,
+      "contributed": 118467.66,
       "with_reinvest": 131780.39,
       "with_reinvest_actual": 99661.02,
       "income_monthly": 327.49,
@@ -971,15 +971,15 @@
     },
     {
       "years": 10,
-      "contributed": 197704.9,
+      "contributed": 197737.47,
       "with_reinvest": 238581.69,
       "with_reinvest_actual": 177986.33,
       "income_monthly": 602.44,
       "income_monthly_actual": 448.54
     }
   ],
-  "projection_rate_pct": 4.13,
-  "projection_rate_real_pct": 4.13,
+  "projection_rate_pct": 4.14,
+  "projection_rate_real_pct": 4.14,
   "plan_provides_uah": 158.65,
   "forecast": {
     "date": "2029-10-15",
@@ -1202,17 +1202,17 @@
       "points": [
         {
           "month": 0,
-          "plan": 8446.8,
-          "optimistic": 8446.8,
-          "pessimistic": 8446.8,
-          "actual": 8446.8
+          "plan": 8479.37,
+          "optimistic": 8479.37,
+          "pessimistic": 8479.37,
+          "actual": 8479.37
         },
         {
           "month": 3,
-          "plan": 14950.29,
-          "optimistic": 15037.27,
-          "pessimistic": 14867.36,
-          "actual": 13271.06
+          "plan": 14954.95,
+          "optimistic": 15041.97,
+          "pessimistic": 14871.98,
+          "actual": 13275.71
         },
         {
           "month": 6,
@@ -1455,7 +1455,7 @@
       "currency": "UAH",
       "amount_native": 1500000,
       "amount_uah": 33995.57,
-      "done_pct": 24.8,
+      "done_pct": 24.9,
       "due_date": "2027-08-19",
       "months_left": 13,
       "required_monthly": 1961.53,
@@ -1470,7 +1470,7 @@
       "currency": "USD",
       "amount_native": 75000,
       "amount_uah": 75000,
-      "done_pct": 11.2,
+      "done_pct": 11.3,
       "plan_months": 473,
       "plan_date": "2065-12-15",
       "actual_months": 43,

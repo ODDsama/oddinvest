@@ -60,9 +60,8 @@ type riskPhase struct {
 	// зароблені, але ще не виплачені.
 	//
 	// У КАПІТАЛІ він є (рішення власника 2026-09-22: облігації оцінюються
-	// «номінал + накопичений купон», як і в XIRR), а в СТАРТІ ПРОЄКЦІЙ —
-	// ні: у симуляції майбутні купони враховані повністю, тож додавання
-	// його туди було б подвійним рахунком (state_projection.go віднімає).
+	// «номінал + накопичений купон», як і в XIRR), і старт проєкцій — той
+	// самий капітал: там перший купон менший рівно на це число.
 	AccruedUAH int64
 }
 
@@ -73,6 +72,9 @@ type accrued struct {
 	// ByCur — те саме по валюті ПАПЕРУ, мінорні грн-екв.: купон доларового
 	// паперу — доларова експозиція нарівні з його номіналом.
 	ByCur map[string]int64
+	// ByISIN — те саме по паперу, НАТИВНО й у мажорних: проєкція віднімає
+	// його від найближчого купона саме цього паперу.
+	ByISIN map[string]float64
 }
 
 // accruedOf — одне означення накопиченого купона на капітал і на картку
@@ -80,7 +82,7 @@ type accrued struct {
 // правило, що й для номіналу), інакше капітал складав би номінал одних
 // лотів із купоном інших.
 func accruedOf(hold domain.Holdings, pays []domain.Payment, today domain.Date, rates fx.Rates) accrued {
-	out := accrued{ByCur: map[string]int64{}}
+	out := accrued{ByCur: map[string]int64{}, ByISIN: map[string]float64{}}
 	for _, l := range hold.Lots {
 		if !l.Held() {
 			continue
@@ -89,10 +91,11 @@ func accruedOf(hold domain.Holdings, pays []domain.Payment, today domain.Date, r
 		if err != nil || acc == nil || acc.IsZero() {
 			continue
 		}
-		cur := acc.Currency().Code
-		if u, err := fx.ToUAH(domain.MoneyForQty(acc, l.Remaining, l.ISIN), rates); err == nil {
+		cur, sum := acc.Currency().Code, domain.MoneyForQty(acc, l.Remaining, l.ISIN)
+		if u, err := fx.ToUAH(sum, rates); err == nil {
 			out.TotalMinor += u.Amount()
 			out.ByCur[cur] += u.Amount()
+			out.ByISIN[l.ISIN] += float64(sum.Amount()) / 100
 		}
 	}
 	return out

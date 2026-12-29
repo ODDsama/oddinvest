@@ -18,6 +18,7 @@
 package engine
 
 import (
+	"maps"
 	"math"
 	"sort"
 
@@ -75,6 +76,9 @@ type projectionInput struct {
 	// там за ціною, а гасяться за номіналом (parByISIN).
 	ParByISIN        map[string]float64
 	DepositBodyByCur map[string]float64
+	// AccruedByISIN — накопичений купон паперу чи відсотки вкладу, нативно,
+	// мажорні: та сама частина наступної виплати, що вже стоїть у Capital.
+	AccruedByISIN map[string]float64
 	// AccumByCur / DistByCur — позиції фондів. У замкнений капітал
 	// (NominalByCur + DepositBodyByCur) сертифікати не входять узагалі:
 	// накопичувальні ростуть, розподільні платять власною ставкою, і
@@ -227,6 +231,9 @@ type sleeveFactory struct {
 	share  map[string]float64
 	coupon map[string]map[int]float64
 	redeem map[string]map[int]float64
+	// accrued — накопичене на старті, валюта → сума: лежить у замкненому,
+	// доки не прийде виплата, частиною якої воно є.
+	accrued map[string]float64
 	// terminalUAH — куди прийде гривнева ставка; glideYears — за скільки
 	// років вона туди сповзе. Валютні рукави лишаються на своїй ставці.
 	terminalUAH float64
@@ -492,6 +499,7 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 		share:       map[string]float64{},
 		coupon:      map[string]map[int]float64{},
 		redeem:      map[string]map[int]float64{},
+		accrued:     map[string]float64{},
 		terminalUAH: defaultTerminalRatePct,
 		glideYears:  defaultGlideYears,
 	}
@@ -506,7 +514,12 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 	// давала б нічого й не зникала. Її потік народжується в кошику Dist і
 	// живе весь горизонт; лишити тут ще й оцінку означало б порахувати
 	// перший рік двічі.
-	for _, cf := range in.Cashflow {
+	//
+	// НАКОПИЧЕНЕ — ТІЛО, ЯКЕ ПОВЕРНЕ НАСТУПНА ВИПЛАТА. Воно вже зароблене й
+	// стоїть у капіталі, тож у старті є, а доходом першої виплати стає лише
+	// решта: разом вони дають рівно купон, і вдруге його не порахує ніхто.
+	left := maps.Clone(in.AccruedByISIN)
+	for _, cf := range in.Cashflow { // за датою, тож перша виплата — найближча
 		if domain.IsFundISIN(cf.ISIN) {
 			continue
 		}
@@ -529,6 +542,12 @@ func newSleeveFactory(in projectionInput) sleeveFactory {
 		}
 		amt := float64(cf.Amount.Amount()) / 100
 		if cf.Type != domain.PayRedemption {
+			if a := min(left[cf.ISIN], amt); a > 0 {
+				left[cf.ISIN] -= a
+				f.accrued[cur] += a
+				add(f.redeem, a)
+				amt -= a
+			}
 			add(f.coupon, amt)
 			continue
 		}
@@ -765,7 +784,7 @@ func (f sleeveFactory) build(contribTotal, ratePP float64) []domain.Sleeve {
 		// за природою, замкнене не росте за побудовою. Розподільний
 		// платив облігаційною ставкою замість власної — і лише рік, доки
 		// вистачало оцінки календаря. Обидва пішли у власні кошики.
-		nom := float64(in.NominalByCur[cur])/100 + in.DepositBodyByCur[cur]
+		nom := float64(in.NominalByCur[cur])/100 + in.DepositBodyByCur[cur] + f.accrued[cur]
 		// НПФ додається до того самого кошика: він накопичувальний за
 		// природою. Різницю несе сам елемент (Locked), а не окремий список —
 		// рости й закриватись на CloseM він мусить як усі, і лише продати
@@ -976,12 +995,11 @@ func projectionSpreads(set *state.SettingsDoc) (ratePP, devalPP float64) {
 	return ratePP, devalPP
 }
 
-// projectionStart — із чого стартує проєкція: капітал без резерву, цілей
-// накопичення й накопиченого купона. Довід — там, де це число вживається
-// в buildProjection; тут воно лише має одне означення на обох читачів.
+// projectionStart — із чого стартує проєкція: капітал без резерву й цілей
+// накопичення. Довід — там, де це число вживається в buildProjection; тут
+// воно лише має одне означення на обох читачів.
 func projectionStart(c state.Capital) float64 {
-	return c.TotalUAH() - c.ReserveUAH.Major() - c.GoalsUAH.Major() -
-		c.BondsAccruedUAH.Major() - c.DepositsAccruedUAH.Major()
+	return c.TotalUAH() - c.ReserveUAH.Major() - c.GoalsUAH.Major()
 }
 
 // buildProjection рахує криву капіталу, місячний план і віяло прогнозів.
@@ -1122,9 +1140,6 @@ func buildProjection(in projectionInput) projectionPhase {
 	// подушку хоч тримають безстроково, а гроші під авто ПІДУТЬ із портфеля
 	// у названу дату. Компаундити їх означало б малювати приріст на гроші,
 	// яких у портфелі вже не буде.
-	// Накопичений купон — так само геть: симуляція заплатить його повним
-	// купоном у дату виплати, і старт, що вже містить його частину,
-	// порахував би ці гроші двічі (state.Capital.BondsAccruedUAH).
 	p0 := projectionStart(in.Capital)
 	out.Rows = make([]state.ProjectionRow, 0, 4)
 	for _, y := range []int{1, 3, 5, 10} {
