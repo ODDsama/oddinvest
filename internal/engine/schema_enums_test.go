@@ -61,7 +61,7 @@ func TestSchemaKnowsEveryTaskAction(t *testing.T) {
 	// Перелік із самого коду: додаючи константу поруч, її треба назвати й
 	// тут — інакше сторож не сторожить.
 	want := []string{
-		actRecordBuy, actTopUpDeposit, actFillReserve, actRecordNPF,
+		actRecordBuy, actTopUpDeposit, actOpenDeposit, actFillReserve, actRecordNPF,
 		actConfirmPay, actRecordReceipt, actReviewLimits, actSeeSuggest,
 		actReviewDeposit, actHowToFund, actConfirmRoute, actFillGoal,
 		actPayPlanned, actPayCard, actReviewRebalance,

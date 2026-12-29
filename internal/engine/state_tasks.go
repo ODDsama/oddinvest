@@ -59,8 +59,13 @@ const (
 // маршрутом (одна мапа замість двох), у Home Assistant кнопки немає
 // взагалі — там задачу читають, а не натискають.
 const (
-	actRecordBuy     = "record-buy"
-	actTopUpDeposit  = "top-up-deposit"
+	actRecordBuy    = "record-buy"
+	actTopUpDeposit = "top-up-deposit"
+	// actOpenDeposit веде до форми НОВОГО вкладу. Перевкласти вклад резерву
+	// чи цілі — саме це, а не рух резерву: гроші погашеного вкладу
+	// застосунок уже рахує (earmark_pool.go), новий вклад бере їх сам, а рух
+	// на ту саму суму порахував би їх удруге.
+	actOpenDeposit   = "open-deposit"
 	actFillReserve   = "fill-reserve"
 	actRecordNPF     = "record-npf"
 	actConfirmPay    = "confirm-payment"
@@ -376,9 +381,11 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				Title: "Перевкласти сходинку резерву — " + mt.money(amount),
 				Why: fmt.Sprintf("Гаситься %s. Без перевкладення драбина осяде: "+
 					"саме цей місяць резерву лишиться без покриття, а гроші "+
-					"лежатимуть під нуль.", dep.MaturityDate),
+					"лежатимуть під нуль. Коли погаситься, відкрий у тій самій установі "+
+					"новий вклад із позначкою «Це резерв» — ці гроші застосунок уже "+
+					"рахує, окремий рух не потрібен.", dep.MaturityDate),
 				When:   string(dep.MaturityDate),
-				Action: actFillReserve,
+				Action: actOpenDeposit,
 			})
 		}
 	}
@@ -449,9 +456,11 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				Title: fmt.Sprintf("Перевкласти вклад цілі «%s» — %s", name, mt.money(amount)),
 				Why: fmt.Sprintf("Гаситься %s. Без перевкладення ці гроші "+
 					"лежатимуть під нуль, а ціна цілі й далі росте на інфляцію — "+
-					"саме те, від чого вклад і рятує.", dep.MaturityDate),
+					"саме те, від чого вклад і рятує. Коли погаситься, відкрий у тій "+
+					"самій установі новий вклад під цю саму ціль — ці гроші застосунок "+
+					"уже рахує, окремий рух не потрібен.", dep.MaturityDate),
 				When:   string(dep.MaturityDate),
-				Action: actTopUpDeposit,
+				Action: actOpenDeposit,
 			})
 		}
 	}
@@ -688,11 +697,11 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				continue
 			}
 			whose, id := "резерву", fmt.Sprintf("earmark-matured:reserve:%s:%s", k.bank, k.cur)
-			action, ref := actFillReserve, ""
+			// Папір пул теж бере, але лише в резерв: у цілей паперів немає.
+			orBond := " чи купи там папір у резерв"
 			if k.goal != 0 {
-				whose = "цілі «" + goalName[k.goal] + "»"
+				whose, orBond = "цілі «"+goalName[k.goal]+"»", ""
 				id = fmt.Sprintf("earmark-matured:goal-%d:%s:%s", k.goal, k.bank, k.cur)
-				action, ref = actFillGoal, fmt.Sprintf("goal:%d", k.goal)
 			}
 			title := fmt.Sprintf("Вклад %s у %s погашено — %s лежать готівкою", whose, k.bank,
 				mt.cur(float64(v)/100, k.cur))
@@ -707,10 +716,10 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			add(state.Task{
 				ID: id, Sev: sevSoon, Rank: 30,
 				Title: title,
-				Why: "Гроші лишились " + whose + ", а не стали вільними для паперів. Перевклади — " +
-					"новий вклад чи папір того самого призначення тут же візьме їх сам, — або лиши готівкою.",
-				Action: action,
-				Ref:    ref,
+				Why: "Гроші лишились " + whose + ", а не стали вільними для паперів. Відкрий у тій самій " +
+					"установі новий вклад того самого призначення" + orBond + " — ці гроші застосунок " +
+					"уже рахує, окремий рух не потрібен. Або лиши їх готівкою.",
+				Action: actOpenDeposit,
 			})
 		}
 	}
@@ -788,17 +797,20 @@ func waitingTask(mt moneyText, doc *state.Doc, best *suggestion, rates fx.Rates)
 	// Гілки «пенсійний» тут більше немає: у внеску в НПФ квитка немає
 	// (CostPerBond нульовий), тож перевірка вище відсікала його завжди, і
 	// гілка не виконувалась ні разу. Про внесок нагадує власна задача.
-	action, verb := actRecordBuy, "купити"
+	action, verb, name := actRecordBuy, "купити", suggestName(best)
 	switch best.Kind {
 	case "deposit":
 		action, verb = actTopUpDeposit, "поповнити"
+		if best.depositRef == "" { // вкладу ще немає — поповнювати нічого
+			action, verb, name = actOpenDeposit, "відкрити", "новий вклад"
+		}
 	case "fund":
 		// У сертифіката ручної форми немає взагалі — його заводить виписка.
 		action = actHowToFund
 	}
 	return state.Task{
 		ID: "buy-best", Sev: sevNow, Rank: 20, Kind: best.Kind,
-		Title: fmt.Sprintf("Дохід чекає: %s — можна %s %s", mt.uah(wait), verb, suggestName(best)),
+		Title: fmt.Sprintf("Дохід чекає: %s — можна %s %s", mt.uah(wait), verb, name),
 		Why: fmt.Sprintf("Виплати прийшли, а покупки після них ще не було. Квиток — %s.",
 			mt.cur(moneyAmount(best.CostPerBond), best.Currency)),
 		// Слово «реальних» обов'язкове: без нього відсоток читається як
@@ -844,8 +856,8 @@ func FirstPickOf(sug []suggestion) *FirstPick {
 }
 
 // buyRef — що саме купити: папір (bond:<ISIN>, кнопка «Купив» відкриває
-// заповнену форму лота) або фонд (fund:<назва> — «Як завести» веде в сам
-// фонд, а не в перший ліпший).
+// заповнену форму лота), фонд (fund:<назва> — «Як завести» веде в сам
+// фонд, а не в перший ліпший) або вклад, який поповнити (deposit:<id>).
 func buyRef(s *suggestion) string {
 	switch {
 	case s.Kind == "fund":
@@ -853,7 +865,7 @@ func buyRef(s *suggestion) string {
 	case s.Kind == "bond" && s.ISIN != "":
 		return "bond:" + s.ISIN
 	}
-	return ""
+	return s.depositRef
 }
 
 // fundRef — рядок фонду, про який порада: сертифікат заводить виписка, і

@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	money "github.com/Rhymond/go-money"
 
@@ -404,4 +407,104 @@ func TestBuildTasksWaitingSkipsRowsWithoutTicket(t *testing.T) {
 		}
 	}
 	t.Error("борг першим рядком порад прибрав задачу «Дохід чекає»")
+}
+
+// Перекласти вклад резерву чи цілі — це НОВИЙ ВКЛАД, а не рух.
+//
+// Гроші погашеного вкладу лишаються своєму призначенню самі (earmark_pool.go).
+// Доти задачі кликали «Записати рух», і той, хто слухався й записував суму
+// вкладу, подвоював резерв разом із капіталом.
+func TestRolloverTasksOpenNewDeposit(t *testing.T) {
+	today := domain.Date("2026-09-21")
+	dep := func(id int64, bank string, matures domain.Date) domain.Deposit {
+		return domain.Deposit{ID: id, Bank: bank, Currency: money.UAH, Principal: 100_000_00, RateBP: 1500,
+			OpenDate: matures.AddMonths(-12), MaturityDate: matures, Payout: domain.PayoutEnd, TaxBP: domain.TaxBPByLaw}
+	}
+	reserveSoon, reserveDone := dep(1, "Приват", "2026-09-30"), dep(2, "ПРУТ", "2026-09-15")
+	reserveSoon.IsReserve, reserveDone.IsReserve = true, true
+	goalSoon, goalDone := dep(3, "Приват", "2026-09-30"), dep(4, "ПРУТ", "2026-09-15")
+	goalSoon.GoalID, goalDone.GoalID = 7, 7
+	doc := &state.Doc{
+		NominalUAHEq: state.Major(10_000, money.UAH),
+		Reserve:      &state.Reserve{},
+		Goals:        []state.Goal{{ID: 7, Name: "Авто"}},
+	}
+	src := &sources{termDeposits: []domain.Deposit{reserveSoon, reserveDone, goalSoon, goalDone}}
+	got := map[string]state.Task{}
+	for _, x := range buildTasks(doc, nil, src, today) {
+		got[x.ID] = x
+	}
+	for _, id := range []string{"reserve-rung-deposit:1", "goal-rung-deposit:3",
+		"earmark-matured:reserve:ПРУТ:UAH", "earmark-matured:goal-7:ПРУТ:UAH"} {
+		x, ok := got[id]
+		if !ok {
+			t.Errorf("задачі %s немає", id)
+			continue
+		}
+		if x.Action != actOpenDeposit {
+			t.Errorf("%s кличе %q, а перекласти вклад — це %q", id, x.Action, actOpenDeposit)
+		}
+		if !strings.Contains(x.Why, "новий вклад") {
+			t.Errorf("%s не каже, що відкрити новий вклад: %q", id, x.Why)
+		}
+	}
+}
+
+// Порада відкрити НОВИЙ вклад і порада поповнити наявний — один вид, але
+// різні дії. Доти обидві казали «поповнити» й вели в перший-ліпший вклад:
+// новому поповнювати нічого, а наявний міг бути зовсім не той.
+func TestWaitingTaskTellsNewDepositFromExisting(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	now := time.Date(2026, 9, 21, 12, 0, 0, 0, time.UTC)
+	var id int64
+	for _, bank := range []string{"Приват", "ПРУТ"} {
+		var err error
+		if id, err = st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: money.UAH, Principal: 1_000_00,
+			RateBP: 1500, OpenDate: "2026-03-01", MaturityDate: "2027-03-01", Payout: domain.PayoutEnd,
+			TaxBP: domain.TaxBPByLaw, Replenishable: bank == "ПРУТ"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for k, v := range map[string]string{"deposit_rate_uah_pct": "16", "deposit_min_uah": "1000"} {
+		if err := st.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := New(st, testLogger())
+	doc, err := e.BuildState(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sug, err := e.ReinvestSuggestions(ctx, now, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.UninvestedUAH = state.Major(5_000, money.UAH)
+	seen := map[string]bool{}
+	for i := range sug {
+		if sug[i].Kind != "deposit" {
+			continue
+		}
+		task, ok := waitingTask(moneyTextOf(doc), doc, &sug[i], nil)
+		if !ok {
+			t.Fatalf("дохід покриває крок, а задачі немає: %+v", sug[i])
+		}
+		seen[task.Action] = true
+		switch task.Action {
+		case actOpenDeposit:
+			if task.Ref != "" || !strings.Contains(task.Title, "можна відкрити новий вклад") {
+				t.Errorf("новий вклад: ref %q, %q", task.Ref, task.Title)
+			}
+		case actTopUpDeposit:
+			if want := fmt.Sprintf("deposit:%d", id); task.Ref != want || !strings.Contains(task.Title, "можна поповнити ПРУТ") {
+				t.Errorf("наявний вклад: ref %q (чекали %q), %q", task.Ref, want, task.Title)
+			}
+		default:
+			t.Errorf("порада вкладу кличе %q", task.Action)
+		}
+	}
+	if !seen[actOpenDeposit] || !seen[actTopUpDeposit] {
+		t.Errorf("порад про вклад дві — новий і наявний, а дії в задачах: %v", seen)
+	}
 }

@@ -39,7 +39,10 @@ import { routeFor } from "../routes.js";
 // перевидавав би сутності через те, що у вебі переїхала сторінка.
 const ACTIONS = {
   "record-buy": { to: "buy", label: "Записати покупку" },
-  "top-up-deposit": { to: "topup", label: "Поповнити" },
+  "top-up-deposit": { to: "topup", label: "Поповнити", pane: "have" },
+  // Форма нового вкладу, а не рух резерву чи цілі: гроші погашеного вкладу
+  // вже пораховані, і рух на ту саму суму подвоїв би їх.
+  "open-deposit": { to: "portfolio/all/record/deposit", label: "Відкрити новий вклад" },
   "fill-reserve": { to: "portfolio/reserve/record", label: "Записати рух" },
   // Задача цілі несе ref («goal:<id>») — і веде в панель запису САМЕ цієї
   // цілі. Без ref (такої задачі зараз немає, але токен той самий) —

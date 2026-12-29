@@ -98,6 +98,9 @@ type suggestion struct {
 	// взяти його можна хіба на вторинному ринку.
 	LastAuction    string  `json:"last_auction,omitempty"`
 	LastAuctionPct float64 `json:"last_auction_pct,omitempty"`
+	// depositRef — «deposit:<id>» вкладу, який радять поповнити. Порожньо в
+	// поради відкрити НОВИЙ: вид у них один, а дії різні.
+	depositRef string
 	// stale — папір без розміщення за відоме вікно. Це твердження про
 	// НАШУ ВПЕВНЕНІСТЬ, а не про якість паперу: ціна в цьому рядку
 	// рахується як «номінал + НКД», тобто за первинним розміщенням, і
@@ -904,6 +907,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 			RateParts: rc.Breakdown(float64(d.RateBP)/10000, netRate, c,
 				"ставка вкладу після податку"),
 			Reason:      withTransit(mt, "поповнення на суму відкриття", c, transitNative[c], depByCur[c]),
+			depositRef:  d.SyntheticISIN(),
 			def:         target[c] - cur[c],
 			kindDef:     kindDef["deposits"],
 			overTransit: overTransitFor(c),
