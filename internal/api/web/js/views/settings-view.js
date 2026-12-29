@@ -312,7 +312,10 @@ export function bindBackup(ctx, main) {
 
   // Імпорт: читаємо файл, підтверджуємо (замінює ВСЕ), відновлюємо.
   main.querySelector("#importFile")?.addEventListener("change", async (e) => {
-    const file = e.target.files && e.target.files[0];
+    // Поле — в змінну: у shadow root подія забуває свій target після першого
+    // ж await, і «Скасувати» закінчувалось би помилкою замість нічого.
+    const input = e.target;
+    const file = input.files && input.files[0];
     if (!file) return;
     const msg = main.querySelector("#restoreMsg");
     try {
@@ -331,7 +334,7 @@ export function bindBackup(ctx, main) {
       if (!await confirmDialog(ctx,
         `${question} (${n} лот(ів) у файлі). Дію не скасувати.`,
         { yes: "Відновити" })) {
-        e.target.value = "";
+        input.value = "";
         return;
       }
       const res = await ctx.api("POST", "restore", data);
@@ -346,7 +349,7 @@ export function bindBackup(ctx, main) {
       msg.textContent = "Помилка: " + String(err.message || err);
       ctx.toast("Не вдалось відновити", false);
     }
-    e.target.value = "";
+    input.value = "";
   });
 }
 
