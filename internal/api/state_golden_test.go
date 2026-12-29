@@ -147,7 +147,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	// Місяць беремо ВІД ПОПЕРЕДНЬОГО: ІСЦ виходить із затримкою 8-10 днів,
 	// тож ряду за поточний місяць не буває, і фікстура мусить це
 	// відтворювати — інакше вікна в ній вимірювались би довше, ніж у бою.
-	cpiMonth := time.Now().AddDate(0, -1, 0).Format("2006-01")
+	cpiMonth := string(domain.NewDate(time.Now()).AddMonthsClamp(-1))[:7]
 	for i := 0; i < 132; i++ {
 		if err := st.SaveCPI(ctx, store.CPIPoint{
 			Period: cpiMonth,

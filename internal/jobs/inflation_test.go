@@ -41,7 +41,9 @@ func cpiNBU(t *testing.T, published map[string]float64, asked *[]string) string 
 }
 
 func monthsAgo(loc *time.Location, n int) string {
-	return monthOf(time.Now().In(loc).AddDate(0, -n, 0))
+	// Від першого числа: 31-го «мінус місяць» перескочив би короткий.
+	now := time.Now().In(loc)
+	return monthOf(time.Date(now.Year(), now.Month()-time.Month(n), 1, 0, 0, 0, 0, loc))
 }
 
 func TestRefreshCPIAdvancesWatermark(t *testing.T) {

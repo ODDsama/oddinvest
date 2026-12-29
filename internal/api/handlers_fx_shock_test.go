@@ -21,8 +21,10 @@ import (
 
 // firstOfMonth — перше число місяця, зсунутого на back назад від сьогодні.
 func firstOfMonth(back int) domain.Date {
-	t := time.Now().AddDate(0, -back, 0)
-	return domain.Date(fmt.Sprintf("%04d-%02d-01", t.Year(), int(t.Month())))
+	// Від ПЕРШОГО числа: 31 грудня мінус місяць — це 1 грудня, і в історії
+	// виходили б дірки та двійники.
+	now := time.Now()
+	return domain.NewDate(time.Date(now.Year(), now.Month()-time.Month(back), 1, 0, 0, 0, 0, time.UTC))
 }
 
 // fxShockServer — сервер, портфель і ІСТОРІЯ КУРСІВ, якої вистачає на
