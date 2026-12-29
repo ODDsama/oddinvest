@@ -575,7 +575,8 @@ func TestPlanAheadExtraIsNotSpread(t *testing.T) {
 	src := &sources{planFlows: []store.PlanFlow{planFlow(1, "зарплата", "2026-01-29", 10000)}}
 	plans := routePlans(12000)
 	key := MonthKeyAt(routeToday, 0)
-	plans[key] = &state.MonthPlan{Month: key, PlanUAH: state.Major(12000, money.UAH), ExtraUAH: state.Major(2000, money.UAH),
+	plans[key] = &state.MonthPlan{Month: key, PlanUAH: state.Major(12000, money.UAH),
+		IncomeUAH: state.Major(10000, money.UAH), ExtraUAH: state.Major(2000, money.UAH),
 		PlanReserveUAH: state.Major(12000, money.UAH), PlanGoalsUAH: state.Major(12000, money.UAH)}
 
 	flows := planAhead(src, plans, routeToday, 0)
@@ -700,5 +701,31 @@ func TestRouteMonthCeilingBindsCouponToo(t *testing.T) {
 	// Гроші при цьому не зникли: усі пішли в папери.
 	if got.Legs[0].AvailUAH.Major() != 6000 {
 		t.Errorf("доступно %v, чекали всі 6000", got.Legs[0].AvailUAH.Major())
+	}
+}
+
+// Нога планового надходження дорівнює тому, що лишається від нього на смузі
+// після витрат, — і коли того ж місяця прийшла премія. Витрати ділять між
+// собою ВСІ надходження; доти в маршруті премія не платила нічого, і нога
+// зарплати виходила меншою за смугу й за розкладку тих самих грошей.
+func TestPlanAheadLegEqualsStrip(t *testing.T) {
+	rent := planFlow(3, "оренда", "2026-01-05", 18000)
+	rent.Kind = "expense"
+	src := &sources{
+		planFlows: []store.PlanFlow{
+			planFlow(1, "аванс", "2026-01-07", 15000), planFlow(2, "зарплата", "2026-01-28", 30000), rent},
+		planReceipts: []store.PlanReceipt{{ID: 5, Name: "премія", Month: "2026-08",
+			Amount: 1_500_000, Currency: money.UAH, InvestBP: 10000}},
+	}
+	plan := buildMonthPlan(src, src.rates, routeToday, 0, 0, "")
+	in, whole, spent := monthIncome(monthItems(src, src.rates, routeToday, 0, ""), monthSpent(plan))
+	flows := planAhead(src, map[string]*state.MonthPlan{plan.Month: plan}, routeToday, 0)
+	if len(flows) != 1 || flows[0].Label != "зарплата" {
+		t.Fatalf("чекали одну ногу зарплати: %+v", flows)
+	}
+	for i := range in {
+		if in[i].Name == "зарплата" && flows[0].Amount != whole[i]-spent[i] {
+			t.Errorf("нога %d, на смузі після витрат %d", flows[0].Amount, whole[i]-spent[i])
+		}
 	}
 }

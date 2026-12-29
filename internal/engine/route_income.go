@@ -549,6 +549,11 @@ func planParts(src *sources, marks PlanMarks, today domain.Date,
 // означало б повести їх удруге; у майбутніх місяцях відміток не буває, і
 // віднімати нема чого.
 //
+// Віднімається його ЧИСТА частка: витрати місяця воно оплачує нарівні з
+// рештою, як і на смугах (monthIncome). Доти їх усі несли планові ноги, і в
+// місяць із премією нога зарплати була меншою за розкладку тієї самої
+// зарплати.
+//
 // Місяць, у якому дохід є ЛИШЕ позаплановий, ніг не дає взагалі: вигадати
 // йому дату означало б завести друге правило заради одного випадку.
 //
@@ -579,7 +584,10 @@ func planAhead(src *sources, plans map[string]*state.MonthPlan,
 		if mp == nil {
 			continue
 		}
-		total := mp.PlanUAH.Major() - mp.ExtraUAH.Major()
+		total := mp.PlanUAH.Major()
+		if extra := mp.ExtraUAH.Major(); extra > 0 {
+			total *= mp.IncomeUAH.Major() / (mp.IncomeUAH.Major() + extra)
+		}
 		if total <= 0 {
 			continue
 		}
