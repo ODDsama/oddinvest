@@ -35,7 +35,7 @@ func TestMoneyMapAddsUpToCapital(t *testing.T) {
 		t.Run(report, func(t *testing.T) {
 			ctx := context.Background()
 			srv, st := testServer(t)
-			richPortfolio(t, srv.URL, st)
+			richPortfolio(t, srv.URL, st, halfYearAgo())
 			must := func(err error) {
 				t.Helper()
 				if err != nil {

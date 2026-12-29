@@ -16,7 +16,7 @@ import (
 // портфельної немає зовсім.
 func TestPositionsSplitReservePart(t *testing.T) {
 	srv, st := testServer(t)
-	richPortfolio(t, srv.URL, st)
+	richPortfolio(t, srv.URL, st, halfYearAgo())
 	type part struct {
 		ISIN         string
 		Qty          int64

@@ -51,15 +51,29 @@ var updateGolden = flag.Bool("update", false, "перегенерувати gold
 // перестануть читати.
 var goldenNow = time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 
+// halfYearAgo — момент багатої фікстури для тестів, що питають ЖИВИЙ сервер:
+// той рахує від сьогодні, а не від goldenNow, і з фіксованим липнем 2026-го
+// папери фікстури одного дня погасились би всі.
+//
+// Пів року, а не сьогодні: за цей час частина фікстури встигла статись —
+// вклади резерву погасились із відсотком, а папери ще живі. Саме 168 днів,
+// щоб купон d(150) прийшов вісімнадцять днів тому: папір, який
+// TestMoneyMapAddsUpToCapital купує в резерв за двадцять, його вже отримав.
+func halfYearAgo() time.Time { return time.Now().AddDate(0, 0, -168) }
+
 func d(offset int) domain.Date { return domain.NewDate(goldenNow.AddDate(0, 0, offset)) }
 
 // richPortfolio — портфель, де є ВСЕ, що вміє застосунок.
 //
 // Кожен елемент тут стоїть заради конкретної гілки коду; прибереш —
 // і відповідна фаза перестане перевірятись, лишившись у golden нулями.
-func richPortfolio(t *testing.T, srv string, st *store.Store) {
+//
+// now — момент, від якого відлічено все у фікстурі: goldenNow для golden,
+// halfYearAgo для живого сервера.
+func richPortfolio(t *testing.T, srv string, st *store.Store, now time.Time) {
 	t.Helper()
 	ctx := context.Background()
+	d := func(offset int) domain.Date { return domain.NewDate(now.AddDate(0, 0, offset)) }
 
 	// Довідник: гривневий папір, доларовий, євровий і ПОГАШЕНИЙ.
 	uahBond := domain.Bond{ISIN: "UA4000227748", Nominal: money.New(100000, money.UAH),
@@ -88,7 +102,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 			{ISIN: oldBond.ISIN, PayDate: d(-30), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		}},
 	}
-	if err := st.ReplaceDirectory(ctx, secs, goldenNow); err != nil {
+	if err := st.ReplaceDirectory(ctx, secs, now); err != nil {
 		t.Fatal(err)
 	}
 	// Курси. Дві крайні точки потрібні бенчмарку («а якби я просто тримав
@@ -147,7 +161,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	// Місяць беремо ВІД ПОПЕРЕДНЬОГО: ІСЦ виходить із затримкою 8-10 днів,
 	// тож ряду за поточний місяць не буває, і фікстура мусить це
 	// відтворювати — інакше вікна в ній вимірювались би довше, ніж у бою.
-	cpiMonth := string(domain.NewDate(time.Now()).AddMonthsClamp(-1))[:7]
+	cpiMonth := string(d(0).AddMonthsClamp(-1))[:7]
 	for i := 0; i < 132; i++ {
 		if err := st.SaveCPI(ctx, store.CPIPoint{
 			Period: cpiMonth,
@@ -702,7 +716,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 	// Відмітка надходження за ПОТОЧНИЙ місяць — сумою, відмінною від
 	// планової: так перевіряється саме заміщення, а не збіг. Без неї
 	// month_plan.received_uah і marked лишились би нулями.
-	month := string(goldenNow.Format("2006-01"))
+	month := string(d(0))[:7]
 	if resp, b := do(t, "POST", srv+"/api/plan/receipts",
 		`{"flow_id":`+strconv.FormatInt(created.ID, 10)+`,"month":"`+month+
 			`","amount":"41500.00","currency":"UAH","note":"премія за квартал"}`); resp.StatusCode != 201 {
@@ -769,7 +783,7 @@ func richPortfolio(t *testing.T, srv string, st *store.Store) {
 func buildRichDoc(t *testing.T) *state.Doc {
 	t.Helper()
 	srv, st := testServer(t)
-	richPortfolio(t, srv.URL, st)
+	richPortfolio(t, srv.URL, st, goldenNow)
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	doc, err := New(st, log).BuildStateTasked(context.Background(), goldenNow)
 	if err != nil {
@@ -815,7 +829,7 @@ func TestBuildStateGolden(t *testing.T) {
 // лінійка, поля лише для гривні). Обидва дивляться на один документ.
 func TestBuildStateGoldenUSD(t *testing.T) {
 	srv, st := testServer(t)
-	richPortfolio(t, srv.URL, st)
+	richPortfolio(t, srv.URL, st, goldenNow)
 	ctx := context.Background()
 	if err := st.SetSetting(ctx, engine.ReportCurrencyKey, "USD"); err != nil {
 		t.Fatal(err)

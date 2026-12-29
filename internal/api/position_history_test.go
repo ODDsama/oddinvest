@@ -63,7 +63,7 @@ func TestPositionHistoryEndsAtState(t *testing.T) {
 	for _, report := range []string{"UAH", "USD"} {
 		t.Run(report, func(t *testing.T) {
 			srv, st := testServer(t)
-			richPortfolio(t, srv.URL, st)
+			richPortfolio(t, srv.URL, st, halfYearAgo())
 			if resp, b := do(t, "PUT", srv.URL+"/api/settings",
 				`{"report_currency":"`+report+`"}`); resp.StatusCode >= 300 {
 				t.Fatalf("валюта: %d %s", resp.StatusCode, b)
