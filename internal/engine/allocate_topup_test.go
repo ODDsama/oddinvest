@@ -8,6 +8,8 @@
 package engine
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	money "github.com/Rhymond/go-money"
@@ -98,6 +100,28 @@ func TestAllocateTopUpTailFundThenReserve(t *testing.T) {
 		t.Errorf("залишок %.2f: понад дозвіл резерв не бере, решта мала лишитись", got.RestUAH.Major())
 	}
 	checkAllocSum(t, got)
+}
+
+// Причина залишку називає те, чого справді бракує. Фонд свою частку набрав, і
+// решта чекає на папір — а доти причиною ставав сертифікат, бо він дешевший:
+// «його виду ці гроші вже не потрібні», і жодного слова, скільки ще треба.
+func TestAllocateRestWhyNamesStepItWaitsFor(t *testing.T) {
+	// Дешевий сертифікат і дорогий, теж дешевший за папір: місця до частки у
+	// фонду однаково менше, ніж коштує крок.
+	for _, cert := range []float64{11, 900} {
+		got := AllocatePlan(tailDoc(15, nil), []suggestion{fundSug("Фонд", cert), tailSug[0], tailSug[2]}, allocRates,
+			ToMoneyJSON(money.New(190000, money.UAH)), 1900, AllocAllow{}, money.UAH, npfOne)
+		want := fmt.Sprintf("(UA0001, %s) бракує %s", uahText(1000), uahText(1000-got.RestUAH.Major()))
+		if !strings.Contains(got.RestWhy, want) {
+			t.Errorf("сертифікат за %v: причина залишку %q, чекали %q", cert, got.RestWhy, want)
+		}
+	}
+
+	// НПФ чужої решти не бере, тож і «до внеску бракує» про неї не кажуть.
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 95, 50000), kindRow("npf", 5, 0)}, nil)
+	if got := allocTail(doc, 8, AllocAllow{}); len(got.Lines) != 0 || !strings.Contains(got.RestWhy, "UA0001") {
+		t.Errorf("причина залишку %q, рядки %+v", got.RestWhy, got.Lines)
+	}
 }
 
 // Джерело «лише НПФ» і далі йде туди цілком: це його власний бюджет, а не

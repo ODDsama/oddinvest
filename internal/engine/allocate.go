@@ -782,7 +782,15 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	// витратив свій бюджет. Потрібне другому проходу: залишок має право
 	// доїхати лише туди, де недобір іще живий, і рівно до нього.
 	roomByKind := map[string]float64{}
-	rest, cheapest, cheapestWhat := 0.0, 0.0, ""
+	rest := 0.0
+	// missed — кроки, на які грошей не вистачило: один із них і пояснить
+	// залишок (allocNextStep).
+	var missed []allocMiss
+	miss := func(sg suggestion) {
+		if c := allocStepUAH(sg, rates, npfID); c > 0 {
+			missed = append(missed, allocMiss{kind: allocKind[sg.Kind], what: sg.Label, uah: c})
+		}
+	}
 	if len(budgets) == 0 {
 		// Ділити нема на що — уся сума стає залишком і йде в другий прохід.
 		// Доти це робив ранній вихід; тепер сюди мусить дійти саме число,
@@ -850,11 +858,7 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 					if capped && give < left {
 						continue
 					}
-					// Крок дорожчий за те, що лишилось. Запам'ятовуємо найдешевший
-					// НЕДОСЯЖНИЙ крок: саме він і пояснює залишок.
-					if c := allocStepUAH(sg, rates, npfID); c > 0 && (cheapest == 0 || c < cheapest) {
-						cheapest, cheapestWhat = c, sg.Label
-					}
+					miss(sg)
 					continue
 				}
 				over := !capped && room.left(sg) < spent
@@ -873,10 +877,9 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 				// залишок. Доки причину називали лише дальші рядки рейтингу, нога
 				// з єдиним (чи обраним) папером і хвостом у 560 ₴ казала
 				// «довідник порожній або без цін» — неправду про довідник, з якого
-				// щойно купили. Мінімум із дальшими лишається за наявним порівнянням.
-				if c := allocStepUAH(sg, rates, npfID); c > 0 && left > 0.005 &&
-					(cheapest == 0 || c < cheapest) {
-					cheapest, cheapestWhat = c, sg.Label
+				// щойно купили.
+				if left > 0.005 {
+					miss(sg)
 				}
 			}
 		}
@@ -919,8 +922,7 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	allocTopUp(&out, topUpIn{
 		rest: rest, mt: mt, rows: rows, rooms: roomByKind, goals: doc.Goals,
 		reserve: doc.Reserve, allow: allow, goalsElig: elig, goalsFirst: out.GoalsUAH.Major(),
-		sug: sug, rates: rates, cur: cur, npfID: npfID,
-		cheapest: &cheapest, cheapestWhat: &cheapestWhat,
+		sug: sug, rates: rates, cur: cur, npfID: npfID, miss: miss,
 	})
 
 	allocSettle(&out, free)
@@ -933,15 +935,16 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	// Причина залишку — три різні речі, і зводити їх до однієї фрази не можна:
 	// «бракує 480 ₴» і «інструментів немає взагалі» вимагають різних дій.
 	if rest > 0.005 {
+		next := allocNextStep(missed, roomByKind, rest)
 		switch {
-		case cheapest > rest:
+		case next.uah > rest:
 			out.RestWhy = fmt.Sprintf("на наступний крок (%s, %s) бракує %s",
-				cheapestWhat, mt.uah(cheapest), mt.uah(cheapest-rest))
-		case cheapest > 0:
-			// Найдешевший крок дешевший за залишок, і другий прохід його вже
-			// пробував. Доти тут стояло «залишок зібраний із різних видів, і в
-			// жодному з них своєї частки на цілий крок не набралось» — після
-			// проходу це неправда: він саме що зібрав їх докупи й спробував.
+				next.what, mt.uah(next.uah), mt.uah(next.uah-rest))
+		case next.uah > 0:
+			// Усі кроки дешевші за залишок, і другий прохід їх уже пробував.
+			// Доти тут стояло «залишок зібраний із різних видів, і в жодному з
+			// них своєї частки на цілий крок не набралось» — після проходу це
+			// неправда: він саме що зібрав їх докупи й спробував.
 			//
 			// Отже причина інша й вона одна: вид, чий крок найдешевший, більше
 			// НЕ ПРИЙМАЄ цих грошей — або він уже на своїй частці, або цим
@@ -950,7 +953,7 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 			out.RestWhy = fmt.Sprintf("найдешевший крок (%s, %s) дешевший за залишок, "+
 				"але його виду ці гроші вже не потрібні: до частки йому лишилось менше, "+
 				"ніж коштує крок, або він її вже добрав, або цим грошам туди не можна",
-				cheapestWhat, mt.uah(cheapest))
+				next.what, mt.uah(next.uah))
 		case allocSavingsOnly(allow.Uses):
 			// Ціни тут ні до чого: в інструменти цим грошам не можна. Причину
 			// каже Note нижче.
@@ -997,6 +1000,47 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 		out.Note = allocAllTakenNote(out)
 	}
 	return out
+}
+
+// allocMiss — крок, на який у котромусь із проходів не вистачило грошей.
+type allocMiss struct {
+	kind, what string
+	uah        float64
+}
+
+// allocNextStep — крок, яким чесно пояснити залишок.
+//
+// НЕ ПРОСТО НАЙДЕШЕВШИЙ. Решта чекає здебільшого тому, що фонд свою частку
+// вже набрав, а до паперу бракує сотні. Найдешевшим при цьому лишається
+// сертифікат за 11 ₴, і причина «крок дешевший за залишок, але його виду ці
+// гроші вже не потрібні» — правда, з якої не видно головного: скільки ж
+// бракує. Тому спершу — крок дорожчий за залишок у виду, якому до частки ще є
+// куди рости, далі будь-який дорожчий, і лише потім найдешевший.
+//
+// НПФ називається, коли інших кроків немає взагалі: чужої решти він не бере
+// (allocTopUp), тож «до внеску бракує 6 ₴» обіцяло б рух, якого не буде.
+func allocNextStep(missed []allocMiss, rooms map[string]float64, rest float64) allocMiss {
+	rank := func(m allocMiss) int {
+		switch {
+		case m.kind == "npf":
+			return 0
+		case m.uah <= rest:
+			return 1
+		case rooms[m.kind] < m.uah:
+			return 2
+		}
+		return 3
+	}
+	var best allocMiss
+	for _, m := range missed {
+		if best.uah == 0 || rank(m) > rank(best) || rank(m) == rank(best) && m.uah < best.uah {
+			best = m
+		}
+	}
+	if best.kind == "npf" && best.uah <= rest {
+		return allocMiss{}
+	}
+	return best
 }
 
 // allocAddLine — рядок у набір, ЗЛИТТЯМ за (вид, посилання).
@@ -1160,7 +1204,7 @@ type topUpIn struct {
 	rest    float64
 	mt      moneyText // гроші в прозі «чому» — у валюті звітності
 	rows    []state.RebalanceRow
-	rooms   map[string]float64 // недобір виду ПІСЛЯ його бюджету, ₴
+	rooms   map[string]float64 // недобір виду ПІСЛЯ його бюджету, ₴; прохід його зменшує
 	goals   []state.Goal
 	reserve *state.Reserve
 	allow   AllocAllow
@@ -1177,11 +1221,9 @@ type topUpIn struct {
 	cur   string
 	npfID map[string]int64
 
-	// cheapest / cheapestWhat — покажчиками, бо прохід їх ДОПОВНЮЄ: крок,
-	// який він пробував і не подужав, теж пояснює залишок, і без цього
-	// RestWhy назвав би крок, який прохід уже купив.
-	cheapest     *float64
-	cheapestWhat *string
+	// miss — записати крок, який прохід пробував і не подужав: він теж
+	// пояснює залишок, і без цього RestWhy назвав би крок, уже куплений.
+	miss func(suggestion)
 }
 
 // allocSpot — один приймач залишку. Види, цілі й подушка різні за природою,
@@ -1390,10 +1432,7 @@ func topUpKind(out *allocPlan, in topUpIn, s allocSpot, rest float64) float64 {
 		}
 		line, spent, ok := allocOne(sg, left, in.rates, in.cur, in.npfID)
 		if !ok {
-			if c := allocStepUAH(sg, in.rates, in.npfID); c > 0 &&
-				(*in.cheapest == 0 || c < *in.cheapest) {
-				*in.cheapest, *in.cheapestWhat = c, sg.Label
-			}
+			in.miss(sg)
 			continue
 		}
 		if in.allow.PickISIN != "" && sg.ISIN == in.allow.PickISIN {
@@ -1406,6 +1445,7 @@ func topUpKind(out *allocPlan, in topUpIn, s allocSpot, rest float64) float64 {
 		allocAddLine(&out.Lines, line)
 		rest -= spent
 		left -= spent
+		in.rooms[s.kind] -= spent
 	}
 	return rest
 }
@@ -1659,7 +1699,7 @@ func allocBelowFloorWhy(mt moneyText, who, takes, willTake string, amountUAH flo
 // У пенсійного ЦІНИ кроку немає й бути не може — він приймає будь-яку
 // суму. Але КРОК у нього тепер є, і це allocMinCutUAH: найменший внесок,
 // по який варто йти в застосунок фонду. Число повертається саме тому, що на
-// нього вже чекає готова машинерія залишку (cheapest/cheapestWhat нижче):
+// нього вже чекає готова машинерія залишку (allocNextStep):
 // без нього нога, у якій НПФ був єдиним призначенням, пояснювала б свій
 // залишок фразою «інструментів із відомою ціною в цих видах немає» —
 // неправдою про наявний рахунок.
