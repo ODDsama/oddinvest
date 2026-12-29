@@ -455,14 +455,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		}
 	}
 
-	// Рухи поточного місяця й фактичний темп (state_month.go).
-	// Цілі накопичення — до buildMonth: та рахує «внесено нетто», і рухи
-	// цілей входять у нього нарівні з рухами резерву (довід — у міграції
-	// 0039 про дві ноги переказу).
-	goals := buildGoals(src.goals, src.goalOps, goalDepositsByGoal, pools, rates, today, now)
-
 	// Рух на межі інструмента — один журнал на документ (state_flows.go).
-	// З нього «внесено» місяця й темп (buildMonth) і дохід без діла нижче.
+	// З нього темп цілей (buildGoals), «внесено» місяця й темп (buildMonth) і
+	// дохід без діла нижче.
 	flows, err := instrumentFlows(flowInputs{
 		lots: lots, reserveLots: src.reserveLots, sales: sales, pays: pays, arrived: arrived, fundOps: fundOps,
 		npfAccounts: src.npfAccounts, npfOps: src.npfOps, deposits: termDeposits,
@@ -471,6 +466,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	if err != nil {
 		return nil, err
 	}
+	goals := buildGoals(src.goals, src.goalOps, goalDepositsByGoal, pools, flows, rates, today, now)
+
+	// Рухи поточного місяця й фактичний темп (state_month.go).
 	mth, err := buildMonth(src, hold, flows, rates, now, today, reserveUAH)
 	if err != nil {
 		return nil, err

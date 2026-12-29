@@ -76,8 +76,12 @@ type goalsBuilt struct {
 // заходять сюди, а не додаються будівником окремо, бо гроші цілі мусить
 // зводити ОДНЕ місце: два додавання роздули б капітал на тіло вкладу, і
 // побачити це можна було б лише на інваріанті зведення.
+//
+// flows — журнал руху на межі інструмента (state_flows.go): вклад під ціль,
+// відкритий чи поповнений новими грошима, — таке саме відкладене, як рух у
+// журналі цілі. Без нього темп цілі, на яку збирають вкладом, був нулем.
 func buildGoals(goals []store.Goal, ops []store.GoalOp,
-	deps map[int64][]domain.Deposit, pools earmarkPools,
+	deps map[int64][]domain.Deposit, pools earmarkPools, flows []instrFlow,
 	rates fx.Rates, today domain.Date, now time.Time) goalsBuilt {
 
 	out := goalsBuilt{ByCur: map[string]state.Money{}, ByBank: map[string]float64{}}
@@ -98,6 +102,22 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 	per := make(map[int64]*acc, len(goals))
 	for _, g := range goals {
 		per[g.ID] = &acc{byCur: map[string]state.Money{}, places: map[string]state.Money{}}
+	}
+
+	put := func(a *acc, on domain.Date, v float64) {
+		// Темп — за тим самим вікном, що й темп поповнень портфеля.
+		if n := domain.DaysBetween(on, today); n >= 0 && n <= actualWindowDays {
+			a.windowUAH += v
+			if !a.hasWindow || on.Before(a.windowFrom) {
+				a.windowFrom, a.hasWindow = on, true
+			}
+		}
+		// Покладене цього місяця — нетто, як і в резерву: воно віднімається
+		// зі стелі наповнення, тож зняття мусить її повертати.
+		if on.Year() == now.Year() && int(on.Month()) == int(now.Month()) {
+			a.movedUAH += v
+			out.MovedUAH += v
+		}
 	}
 
 	for _, op := range ops {
@@ -124,18 +144,16 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 		if string(op.Date) > a.lastMove {
 			a.lastMove = string(op.Date)
 		}
-		// Темп — за тим самим вікном, що й темп поповнень портфеля.
-		if n := domain.DaysBetween(op.Date, today); n >= 0 && n <= actualWindowDays {
-			a.windowUAH += v
-			if !a.hasWindow || op.Date.Before(a.windowFrom) {
-				a.windowFrom, a.hasWindow = op.Date, true
-			}
+		put(a, op.Date, v)
+	}
+	// Лише рух: саме тіло вкладу в «зібрано» додається нижче, з deps.
+	for _, f := range flows {
+		a := per[f.GoalID]
+		if a == nil {
+			continue
 		}
-		// Покладене цього місяця — нетто, як і в резерву: воно віднімається
-		// зі стелі наповнення, тож зняття мусить її повертати.
-		if op.Date.Year() == now.Year() && int(op.Date.Month()) == int(now.Month()) {
-			a.movedUAH += v
-			out.MovedUAH += v
+		if u, err := fx.ToUAH(money.New(-f.Amount, f.Currency), rates); err == nil {
+			put(a, f.Date, float64(u.Amount())/100)
 		}
 	}
 

@@ -282,10 +282,12 @@
       "months_left": 119.91,
       "required_native": 4586.85,
       "required_uah": 103.96,
+      "actual_native": 30174.46,
+      "actual_uah": 683.87,
       "rate_pct": 13.09,
       "fill_from_uah": 189.92,
       "short_month_uah": 103.96,
-      "behind": true
+      "eta_date": "2028-02-15"
     }
   ],
   "net_worth_uah": 14745.92,

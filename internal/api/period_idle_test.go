@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
@@ -35,5 +38,57 @@ func TestPeriodIdleNetsFundConversion(t *testing.T) {
 	income, buys := idleInputs(rows)
 	if got := domain.IdleIncome(income, buys); got != 1_000_00 {
 		t.Errorf("дохід без діла %d, чекали 1 000,00 — конвертація грошей не витрачає", got)
+	}
+}
+
+// Купон, на який відкрито вклад резерву, у діло пішов; готівка, покладена під
+// матрац, — ні. Лот, переведений у резерв того ж дня, що й покупка, її не гасить.
+func TestPeriodIdleCountsReservePurchases(t *testing.T) {
+	coupon := engine.FlowEvent{Date: "2026-08-05", Kind: engine.FlowIncome, UAH: 1_000_00}
+	for name, c := range map[string]struct {
+		rows []engine.FlowEvent
+		want int64
+	}{
+		"вклад":   {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00, Bought: true}}, 300_00},
+		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00}}, 1_000_00},
+		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowPurchase, UAH: 5_000_00},
+			{Kind: engine.FlowOutside, UAH: 5_000_00, Bought: true}, {Kind: engine.FlowPurchase, UAH: -400_00}}, 600_00},
+	} {
+		rows := []engine.FlowEvent{coupon}
+		for _, r := range c.rows {
+			r.Date = "2026-08-20"
+			rows = append(rows, r)
+		}
+		income, buys := idleInputs(rows)
+		if got := domain.IdleIncome(income, buys); got != c.want {
+			t.Errorf("%s: дохід без діла %d, чекали %d", name, got, c.want)
+		}
+	}
+}
+
+// «Місяць» і «Рік» називають те саме число: купон 1 000, вклад резерву на 700.
+func TestIdleSameInPeriodAndYear(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today, Fund: "Тест",
+		Kind: domain.FundDividend, Amount: 1_000_00, Currency: "UAH"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 700_00,
+		RateBP: 1200, OpenDate: today, MaturityDate: today.AddMonths(12), Payout: domain.PayoutEnd, IsReserve: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/period?month=" + string(today)[:7], "/api/year?year=" + string(today)[:4]} {
+		var got struct {
+			Idle float64 `json:"idle_uah"`
+		}
+		_, body := do(t, "GET", srv.URL+path, "")
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("%s: %v: %s", path, err, body)
+		}
+		if got.Idle != 300 {
+			t.Errorf("%s: без діла %v, чекали 300", path, got.Idle)
+		}
 	}
 }

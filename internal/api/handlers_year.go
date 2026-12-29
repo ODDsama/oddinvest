@@ -174,6 +174,9 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		case engine.FlowOutside:
 			// День, коли відклав у подушку чи ціль, — теж день із рухом.
 			d.OutsideUAH = d.OutsideUAH.Add(state.Minor(e.UAH, money.UAH))
+			if e.Bought {
+				buys = append(buys, domain.CashEvent{Date: e.Date, Amount: e.UAH})
+			}
 		}
 	}
 	out.EarnedUAH = state.Minor(earned, money.UAH)

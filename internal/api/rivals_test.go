@@ -132,6 +132,40 @@ func TestRivalsLevelGapEqualsThreeJournals(t *testing.T) {
 	}
 }
 
+// Вклад резерву чи цілі на рівні «портфель» не існує: ні в тому, що є, ні в
+// тому, що внесено.
+//
+// Доти його тіло стояло у внесеному й не стояло у вартості, тож кожна
+// відкладена тисяча читалась як тисяча, втрачена рішеннями.
+func TestRivalsEarmarkedDepositIsNotPortfolioMoney(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	twoRatePoints(t, st, "USD", 400000, 400000)
+	openWindow(t, st, "2025-06-01", store.Snapshot{})
+	fundOp(t, st, "2025-06-15", domain.FundBuy, 1_000_000)
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 10_000_000, Currency: "UAH"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := domain.NewDate(time.Now())
+	for _, d := range []domain.Deposit{{IsReserve: true}, {GoalID: goal}} {
+		one, all := getRivals(t, srv.URL, engine.LevelPortfolio), getRivals(t, srv.URL, engine.LevelAll)
+		d.Bank, d.Currency, d.Principal, d.RateBP = "ПРУТ", "UAH", 5_000_00, 1200
+		d.OpenDate, d.MaturityDate, d.Payout = today, today.AddMonths(12), domain.PayoutEnd
+		if _, err := st.AddTermDeposit(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		one2, all2 := getRivals(t, srv.URL, engine.LevelPortfolio), getRivals(t, srv.URL, engine.LevelAll)
+		if one2.InUAH != one.InUAH || one2.ActualUAH != one.ActualUAH {
+			t.Errorf("портфель: внесено %v → %v, є %v → %v — вклад %+v його не стосується",
+				one.InUAH, one2.InUAH, one.ActualUAH, one2.ActualUAH, d)
+		}
+		if in, act := all2.InUAH.Minor()-all.InUAH.Minor(), all2.ActualUAH.Minor()-all.ActualUAH.Minor(); in != 5_000_00 || act != 5_000_00 {
+			t.Errorf("усі гроші: внесено +%d, є +%d — чекали по 500000", in, act)
+		}
+	}
+}
+
 // Переказ між журналами НЕ створює нових грошей.
 //
 // Окремої сутності переказу в застосунку немає — він записується парою

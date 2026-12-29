@@ -49,15 +49,21 @@ type instrFlow struct {
 	// Principal — виплата, що повертає ТІЛО (погашення ОВДП, тіло вкладу):
 	// для звіту це той самий рух, що й купон, а заробітком він не є.
 	Principal bool
-	// Reserve — папір прийшов у резерв (reserve_bonds.go), купівлею чи
-	// переведенням: місяць рахує його суму відкладеною в резерв.
+	// Reserve — папір чи вклад резерву, куплений або переведений; GoalID —
+	// вклад під ціль. Гроші пішли в інструмент, але не в портфель (aside).
 	Reserve bool
+	GoalID  int64
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
 	// виручку продаж-ноги (domain.FundBuyNew). Читає «дохід без діла».
 	New   int64
 	Label string
 }
+
+// aside — гроші відкладено в резерв чи ціль. Їхні папери й вклади поза
+// вартістю портфеля, тож і внеском у нього не є: те саме, що готівка,
+// покладена під матрац.
+func (f instrFlow) aside() bool { return f.Reserve || f.GoalID != 0 }
 
 // flowInputs — те, з чого складається журнал. Окремою структурою, бо
 // читачів двоє з різних боків: збирач стану (sources уже в пам'яті) і
@@ -200,7 +206,8 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		debit := func(on domain.Date, amount, fromPool int64, label string) {
 			if amount -= fromPool; amount > 0 {
 				add(instrFlow{Instr: "deposit", Date: on, Amount: -amount, Currency: dep.Currency,
-					Kind: flowPurchase, New: amount, Label: label})
+					Kind: flowPurchase, New: amount, Label: label,
+					Reserve: dep.IsReserve, GoalID: dep.GoalID})
 			}
 		}
 		if !dep.OpenDate.After(in.today) {

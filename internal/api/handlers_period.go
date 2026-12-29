@@ -188,15 +188,20 @@ type periodResp struct {
 func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 	net := map[domain.Date]int64{}
 	var days []domain.Date
+	buy := func(on domain.Date, v int64) {
+		if _, ok := net[on]; !ok {
+			days = append(days, on)
+		}
+		net[on] += v
+	}
 	for _, e := range rows {
-		switch e.Kind {
-		case engine.FlowIncome:
+		switch {
+		case e.Kind == engine.FlowIncome:
 			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.UAH})
-		case engine.FlowPurchase:
-			if _, ok := net[e.Date]; !ok {
-				days = append(days, e.Date)
-			}
-			net[e.Date] += e.UAH
+		case e.Kind == engine.FlowPurchase:
+			buy(e.Date, e.UAH)
+		case e.Bought:
+			buy(e.Date, -e.UAH)
 		}
 	}
 	for _, d := range days {

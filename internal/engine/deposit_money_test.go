@@ -8,6 +8,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -268,10 +269,10 @@ func TestMaturedReserveDepositStaysInReserve(t *testing.T) {
 	onlyOpening(t, e, doc)
 }
 
-// onlyOpening — гроші вкладу подушки перетнули межу портфеля рівно раз,
-// відкриттям першого вкладу (100 000 ₴). Погашення лишається в пулі подушки
-// (ні доходу, ні виходу), пролонгація береться з того самого пулу (нової
-// покупки немає), а «дохід чекає» нуль: розкладці нема чого пропонувати.
+// onlyOpening — гроші вкладу подушки відкладено рівно раз, відкриттям першого
+// вкладу (100 000 ₴). Погашення лишається в пулі подушки (ні доходу, ні
+// виходу), пролонгація береться з того самого пулу (нового руху немає), а
+// «дохід чекає» нуль: розкладці нема чого пропонувати.
 func onlyOpening(t *testing.T, e *Engine, doc *state.Doc) {
 	t.Helper()
 	ev, err := e.CashEvents(context.Background())
@@ -279,12 +280,81 @@ func onlyOpening(t *testing.T, e *Engine, doc *state.Doc) {
 		t.Fatal(err)
 	}
 	sum := SummarizeCash(ev, "1970-01-01", domain.NewDate(time.Now()))
-	if sum.IncomeUAH != 0 || sum.PurchaseUAH != -100_000_00 {
-		t.Errorf("рух грошей: дохід %d, покупки %d — чекали лише відкриття −10000000 (%+v)",
-			sum.IncomeUAH, sum.PurchaseUAH, sum.Rows)
+	if sum.IncomeUAH != 0 || sum.PurchaseUAH != 0 || sum.OutsideUAH != 100_000_00 {
+		t.Errorf("рух грошей: дохід %d, покупки %d, у резерв %d — чекали лише відкриття 10000000 (%+v)",
+			sum.IncomeUAH, sum.PurchaseUAH, sum.OutsideUAH, sum.Rows)
 	}
 	if got := doc.UninvestedUAH.Minor(); got != 0 {
 		t.Errorf("дохід чекає %d — гроші погашеного вкладу подушки стали вільними", got)
+	}
+}
+
+// Вклад резерву чи цілі — відкладені гроші, а не куплений папір, і плитка
+// «Цей місяць» каже про це те саме, що «Рух грошей».
+//
+// Доти такий вклад ішов «в інструменти», і перекласти 20 000 готівки резерву
+// у вклад резерву означало зняти їх із відкладеного: місяць показував
+// мінус у резерві, якого не було.
+func TestEarmarkedDepositCountsAsSetAside(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	e := New(st, testLogger())
+	today := domain.NewDate(time.Now())
+	op := func(on domain.Date, v int64) {
+		t.Helper()
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: v, Currency: money.UAH, Place: "сейф"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deposit := func(bank string, reserve bool, goal int64) {
+		t.Helper()
+		if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: money.UAH, Principal: 20_000_00,
+			RateBP: 1200, OpenDate: today, MaturityDate: today.AddMonths(12), Payout: domain.PayoutEnd,
+			TaxBP: domain.TaxBPByLaw, IsReserve: reserve, GoalID: goal}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, outside, reserve, goals int64) *state.Doc {
+		t.Helper()
+		doc := mustState(t, e)
+		ev, err := e.CashEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		month := today.AddDays(1 - today.Day())
+		got := [4]int64{doc.MonthOutsideUAH.Minor(), SummarizeCash(ev, month, today).OutsideUAH,
+			doc.Reserve.MovedMonthUAH.Minor(), doc.MonthContributedUAH.Minor()}
+		if want := [4]int64{outside, outside, reserve, 0}; got != want {
+			t.Errorf("%s: відкладено %d, у русі грошей %d, з них у резерв %d, в інструменти %d — чекали %v",
+				when, got[0], got[1], got[2], got[3], want)
+		}
+		var moved int64
+		for _, g := range doc.Goals {
+			moved += g.MovedUAH.Minor()
+		}
+		if moved != goals {
+			t.Errorf("%s: у цілі %d, чекали %d", when, moved, goals)
+		}
+		return doc
+	}
+
+	op(today.AddDays(-40), 50_000_00) // резерв, зібраний минулого місяця
+	op(today, -20_000_00)
+	deposit("Перекладений", true, 0)
+	check("готівка резерву у вклад резерву", 0, 0, 0)
+
+	deposit("Новий", true, 0)
+	check("нові гроші у вклад резерву", 20_000_00, 20_000_00, 0)
+
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 1_000_000_00, Currency: money.UAH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deposit("Авто", false, goal)
+	doc := check("нові гроші у вклад цілі", 40_000_00, 20_000_00, 20_000_00)
+	// Один рух сьогодні покриває один місяць — темп цілі рівно його сума.
+	if g := doc.Goals[0]; g.ActualUAH.Minor() != 20_000_00 || g.ETADate == "" {
+		t.Errorf("темп цілі %v, дата %q — вкладу на неї не видно", g.ActualUAH, g.ETADate)
 	}
 }
 

@@ -31,6 +31,9 @@ type FlowEvent struct {
 	// тіло вкладу. Для звіту це той самий рух, що й купон, але заробітком
 	// воно не є: гроші повернулись, а не прибули.
 	Principal bool
+	// Bought — на відкладене (FlowOutside) куплено папір чи вклад. «Дохід без
+	// діла» така покупка закриває, як і звичайна; готівка під матрацом — ні.
+	Bought bool
 }
 
 const (
@@ -65,6 +68,12 @@ func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
 	}
 	var out []FlowEvent
 	for _, f := range flows {
+		if f.aside() {
+			if v := uah(-f.Amount, f.Currency); v != 0 {
+				out = append(out, FlowEvent{Date: f.Date, Kind: FlowOutside, UAH: v, Label: f.Label, Bought: true})
+			}
+			continue
+		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
 		// позиції, а не заробіток на ній.
 		kind := FlowPurchase

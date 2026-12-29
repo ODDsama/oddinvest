@@ -187,8 +187,9 @@ func TestReserveBondMoneyStaysInReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := SummarizeCash(ev, "1970-01-01", today)
-	if sum.IncomeUAH != 0 || sum.PurchaseUAH != -10_105_00 {
-		t.Errorf("рух грошей: дохід %d, покупки %d — чекали одну першу купівлю", sum.IncomeUAH, sum.PurchaseUAH)
+	if sum.IncomeUAH != 0 || sum.PurchaseUAH != 0 || sum.OutsideUAH != 10_105_00 {
+		t.Errorf("рух грошей: дохід %d, покупки %d, у резерв %d — чекали одну першу купівлю",
+			sum.IncomeUAH, sum.PurchaseUAH, sum.OutsideUAH)
 	}
 }
 
@@ -274,8 +275,13 @@ func TestReserveBondMovedLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := SummarizeCash(ev, "1970-01-01", today)
-	if sum.IncomeUAH != 800_00 || sum.PurchaseUAH != 3_000_00-10_105_00 {
-		t.Errorf("рух грошей: дохід %d, покупки %d — переведення порахувалось грошима", sum.IncomeUAH, sum.PurchaseUAH)
+	// З портфеля вийшло рівно те, що зайшло в резерв, а своїх грошей разом
+	// від цього не побільшало.
+	if moved := 7 * price(today.AddDays(-4)); sum.OutsideUAH != moved || sum.PurchaseUAH != moved+3_000_00-10_105_00 {
+		t.Errorf("переведено %d: у резерв %d, покупки %d", moved, sum.OutsideUAH, sum.PurchaseUAH)
+	}
+	if sum.IncomeUAH != 800_00 || sum.OwnUAH() != 10_105_00-3_000_00-800_00 {
+		t.Errorf("рух грошей: дохід %d, своїх %d — переведення порахувалось грошима", sum.IncomeUAH, sum.OwnUAH())
 	}
 	rows, err := journalRecords(src, nil)
 	if err != nil {
