@@ -148,3 +148,22 @@ func TestGoalShiftWithoutDates(t *testing.T) {
 		t.Errorf("листопад → лютий: %v, а має бути 3", d)
 	}
 }
+
+// У добовий знімок лягає «Треба» — уся сума з нуля, та сама, що на екрані, а
+// не нестача понад план. Без мети питання немає, і нулем воно не стає.
+func TestSnapshotRecordsMonthNeed(t *testing.T) {
+	in := mixedInput(t)
+	in.PlanFlows = []store.PlanFlow{{ID: 1, Name: "Зарплата", Kind: "income", Cadence: "month",
+		Amount: 2_000_00, Currency: money.UAH, FromDate: "2026-07-01", InvestBP: 10000}}
+	doc := &state.Doc{Forecast: buildProjection(in).Forecast}
+	need := doc.Forecast.Rows[1].RequiredTotalMonthly
+	if need.Minor() <= doc.Forecast.ContribPlan.Minor() {
+		t.Fatalf("треба %v, а бракує %v — план нічого не дав, тест нічого не перевіряє", need, doc.Forecast.ContribPlan)
+	}
+	if got := store.SnapshotOf(in.Today, doc).MonthNeedUAH; got != need.Minor() {
+		t.Errorf("записано %d, а треба %d", got, need.Minor())
+	}
+	if got := store.SnapshotOf(in.Today, &state.Doc{}).MonthNeedUAH; got != -1 {
+		t.Errorf("без мети записано %d", got)
+	}
+}

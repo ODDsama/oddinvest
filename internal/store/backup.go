@@ -66,8 +66,8 @@ type Backup struct {
 	// Migration — остання міграція бази, з якої зроблено дамп
 	// («0064_deposit_tax_by_law.sql»). Схема дампу (Schema) сумісна між
 	// міграціями, але ЗМІСТ деяких полів — ні: ставка вкладу 19,5/23 % до
-	// 0064 означала «за замовчуванням», після — явний виняток. Дамп без
-	// мітки старший за неї самої, а отже й за 0064.
+	// 0064 означала «за замовчуванням», після — явний виняток, а дату мети до
+	// 0081 рахували з усього темпу. Дамп без мітки старший за неї самої.
 	Migration string `json:"migration,omitempty"`
 	// Portfolio — назва портфеля-джерела (0054), лише для людини: restore
 	// її не читає, бо відновлює в той портфель, на який націлений запит, а
@@ -1931,7 +1931,13 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("проміжна ціль %d: %w", m.ID, err)
 		}
 	}
-	for _, e := range b.MilestoneETAs {
+	// Дати мети й рубежів, старші за 0081, пораховано іншою формулою: міграція
+	// їх витерла, і файл не має повертати.
+	oldETAs, etas := b.Migration < "0081", b.MilestoneETAs
+	if oldETAs {
+		etas = nil
+	}
+	for _, e := range etas {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO milestone_etas
 			(portfolio_id,milestone_id,date,amount,currency,eta_ym) VALUES (?,?,?,?,?,?)`,
 			s.pid, ids.of("capital_milestones", e.MilestoneID), string(e.Date),
@@ -1997,6 +2003,9 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		}
 	}
 	for _, sn := range b.Snapshots {
+		if oldETAs {
+			sn.FCGoalYM = GoalNotCounted
+		}
 		// Забута тут колонка означала б, що відновлення мовчки її обнуляє —
 		// і саме це вже двічі ставалось. Перелік і аргументи з реєстру.
 		if _, err := tx.ExecContext(ctx,

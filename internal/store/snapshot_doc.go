@@ -36,6 +36,7 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		EURShareBP:     int64(math.Round(doc.EURSharePct * 100)),
 		UninvestedUAH:  doc.UninvestedUAH.Minor(),
 		MonthTargetUAH: doc.MonthTargetUAH.Minor(),
+		MonthNeedUAH:   monthNeed(doc),
 		FundsUAH:       doc.FundsUAH.Minor(),
 		// Тіло вкладів — без накопичених відсотків: вони йдуть у колонку
 		// накопиченого разом із купоном (нижче), щоб порівняння зі знімками,
@@ -72,6 +73,20 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		// накопичене, що сидить у капіталі.
 		AccruedUAH: doc.AccruedUAH.Minor() + doc.DepositsAccruedUAH.Minor(),
 	}, doc)
+}
+
+// monthNeed — «Треба» з реалістичного рядка прогнозу; −1, коли мети чи
+// дедлайну немає: тоді й питання «скільки треба» немає.
+func monthNeed(doc *state.Doc) int64 {
+	if doc.Forecast == nil || doc.Forecast.GoalAmount.IsZero() {
+		return -1
+	}
+	for _, r := range doc.Forecast.Rows {
+		if r.Key == "realistic" {
+			return r.RequiredTotalMonthly.Minor()
+		}
+	}
+	return -1
 }
 
 // GoalYM — «через скільки місяців» документа (ForecastRow.GoalMonths:

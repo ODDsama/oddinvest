@@ -19,7 +19,8 @@ import (
 )
 
 // UnmarshalJSON — рядок знімка з дампу. Колонки, у яких «тоді не
-// рахували» — це −1 (eur_share_bp 0061, accrued_uah 0063), у дампі,
+// рахували» — це −1 (eur_share_bp 0061, accrued_uah 0063, month_need_uah
+// 0081), у дампі,
 // старшому за них, відсутні й доти читались нулем, тобто ВИМІРЯНИМ нулем:
 // дельти періоду порівнювали «з купоном» проти «без». Відсутнє поле тепер
 // −1; явний нуль лишається нулем.
@@ -29,7 +30,7 @@ import (
 func (s *Snapshot) UnmarshalJSON(b []byte) error {
 	type plain Snapshot
 	// Прогноз дати мети (0075) — те саме, обгорткою noForecast.
-	p := plain(noForecast(Snapshot{EURShareBP: -1, AccruedUAH: -1}))
+	p := plain(noForecast(Snapshot{EURShareBP: -1, AccruedUAH: -1, MonthNeedUAH: -1}))
 	if err := json.Unmarshal(b, &p); err != nil {
 		return err
 	}
@@ -62,6 +63,10 @@ type Snapshot struct {
 	// частки читають разом, — і саме тому має інше «невідомо».
 	UninvestedUAH  int64 `json:"uninvested_uah"`
 	MonthTargetUAH int64 `json:"month_target_uah,omitempty"`
+	// MonthNeedUAH — «Треба»: скільки на місяць, щоб дійти до мети, з нуля
+	// (0081; чим відрізняється від сусіда вище — у шапці міграції). −1 = «тоді
+	// не рахували» або мети не було, нуль — вимір, тож без omitempty.
+	MonthNeedUAH int64 `json:"month_need_uah"`
 	// FundsUAH — сертифікати фондів у грн-екв. DepositsUAH — тіло
 	// банківських вкладів. Нуль у старих рядках в обох означає «тоді не
 	// рахували», а не «не було»: колонки з'явились пізніше за самі
@@ -155,6 +160,7 @@ var snapshotCols = []snapshotCol{
 	{"eur_share_bp", func(s *Snapshot) *int64 { return &s.EURShareBP }},
 	{"uninvested_uah", func(s *Snapshot) *int64 { return &s.UninvestedUAH }},
 	{"month_target_uah", func(s *Snapshot) *int64 { return &s.MonthTargetUAH }},
+	{"month_need_uah", func(s *Snapshot) *int64 { return &s.MonthNeedUAH }},
 	{"funds_uah", func(s *Snapshot) *int64 { return &s.FundsUAH }},
 	{"deposits_uah", func(s *Snapshot) *int64 { return &s.DepositsUAH }},
 	{"funds_cost_uah", func(s *Snapshot) *int64 { return &s.FundsCostUAH }},
