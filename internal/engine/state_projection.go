@@ -1201,7 +1201,9 @@ func buildProjection(in projectionInput) projectionPhase {
 		defs = append(defs, scenarioDef{"actual", "За фактом", in.ActualMonthly, 0, in.Deval})
 	}
 	f := &state.Forecast{
-		Date:        string(today.AddMonthsClamp(deadlineMonths)),
+		// Дедлайн — як його задано, а не «сьогодні + повні місяці» моделі: той
+		// щодня показував іншу дату, до місяця раніше за справжню.
+		Date:        in.Settings.GoalDate,
 		Months:      deadlineMonths,
 		GoalAmount:  state.Major(goalAmount, money.UAH),
 		ContribPlan: state.Major(out.ContribM, money.UAH),

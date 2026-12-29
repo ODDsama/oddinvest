@@ -1047,22 +1047,12 @@ func TestDrawdownIgnoresPlanIncome(t *testing.T) {
 // Місяці до дедлайну цілі капіталу — ПОВНІ: день теж важить. Доти
 // рахувались лише рік і місяць, і ціль на 10 липня від 15 липня
 // попереднього року мала 12 місяців замість 11 — прогноз і «треба
-// вносити» дивились на місяць далі, ніж дата. Дата прогнозу — з
-// обрізанням до кінця місяця, а не з Go-переповненням (31 січня + 1 міс
-// ≠ 3 березня).
+// вносити» дивились на місяць далі, ніж дата.
 func TestDeadlineMonthsCountDays(t *testing.T) {
 	in := forecastInput(t, goalSettings("", "2027-07-10")) // сьогодні 2026-07-15
 	f := buildProjection(in).Forecast
 	if f == nil || f.Months != 11 {
 		t.Fatalf("до 2027-07-10 від 2026-07-15 — 11 повних місяців, маємо %+v", f)
-	}
-	if f.Date != "2027-06-15" {
-		t.Errorf("дата прогнозу %s, чекали 2027-06-15", f.Date)
-	}
-	in = forecastInput(t, goalSettings("", "2026-02-28"))
-	in.Today = "2026-01-31"
-	if f := buildProjection(in).Forecast; f == nil || f.Date != "2026-02-28" {
-		t.Errorf("31 січня + 1 міс — 28 лютого, а не 3 березня; маємо %+v", f)
 	}
 	// Дедлайн ближчий за місяць — однаково один крок, а не жодного.
 	in = forecastInput(t, goalSettings("", "2026-08-05"))
@@ -1115,5 +1105,22 @@ func TestPlanToGoalIsWhatReachesCapital(t *testing.T) {
 	if d := real.RequiredTotalMonthly.Major() - got - outHeld.Forecast.ContribPlan.Major(); math.Abs(d) > 0.011 {
 		t.Errorf("треба(%.2f) − доходить(%.2f) − бракує(%.2f) = %.4f, мало бути 0",
 			real.RequiredTotalMonthly.Major(), got, outHeld.Forecast.ContribPlan.Major(), d)
+	}
+}
+
+// Показаний дедлайн — той, що задано, хоч би який сьогодні день; модель при
+// цьому крокує повними місяцями. Доти мета «до 1 січня 2030» 2 січня
+// показувалась до 2 грудня 2029-го.
+func TestForecastDateIsTheGoalDate(t *testing.T) {
+	for _, today := range []domain.Date{"2026-12-30", "2027-01-01", "2027-01-02", "2027-01-31"} {
+		in := forecastInput(t, goalSettings("", "2030-01-01"))
+		in.Today = today
+		f := buildProjection(in).Forecast
+		if f == nil || f.Date != "2030-01-01" {
+			t.Fatalf("%s: дедлайн %+v", today, f)
+		}
+		if want := fullMonthsUntil(today, "2030-01-01"); f.Months != want {
+			t.Errorf("%s: місяців %d, чекали %d", today, f.Months, want)
+		}
 	}
 }

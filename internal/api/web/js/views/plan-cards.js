@@ -126,7 +126,7 @@ export function planVerdictHTML(ctx, doc = null) {
 
   return `<div class="card"><h2 class="card-head"><span>План ${infoBtn("planFlows")}</span></h2>
     <div class="tiles flush">${tiles}</div>
-    <div class="sub-xs mt-sm">Мета капіталу ${fmtUAH(t.goal)}${goalNativeNote(ctx)} до ${esc(t.date)}${
+    <div class="sub-xs mt-sm">Мета капіталу ${fmtUAH(t.goal)}${goalNativeNote(ctx)} до ${esc(dayMonth(t.date))}${
   verdict ? " · " + verdict : ""}.</div>
     ${month}${toGoalLine}${outlives}${leversHTML(ctx)}</div>`;
 }

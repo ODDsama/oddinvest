@@ -1948,8 +1948,8 @@ type RiskScenario struct {
 // досягалась рівно в дедлайн. Тепер навпаки: ціль одна, а сценарії
 // відрізняються ДОПУЩЕННЯМИ (темп поповнень і ставка реінвесту).
 type Forecast struct {
-	Date   string `json:"date"`   // дедлайн, на який рахуємо
-	Months int    `json:"months"` // скільки місяців до нього
+	Date   string `json:"date"`   // дедлайн, як його задано
+	Months int    `json:"months"` // скільки ПОВНИХ місяців до нього
 	// GoalAmount — сума-орієнтир; 0 = ціль не задана, показуємо самі суми.
 	GoalAmount Money `json:"goal_amount,omitzero"`
 	// ContribPlan — на порожньому плані (фаза 9, «Плани») це і є «скільки
