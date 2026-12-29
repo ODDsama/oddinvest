@@ -956,7 +956,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		// замкнене від продаваного.
 		NPFAccumByCur:   npf.Accum,
 		MarketRateByCur: auctionRateByCur(src.auctions, today),
-		YieldByCur:      portfolioYieldByCur, AvgRateByCur: src.avgRate,
+		YieldByCur:      bnd.ReinvestYieldByCur, AvgRateByCur: src.avgRate,
 		ReinvestMinByCur: reinvestMinByCur,
 		Rates:            rates, Deval: deval,
 		ActualMonthly: mth.InvestMonthlyUAH, AsideMonthly: max(0, actualMonthly-mth.InvestMonthlyUAH),

@@ -99,8 +99,9 @@ type projectionInput struct {
 	NPFAccumByCur map[string][]domain.Accum
 
 	// Ставки: поточна крива аукціонів (перший вибір, state_market.go),
-	// дохідність портфеля по валютах, запасна середня для валюти, якої ще
-	// немає, і поріг докупівлі. Порядок вибору — sleeveFactory.startRate.
+	// дохідність портфеля по валютах без ОЗДП (state_bonds.go), запасна
+	// середня для валюти, якої ще немає, і поріг докупівлі. Порядок вибору —
+	// sleeveFactory.startRate.
 	MarketRateByCur  map[string]marketRate
 	YieldByCur       map[string]float64
 	AvgRateByCur     map[string]float64

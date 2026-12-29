@@ -17,6 +17,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
@@ -57,6 +59,10 @@ type bondsPhase struct {
 	YieldRealPct   float64
 	YieldByCur     map[string]float64
 	YieldRealByCur map[string]float64
+	// ReinvestYieldByCur — те саме без ОЗДП: під цю ставку прогноз веде нові
+	// гроші. Дохідність єврооблігації — здебільшого разова знижка до номіналу,
+	// і одна куплена за 78 % обіцяла б 20 % річних усім майбутнім доларам.
+	ReinvestYieldByCur map[string]float64
 	// YieldWeightUAH — грн-екв. НОМІНАЛУ лотів, для яких YTM узагалі
 	// порахувався. Це вага облігаційної половини в зведеній дохідності.
 	//
@@ -86,6 +92,8 @@ func buildBonds(hold domain.Holdings, pays []domain.Payment,
 		NominalByISIN:   map[string]int64{},
 		YieldByCur:      map[string]float64{},
 		YieldRealByCur:  map[string]float64{},
+
+		ReinvestYieldByCur: map[string]float64{},
 	}
 	ytmLotsByCur := map[string][]domain.YTMLot{}
 	var ytmWeightUAH, ytmWeightedUAH, ytmWeightedRealUAH, ytmNominalUAH float64
@@ -132,6 +140,10 @@ func buildBonds(hold domain.Holdings, pays []domain.Payment,
 		if y, ok := domain.WeightedYTM(ls, pays); ok {
 			out.YieldByCur[cur] = domain.Round2(y)
 			out.YieldRealByCur[cur] = domain.Round2(RealYield(y/100, cur, deval) * 100)
+		}
+		own := slices.DeleteFunc(slices.Clone(ls), func(l domain.YTMLot) bool { return domain.IsExternal(l.ISIN) })
+		if y, ok := domain.WeightedYTM(own, pays); ok {
+			out.ReinvestYieldByCur[cur] = domain.Round2(y)
 		}
 	}
 	// Номінал по валютах у грн-екв. — переводиться тут, а не в капіталі,
