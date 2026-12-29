@@ -59,15 +59,23 @@ func importSince(t *testing.T, st *store.Store, date string) {
 	}
 }
 
+// seedCoupon і seedMaturity — купон і погашення паперу з seed.
+//
+// Від СЬОГОДНІ, а не датами: папір із фіксованим погашенням живий лише до
+// нього, а далі без нього падає чверть сотні тестів — і зупиняє деплой, який
+// їх ганяє. Відстані ті самі, що були від дня купівлі 2026-07-01.
+func seedCoupon() domain.Date   { return domain.NewDate(time.Now()).AddDays(77) }
+func seedMaturity() domain.Date { return seedCoupon().AddDays(182) }
+
 func seed(t *testing.T, st *store.Store) {
 	t.Helper()
 	secs := []nbu.Security{{
 		Bond: domain.Bond{ISIN: "UA4000227748", Nominal: money.New(100000, money.UAH),
-			RateBP: 1655, Maturity: "2027-03-17", Descr: "гривневі військові"},
+			RateBP: 1655, Maturity: seedMaturity(), Descr: "гривневі військові"},
 		Payments: []domain.Payment{
-			{ISIN: "UA4000227748", PayDate: "2026-09-16", Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
-			{ISIN: "UA4000227748", PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
-			{ISIN: "UA4000227748", PayDate: "2027-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedCoupon(), Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedMaturity(), Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedMaturity(), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		},
 	}}
 	if err := st.ReplaceDirectory(context.Background(), secs, time.Now()); err != nil {
@@ -76,6 +84,15 @@ func seed(t *testing.T, st *store.Store) {
 	if err := st.SaveRate(context.Background(), "USD", 441234, "2026-07-15"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seedLot — тіло купівлі паперу з seed СЬОГОДНІ, для тестів, які дивляться на
+// дохідність. Вона міряється від дня купівлі до погашення, а погашення
+// рухається: з датою 2026-07-01 вона падала б із кожним місяцем, доки
+// порівняння зі знеціненням чи довгостроковою ставкою не перекинулось би.
+func seedLot(qty int, price string) string {
+	return fmt.Sprintf(`{"isin":"UA4000227748","qty":%d,"price_per_bond":%q,"buy_date":%q,"channel":"nord"}`,
+		qty, price, domain.NewDate(time.Now()))
 }
 
 func do(t *testing.T, method, url, body string) (*http.Response, string) {
@@ -112,7 +129,7 @@ func TestLotLifecycleAndSummary(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("summary: %d %s", resp.StatusCode, body)
 	}
-	for _, want := range []string{`"schema":4`, `"currency":"UAH"`, `"invested_uah":4975`, `"next_payment":{"date":"2027-03-17"`} {
+	for _, want := range []string{`"schema":4`, `"currency":"UAH"`, `"invested_uah":4975`, `"next_payment":{"date":"` + string(seedCoupon()) + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("summary не містить %s: %s", want, body)
 		}
@@ -274,8 +291,7 @@ func TestForecastFanOrderedByAssumptions(t *testing.T) {
 	seed(t, st)
 
 	deadline := time.Now().AddDate(3, 0, 0).Format("2006-01-02")
-	if _, body := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":5,"price_per_bond":"995.00","buy_date":"2026-07-01","channel":"nord"}`); body == "" {
+	if _, body := do(t, "POST", srv.URL+"/api/lots", seedLot(5, "995.00")); body == "" {
 		t.Fatal("порожня відповідь на додавання лота")
 	}
 	if resp, body := do(t, "PUT", srv.URL+"/api/settings",
@@ -457,8 +473,7 @@ func TestForecastReflectsDevaluation(t *testing.T) {
 func TestProjectionColumnsShareUnit(t *testing.T) {
 	srv, st := testServer(t)
 	seed(t, st)
-	if _, body := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":5,"price_per_bond":"995.00","buy_date":"2026-07-01","channel":"nord"}`); body == "" {
+	if _, body := do(t, "POST", srv.URL+"/api/lots", seedLot(5, "995.00")); body == "" {
 		t.Fatal("порожня відповідь на додавання лота")
 	}
 	if resp, body := do(t, "PUT", srv.URL+"/api/settings",
@@ -2089,15 +2104,16 @@ func TestSettingsRejectGarbage(t *testing.T) {
 func TestLadderAddsBondsAndDepositsInSameYear(t *testing.T) {
 	srv, st := testServer(t)
 	ctx := context.Background()
-	seed(t, st) // папір із погашенням 2027-03-17, номінал 1000 ₴
+	seed(t, st) // папір номіналом 1000 ₴
 	if resp, b := do(t, "POST", srv.URL+"/api/lots",
 		`{"isin":"UA4000227748","qty":2,"price_per_bond":"1000.00","buy_date":"2026-07-01","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, b)
 	}
-	// Вклад на 50 000 ₴, що гаситься того ж 2027 року.
+	// Вклад на 50 000 ₴, що гаситься того ж року, що й папір.
+	year := seedMaturity().Year()
 	if _, err := st.AddTermDeposit(ctx, domain.Deposit{
 		Bank: "ПРУТ", Currency: "UAH", Principal: 5000000, RateBP: 1600,
-		OpenDate: domain.NewDate(time.Now()).AddDays(-10), MaturityDate: "2027-09-01",
+		OpenDate: domain.NewDate(time.Now()).AddDays(-10), MaturityDate: seedMaturity(),
 		Payout: domain.PayoutEnd, TaxBP: 1950,
 	}); err != nil {
 		t.Fatal(err)
@@ -2119,18 +2135,18 @@ func TestLadderAddsBondsAndDepositsInSameYear(t *testing.T) {
 	}
 	var row, bar float64
 	for _, r := range sum.Ladder {
-		if r.Year == 2027 {
+		if r.Year == year {
 			row = r.UAH
 		}
 	}
 	for _, r := range sum.LadderUAH {
-		if r.Year == 2027 {
+		if r.Year == year {
 			bar = r.UAH
 		}
 	}
 	const want float64 = 2000 + 50000 // два папери по 1000 ₴ + тіло вкладу
 	if row != want {
-		t.Errorf("рядок драбини за 2027 = %.2f, очікували %.2f (папери + вклад)", row, want)
+		t.Errorf("рядок драбини за %d = %.2f, очікували %.2f (папери + вклад)", year, row, want)
 	}
 	// Стовпчик над таблицею завжди сумував — вони зобов'язані збігтись.
 	if row != bar {
@@ -2435,7 +2451,7 @@ func TestBondHasBothRisks(t *testing.T) {
 	if sum.RateRisk.ReinvestYears <= 0 {
 		t.Errorf("строк перевкладення мав порахуватись, маємо %.2f", sum.RateRisk.ReinvestYears)
 	}
-	// Купон 2026-09-16 — у межах року, тож щось перевкладати доведеться.
+	// Купон — у межах року, тож щось перевкладати доведеться.
 	if sum.RateRisk.ReinvestSoonUAH <= 0 {
 		t.Errorf("купон найближчого року мав потрапити в «за 12 міс.», маємо %.2f",
 			sum.RateRisk.ReinvestSoonUAH)
@@ -2451,8 +2467,7 @@ func TestPositionsCarryRealYield(t *testing.T) {
 
 	// Номінал 1000, купон 16.55%, куплено з дисконтом за 900. Дисконт —
 	// теж дохід, тож YTM має вийти помітно вище купонної ставки.
-	if resp, b := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":5,"price_per_bond":"900.00","buy_date":"2026-07-01","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
+	if resp, b := do(t, "POST", srv.URL+"/api/lots", seedLot(5, "900.00")); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, b)
 	}
 	if resp, b := do(t, "PUT", srv.URL+"/api/settings",
@@ -2512,11 +2527,11 @@ func TestPositionYieldCountsFee(t *testing.T) {
 	mk := func(isin string) nbu.Security {
 		return nbu.Security{
 			Bond: domain.Bond{ISIN: isin, Nominal: money.New(100000, money.UAH),
-				RateBP: 1655, Maturity: "2027-03-17", Descr: "гривневі військові"},
+				RateBP: 1655, Maturity: seedMaturity(), Descr: "гривневі військові"},
 			Payments: []domain.Payment{
-				{ISIN: isin, PayDate: "2026-09-16", Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
-				{ISIN: isin, PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
-				{ISIN: isin, PayDate: "2027-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+				{ISIN: isin, PayDate: seedCoupon(), Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
+				{ISIN: isin, PayDate: seedMaturity(), Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
+				{ISIN: isin, PayDate: seedMaturity(), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 			},
 		}
 	}
@@ -2525,8 +2540,9 @@ func TestPositionYieldCountsFee(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, l := range []string{
-		`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000.00","buy_date":"2026-07-01","channel":"nord"}`,
-		`{"isin":"UA4000227755","qty":10,"price_per_bond":"1000.00","fee":"500.00","buy_date":"2026-07-01","channel":"nord"}`,
+		seedLot(10, "1000.00"),
+		`{"isin":"UA4000227755","qty":10,"price_per_bond":"1000.00","fee":"500.00","buy_date":"` +
+			string(domain.NewDate(time.Now())) + `","channel":"nord"}`,
 	} {
 		if resp, b := do(t, "POST", srv.URL+"/api/lots", l); resp.StatusCode != http.StatusCreated {
 			t.Fatalf("лот: %d %s", resp.StatusCode, b)
@@ -3007,9 +3023,9 @@ func TestCurrencyShareAgreesWithRebalance(t *testing.T) {
 	// папери разом.
 	if err := st.ReplaceDirectory(ctx, []nbu.Security{{
 		Bond: domain.Bond{ISIN: "UA4000227748", Nominal: money.New(100000, money.UAH),
-			RateBP: 1655, Maturity: "2027-03-17", Descr: "гривневі військові"},
+			RateBP: 1655, Maturity: seedMaturity(), Descr: "гривневі військові"},
 		Payments: []domain.Payment{
-			{ISIN: "UA4000227748", PayDate: "2027-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedMaturity(), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		},
 	}, {
 		Bond: domain.Bond{ISIN: "UA4000000001", Nominal: money.New(100000, money.UAH),
@@ -3280,11 +3296,7 @@ func TestKindSharesSumToHundredWithoutCash(t *testing.T) {
 	srv, st := testServer(t)
 	ctx := context.Background()
 	seed(t, st)
-	// Купівля СЬОГОДНІ, а не фіксованою датою: з датою 2026-07-01 купон
-	// 16.09 належав лоту, і після того дня на рахунку лишались 827,50 ₴ —
-	// тест мовчки перетворився на бомбу з годинником.
-	if resp, b := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000.00","buy_date":"`+string(domain.NewDate(time.Now()))+`","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
+	if resp, b := do(t, "POST", srv.URL+"/api/lots", seedLot(10, "1000.00")); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, b)
 	}
 	// Резерв навмисно великий: якби він лишався в знаменнику, сума часток
@@ -3464,19 +3476,20 @@ func TestReinvestRespectsLimitsWithoutHiding(t *testing.T) {
 	seed(t, st)
 	// Другий папір у довіднику — інакше порівнювати порядок нема з чим:
 	// список із однієї поради «правильно» відсортований завжди.
+	later := seedMaturity().AddDays(366)
 	if err := st.ReplaceDirectory(ctx, []nbu.Security{{
 		Bond: domain.Bond{ISIN: "UA4000227748", Nominal: money.New(100000, money.UAH),
-			RateBP: 1655, Maturity: "2027-03-17", Descr: "гривневі військові"},
+			RateBP: 1655, Maturity: seedMaturity(), Descr: "гривневі військові"},
 		Payments: []domain.Payment{
-			{ISIN: "UA4000227748", PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
-			{ISIN: "UA4000227748", PayDate: "2027-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedMaturity(), Type: domain.PayCoupon, PerBond: money.New(8275, money.UAH)},
+			{ISIN: "UA4000227748", PayDate: seedMaturity(), Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		},
 	}, {
 		Bond: domain.Bond{ISIN: "UA4000999999", Nominal: money.New(100000, money.UAH),
-			RateBP: 1600, Maturity: "2028-03-17", Descr: "інші гривневі"},
+			RateBP: 1600, Maturity: later, Descr: "інші гривневі"},
 		Payments: []domain.Payment{
-			{ISIN: "UA4000999999", PayDate: "2028-03-17", Type: domain.PayCoupon, PerBond: money.New(8000, money.UAH)},
-			{ISIN: "UA4000999999", PayDate: "2028-03-17", Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
+			{ISIN: "UA4000999999", PayDate: later, Type: domain.PayCoupon, PerBond: money.New(8000, money.UAH)},
+			{ISIN: "UA4000999999", PayDate: later, Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)},
 		},
 	}}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -3958,8 +3971,7 @@ func TestProjectionStartsFromWholeCapital(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if resp, b := do(t, "POST", srv.URL+"/api/lots",
-		`{"isin":"UA4000227748","qty":2,"price_per_bond":"1000.00","buy_date":"2026-07-01","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
+	if resp, b := do(t, "POST", srv.URL+"/api/lots", seedLot(2, "1000.00")); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, b)
 	}
 

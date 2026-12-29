@@ -69,7 +69,7 @@ func TestRouteEndpointSeesScheduledCoupon(t *testing.T) {
 		t.Fatalf("маршрут не розбирається: %v — %s", err, body)
 	}
 	if len(got.Legs) == 0 {
-		t.Fatalf("купон 2026-09-16 не дійшов до маршруту: %s", body)
+		t.Fatalf("купон не дійшов до маршруту: %s", body)
 	}
 	prev := ""
 	for i, leg := range got.Legs {

@@ -278,7 +278,9 @@ func TestPeriodRejectsBadMonth(t *testing.T) {
 func seedPeriodMonth(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := context.Background()
-	seed(t, st)
+	// Не seed: купон мусить упасти на вересень 2026-го, а не через стільки-то
+	// днів від сьогодні.
+	seedPastBond(t, st, "UA4000227748", "2026-09-16", "2027-03-17")
 	for _, l := range []domain.Lot{
 		{ISIN: "UA4000227748", Qty: 6, PricePerBond: money.New(1000_00, money.UAH),
 			BuyDate: "2026-07-02", Channel: "inzhur"},
