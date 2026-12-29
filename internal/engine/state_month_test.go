@@ -672,7 +672,22 @@ func TestActualPaceWindowCoversAllJournals(t *testing.T) {
 	if want := domain.Round2(3000 / paceMonths(d(-183), today)); got != want {
 		t.Errorf("темп %.2f, очікували %.2f — рух на 183-й день у вікні, і він же найстаріший", got, want)
 	}
-	if months != 7 {
-		t.Errorf("місяців %d, очікували 7 — знаменник рахується від руху резерву", months)
+	if months != 6 {
+		t.Errorf("місяців %d, очікували 6 — вікно на 183 дні довшим за шість не буває", months)
+	}
+}
+
+// Рівні внески дають рівно себе — скільки б історії не було позаду. Доти рік
+// по 5 000 на місяць показувався темпом близько 4 700, а щотижневі внески —
+// ще меншим: у вікно влазило шість місяців грошей, а ділились вони на сім.
+func TestActualPaceOfSteadyContributions(t *testing.T) {
+	now := time.Date(2026, 7, 20, 10, 0, 0, 0, time.UTC)
+	var flows []instrFlow
+	for i := 0; i < 12; i++ {
+		flows = append(flows, buyFlow(domain.NewDate(now.AddDate(0, -i, -15)), 5_000_00))
+	}
+	got, months := paceOf(t, now, &sources{}, flows...)
+	if got < 4_950 || got > 5_050 || months != 6 {
+		t.Errorf("темп %.0f за %d міс — вносив по 5 000", got, months)
 	}
 }

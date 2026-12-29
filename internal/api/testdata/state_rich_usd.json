@@ -949,33 +949,33 @@
       "years": 1,
       "contributed": 33454.32,
       "with_reinvest": 34385.59,
-      "with_reinvest_actual": 27704.74,
+      "with_reinvest_actual": 30540.85,
       "income_monthly": 137.01,
-      "income_monthly_actual": 108.26
+      "income_monthly_actual": 120.26
     },
     {
       "years": 3,
       "contributed": 78609.08,
       "with_reinvest": 84584.59,
-      "with_reinvest_actual": 64954.06,
+      "with_reinvest_actual": 73285.97,
       "income_monthly": 283.25,
-      "income_monthly_actual": 215.97
+      "income_monthly_actual": 244.74
     },
     {
       "years": 5,
       "contributed": 118467.66,
       "with_reinvest": 131780.39,
-      "with_reinvest_actual": 99661.02,
+      "with_reinvest_actual": 113111.92,
       "income_monthly": 327.49,
-      "income_monthly_actual": 246.84
+      "income_monthly_actual": 280.55
     },
     {
       "years": 10,
       "contributed": 197737.47,
       "with_reinvest": 238581.69,
-      "with_reinvest_actual": 177986.33,
+      "with_reinvest_actual": 202964.69,
       "income_monthly": 602.44,
-      "income_monthly_actual": 448.54
+      "income_monthly_actual": 511.93
     }
   ],
   "projection_rate_pct": 4.14,
@@ -1118,14 +1118,14 @@
       {
         "key": "actual",
         "label": "За фактом",
-        "amount": 69459.61,
+        "amount": 78455.79,
         "rate_pct": 15.65,
         "rate_terminal_pct": 11,
-        "contrib_monthly": 1594.93,
+        "contrib_monthly": 1834.08,
         "devaluation_pct": 7,
-        "goal_pct": 76.6,
-        "goal_months": 54,
-        "goal_date": "2031-01-15",
+        "goal_pct": 86.5,
+        "goal_months": 47,
+        "goal_date": "2030-06-15",
         "by_currency": [
           {
             "currency": "UAH",
@@ -1133,16 +1133,16 @@
             "rate_terminal_pct": 11,
             "rate_source": "auction",
             "rate_date": "2026-07-12",
-            "contrib_monthly": 1036.7,
-            "amount": 2425716.42
+            "contrib_monthly": 1192.15,
+            "amount": 2755502.98
           },
           {
             "currency": "USD",
             "rate_pct": 0.85,
             "rate_terminal_pct": 0.85,
             "rate_source": "portfolio",
-            "contrib_monthly": 398.73,
-            "amount": 17208.12
+            "contrib_monthly": 458.52,
+            "amount": 19325.17
           },
           {
             "currency": "EUR",
@@ -1150,8 +1150,8 @@
             "rate_terminal_pct": 3.2,
             "rate_source": "auction",
             "rate_date": "2026-06-05",
-            "contrib_monthly": 159.49,
-            "amount": 7472.42
+            "contrib_monthly": 183.41,
+            "amount": 8281.77
           }
         ]
       }
@@ -1159,40 +1159,40 @@
     "hold": {
       "key": "hold",
       "label": "Якщо дохідність збережеться",
-      "amount": 64856.59,
+      "amount": 73228.07,
       "required_monthly": 2236.78,
       "required_total_monthly": 2331.97,
       "rate_pct": 6.82,
       "rate_terminal_pct": 6.82,
-      "contrib_monthly": 1594.93,
+      "contrib_monthly": 1834.08,
       "devaluation_pct": 7,
-      "goal_pct": 71.5,
-      "goal_months": 61,
-      "goal_date": "2031-08-15",
+      "goal_pct": 80.8,
+      "goal_months": 52,
+      "goal_date": "2030-11-15",
       "by_currency": [
         {
           "currency": "UAH",
           "rate_pct": 6.82,
           "rate_terminal_pct": 6.82,
           "rate_source": "portfolio",
-          "contrib_monthly": 1036.7,
-          "amount": 2188812.67
+          "contrib_monthly": 1192.15,
+          "amount": 2486344.38
         },
         {
           "currency": "USD",
           "rate_pct": 0.85,
           "rate_terminal_pct": 0.85,
           "rate_source": "portfolio",
-          "contrib_monthly": 398.73,
-          "amount": 17208.12
+          "contrib_monthly": 458.52,
+          "amount": 19325.17
         },
         {
           "currency": "EUR",
           "rate_pct": 0.54,
           "rate_terminal_pct": 0.54,
           "rate_source": "portfolio",
-          "contrib_monthly": 159.49,
-          "amount": 7202.41
+          "contrib_monthly": 183.41,
+          "amount": 7976.84
         }
       ]
     },
@@ -1212,227 +1212,227 @@
           "plan": 14954.95,
           "optimistic": 15041.97,
           "pessimistic": 14871.98,
-          "actual": 13275.71
+          "actual": 13988.69
         },
         {
           "month": 6,
           "plan": 21477.52,
           "optimistic": 21759.14,
           "pessimistic": 21211.86,
-          "actual": 18124.65
+          "actual": 19548.29
         },
         {
           "month": 9,
           "plan": 27923.71,
           "optimistic": 28513.08,
           "pessimistic": 27374.15,
-          "actual": 22903.52
+          "actual": 25034.71
         },
         {
           "month": 12,
           "plan": 34385.59,
           "optimistic": 35405.24,
           "pessimistic": 33445.48,
-          "actual": 27704.74
+          "actual": 30540.85
         },
         {
           "month": 15,
           "plan": 40786.14,
           "optimistic": 42362.1,
           "pessimistic": 39349.05,
-          "actual": 32452.04
+          "actual": 35989.66
         },
         {
           "month": 18,
           "plan": 47154.97,
           "optimistic": 49419.91,
           "pessimistic": 45113.97,
-          "actual": 37176
+          "actual": 41411.56
         },
         {
           "month": 21,
           "plan": 53491.59,
           "optimistic": 56583.59,
           "pessimistic": 50737.95,
-          "actual": 41876.92
+          "actual": 46807.01
         },
         {
           "month": 24,
           "plan": 59795.88,
           "optimistic": 63859.61,
           "pessimistic": 56219.36,
-          "actual": 46555.24
+          "actual": 52175.56
         },
         {
           "month": 27,
           "plan": 66061.85,
           "optimistic": 71251.4,
           "pessimistic": 61551.08,
-          "actual": 51205.68
+          "actual": 57511.61
         },
         {
           "month": 30,
           "plan": 72284.35,
           "optimistic": 78765.07,
           "pessimistic": 66724.36,
-          "actual": 55824.37
+          "actual": 62810.91
         },
         {
           "month": 33,
           "plan": 78460.12,
           "optimistic": 86404.97,
           "pessimistic": 71731.16,
-          "actual": 60408.16
+          "actual": 68070.25
         },
         {
           "month": 36,
           "plan": 84584.59,
           "optimistic": 94164.43,
           "pessimistic": 76574.4,
-          "actual": 64954.06
+          "actual": 73285.97
         },
         {
           "month": 39,
           "plan": 90654.85,
           "optimistic": 102047.8,
           "pessimistic": 81251.7,
-          "actual": 69459.61
+          "actual": 78455.79
         }
       ]
     }
   },
   "sensitivity": {
-    "base_contrib_uah": 1594.93,
+    "base_contrib_uah": 1834.08,
     "base_from": "actual",
-    "base_goal_months": 54,
-    "base_goal_date": "2031-01-15",
-    "base_amount_uah": 69459.61,
-    "base_goal_pct": 76.6,
+    "base_goal_months": 47,
+    "base_goal_date": "2030-06-15",
+    "base_amount_uah": 78455.79,
+    "base_goal_pct": 86.5,
     "goal_uah": 90654.85,
     "deadline_months": 39,
     "rows": [
       {
         "lever": "contrib",
         "factor": 0.5,
-        "value": 35186.85,
-        "value_uah": 797.46,
-        "goal_months": 114,
-        "goal_date": "2036-01-15",
-        "amount_uah": 39467.43,
-        "goal_pct": 43.5
+        "value": 40462.95,
+        "value_uah": 917.04,
+        "goal_months": 98,
+        "goal_date": "2034-09-15",
+        "amount_uah": 43963.93,
+        "goal_pct": 48.5
       },
       {
         "lever": "contrib",
         "factor": 1.5,
-        "value": 105560.54,
-        "value_uah": 2392.39,
-        "goal_months": 36,
-        "goal_date": "2029-07-15",
-        "amount_uah": 99453.06,
-        "goal_pct": 109.7
+        "value": 121388.85,
+        "value_uah": 2751.12,
+        "goal_months": 31,
+        "goal_date": "2029-02-15",
+        "amount_uah": 112944.19,
+        "goal_pct": 124.6
       },
       {
         "lever": "contrib",
         "factor": 2,
-        "value": 140747.38,
-        "value_uah": 3189.86,
-        "goal_months": 27,
-        "goal_date": "2028-10-15",
-        "amount_uah": 129446.21,
-        "goal_pct": 142.8
+        "value": 161851.8,
+        "value_uah": 3668.16,
+        "goal_months": 23,
+        "goal_date": "2028-06-15",
+        "amount_uah": 147434.21,
+        "goal_pct": 162.6
       },
       {
         "lever": "step_contrib",
-        "delta_uah": 113.32,
-        "value": 75373.69,
-        "value_uah": 1708.25,
-        "goal_months": 50,
-        "goal_date": "2030-09-15",
-        "amount_uah": 73721.71,
-        "goal_pct": 81.3
+        "delta_uah": 226.64,
+        "value": 90925.9,
+        "value_uah": 2060.72,
+        "goal_months": 41,
+        "goal_date": "2029-12-15",
+        "amount_uah": 86979.45,
+        "goal_pct": 95.9
       },
       {
         "lever": "step_rate",
         "delta_pp": 1,
         "value": 1,
-        "goal_months": 53,
-        "goal_date": "2030-12-15",
-        "amount_uah": 69921.64,
-        "goal_pct": 77.1
+        "goal_months": 46,
+        "goal_date": "2030-05-15",
+        "amount_uah": 78978.88,
+        "goal_pct": 87.1
       },
       {
         "lever": "rate",
         "delta_pp": 3,
         "value": 3,
-        "goal_months": 52,
-        "goal_date": "2030-11-15",
-        "amount_uah": 70850.28,
-        "goal_pct": 78.2
+        "goal_months": 45,
+        "goal_date": "2030-04-15",
+        "amount_uah": 80030.29,
+        "goal_pct": 88.3
       },
       {
         "lever": "rate",
         "delta_pp": -3,
         "value": -3,
-        "goal_months": 56,
-        "goal_date": "2031-03-15",
-        "amount_uah": 68338.35,
-        "goal_pct": 75.4
+        "goal_months": 48,
+        "goal_date": "2030-07-15",
+        "amount_uah": 77185.38,
+        "goal_pct": 85.1
       },
       {
         "lever": "deval",
         "delta_pp": -4,
         "value": 3,
-        "goal_months": 47,
-        "goal_date": "2030-06-15",
-        "amount_uah": 76541.43,
-        "goal_pct": 84.4
+        "goal_months": 41,
+        "goal_date": "2029-12-15",
+        "amount_uah": 86516.19,
+        "goal_pct": 95.4
       },
       {
         "lever": "deval",
         "delta_pp": 4,
         "value": 11,
-        "goal_months": 65,
-        "goal_date": "2031-12-15",
-        "amount_uah": 63374.63,
-        "goal_pct": 69.9
+        "goal_months": 54,
+        "goal_date": "2031-01-15",
+        "amount_uah": 71526.14,
+        "goal_pct": 78.9
       },
       {
         "lever": "deadline",
         "delta_months": 12,
         "value": 51,
-        "goal_months": 54,
-        "goal_date": "2031-01-15",
-        "amount_uah": 87029.05,
-        "goal_pct": 96
+        "goal_months": 47,
+        "goal_date": "2030-06-15",
+        "amount_uah": 98616.42,
+        "goal_pct": 108.8
       },
       {
         "lever": "deadline",
         "delta_months": -12,
         "value": 27,
-        "goal_months": 54,
-        "goal_date": "2031-01-15",
-        "amount_uah": 51205.68,
-        "goal_pct": 56.5
+        "goal_months": 47,
+        "goal_date": "2030-06-15",
+        "amount_uah": 57511.61,
+        "goal_pct": 63.4
       },
       {
         "lever": "goal",
         "factor": 0.75,
         "value": 3000000,
         "value_uah": 67991.13,
-        "goal_months": 39,
-        "goal_date": "2029-10-15",
-        "amount_uah": 69459.61,
-        "goal_pct": 102.2
+        "goal_months": 33,
+        "goal_date": "2029-04-15",
+        "amount_uah": 78455.79,
+        "goal_pct": 115.4
       },
       {
         "lever": "goal",
         "factor": 0.5,
         "value": 2000000,
         "value_uah": 45327.42,
-        "goal_months": 24,
-        "goal_date": "2028-07-15",
-        "amount_uah": 69459.61,
-        "goal_pct": 153.2
+        "goal_months": 21,
+        "goal_date": "2028-04-15",
+        "amount_uah": 78455.79,
+        "goal_pct": 173.1
       }
     ]
   },
@@ -1461,8 +1461,8 @@
       "required_monthly": 1961.53,
       "plan_months": 211,
       "plan_date": "2044-02-15",
-      "actual_months": 16,
-      "actual_date": "2027-11-15",
+      "actual_months": 14,
+      "actual_date": "2027-09-15",
       "behind": true
     },
     {
@@ -1473,8 +1473,8 @@
       "done_pct": 11.3,
       "plan_months": 473,
       "plan_date": "2065-12-15",
-      "actual_months": 43,
-      "actual_date": "2030-02-15"
+      "actual_months": 37,
+      "actual_date": "2029-08-15"
     }
   ],
   "independence": {
@@ -1483,8 +1483,8 @@
     "target_from": "setting",
     "plan_months": 138,
     "plan_date": "2038-01-15",
-    "actual_months": 191,
-    "actual_date": "2042-06-15",
+    "actual_months": 166,
+    "actual_date": "2040-05-15",
     "capital_uah": 268976.7
   },
   "drawdown": {
@@ -1972,9 +1972,9 @@
   "accrued_uah": 4.74,
   "deposits_accrued_uah": 27.83,
   "nbu_refreshed_at": "2026-07-15T06:00:00Z",
-  "actual_monthly_uah": 1594.93,
-  "actual_months": 7,
-  "savings_rate_pct": 160.85,
+  "actual_monthly_uah": 1834.08,
+  "actual_months": 6,
+  "savings_rate_pct": 184.97,
   "savings_base_uah": 991.54,
   "settings": {
     "monthly_target_uah": 91040.65,
