@@ -125,7 +125,11 @@ type periodPlan struct {
 	TargetOn string `json:"target_on"`
 }
 
-// periodDecisions — що куплено в цьому місяці й за чиєю порадою.
+// periodDecisions — рішення місяця: що обрано й за чиєю порадою.
+//
+// Місяць тут — за днем ЗАПИСУ (made_on), а не покупки: рейтинг фіксується
+// тієї хвилини, коли його питали (0035). Тому рішень може не бути й у місяці з
+// покупками — їх записано пізніше або ще до того, як журнал зʼявився.
 type periodDecisions struct {
 	// Count і Followed — про ПОКУПКИ. Рухи в подушку сюди не входять і
 	// мають свою пару: аргумент той самий, що в DecisionsSummary, і
@@ -257,7 +261,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out.Decisions = periodDecisionsOf(list, from, to)
+	out.Decisions = periodDecisionsOf(list, from, to, "місяць")
 	if err := s.Present(ctx, &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -370,7 +374,8 @@ func periodPlanOf(snaps []store.Snapshot, from, to domain.Date, contribMinor int
 	}, ""
 }
 
-// periodDecisionsOf — рішення, ухвалені в цьому місяці.
+// periodDecisionsOf — рішення, ухвалені в цьому періоді; acc — його назва
+// («місяць», «рік») для примітки.
 //
 // Зведення тут БЕЗ порога DecisionsMinRows, і це не суперечність із
 // сусіднім розділом. Там зведення відповідає на «який режим рейтингу мені
@@ -378,7 +383,7 @@ func periodPlanOf(snaps []store.Snapshot, from, to domain.Date, contribMinor int
 // питання інше й дрібніше: що я купив цього місяця і чи це були верхні
 // рядки. На нього два рішення відповідають чесно, бо це переказ, а не
 // висновок.
-func periodDecisionsOf(list []store.Decision, from, to domain.Date) periodDecisions {
+func periodDecisionsOf(list []store.Decision, from, to domain.Date, acc string) periodDecisions {
 	out := periodDecisions{}
 	var sum, forgone, goalForgone float64
 	var withTop int
@@ -416,8 +421,10 @@ func periodDecisionsOf(list []store.Decision, from, to domain.Date) periodDecisi
 	if out.GoalCount > 0 {
 		out.GoalForgonePctAvg = domain.Round2(goalForgone / float64(out.GoalCount))
 	}
-	if out.Count == 0 {
-		out.Note = "цього місяця нічого не куплено"
+	// Не «нічого не куплено»: журнал знає про рішення, а не про покупки, і в
+	// місяці з покупками такий напис сперечався б із «Рухом грошей» вище.
+	if len(out.Rows) == 0 {
+		out.Note = "рішень за цей " + acc + " не записано"
 	}
 	return out
 }

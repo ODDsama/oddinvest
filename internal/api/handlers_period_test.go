@@ -10,6 +10,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
@@ -110,7 +111,7 @@ func TestPeriodEmptyMonthIsAllZeros(t *testing.T) {
 		t.Errorf("порожній місяць не мав нести грошей: %+v", got.Money)
 	}
 	if got.Decisions.Count != 0 || got.Decisions.Note == "" {
-		t.Errorf("порожній місяць мав сказати, що нічого не куплено: %+v", got.Decisions)
+		t.Errorf("порожній місяць мав сказати, що рішень не записано: %+v", got.Decisions)
 	}
 }
 
@@ -228,6 +229,34 @@ func TestPeriodCountsThisMonthsDecisions(t *testing.T) {
 	// −1.0 п.п.: обране 8.0 проти верхнього 9.0, і знак значущий.
 	if got.Decisions.VsTopPPAvg != -1 {
 		t.Errorf("середнє розходження %.2f, чекали −1.00", got.Decisions.VsTopPPAvg)
+	}
+}
+
+// Порожній журнал рішень — не «нічого не куплено»: рішення стоять за днем
+// запису, а покупки за своїм, і в липні куплено на 10 000 без жодного
+// записаного рішення. А місяць із самими рухами в резерв не порожній зовсім:
+// його рядок мусить доїхати, і примітки поруч бути не може.
+func TestPeriodDecisionsNoteIsAboutTheJournal(t *testing.T) {
+	srv, st := testServer(t)
+	seedPeriodMonth(t, st)
+	if _, err := st.AddDecision(context.Background(), store.Decision{MadeOn: "2026-08-28",
+		Kind: engine.DecisionKindReserve, Ref: "готівка", Currency: money.UAH, Amount: 5000_00}); err != nil {
+		t.Fatal(err)
+	}
+
+	july := periodOf(t, srv.URL, "2026-07")
+	if july.Money.PurchaseUAH.IsZero() {
+		t.Fatal("у липні мали бути покупки — без них тест нічого не перевіряє")
+	}
+	if want := "рішень за цей місяць не записано"; july.Decisions.Note != want {
+		t.Errorf("липень: %q, чекали %q", july.Decisions.Note, want)
+	}
+	august := periodOf(t, srv.URL, "2026-08").Decisions
+	if len(august.Rows) != 1 || august.ReserveCount != 1 || august.Note != "" {
+		t.Errorf("серпень із рухом у резерв: %+v, чекали один рядок без примітки", august)
+	}
+	if want, got := "рішень за цей рік не записано", yearOf(t, srv.URL, "2019").Decisions.Note; got != want {
+		t.Errorf("рік без рішень: %q, чекали %q", got, want)
 	}
 }
 

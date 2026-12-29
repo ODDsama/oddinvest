@@ -179,10 +179,7 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 	out.Days = heatDays(byDay)
 
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "рік", "року")
-	out.Decisions = periodDecisionsOf(list, from, to)
-	if out.Decisions.Count == 0 {
-		out.Decisions.Note = "цього року нічого не куплено"
-	}
+	out.Decisions = periodDecisionsOf(list, from, to, "рік")
 
 	// Місяці — зі смужки серії: ті самі want/got, що у «Звичці». Поточний
 	// місяць смужка не містить (ціль ще не закрита), і тут його теж
