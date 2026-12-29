@@ -196,6 +196,8 @@ export class OddInvestApp extends HTMLElement {
     // саму роботу двічі.
     this._hiding = false;
     this._hidden = [];
+    // Де лишили кожну сторінку історії: ключ запису → скрол (_route).
+    this._places = new Map();
   }
 
   /** Транспорт до бекенда. Ставиться ззовні; поки його немає —
@@ -257,6 +259,15 @@ export class OddInvestApp extends HTMLElement {
     // вантажився транспорт, інакше загубився б.
     this._onHash = () => this._route();
     window.addEventListener("hashchange", this._onHash);
+    // Скрол по історії веде застосунок (довід у _route), а не браузер. Той
+    // повертає його ДО малювання, тобто міряє висотою сторінки, з якої
+    // йдуть: «назад» із короткої на довгу спинялось на півдорозі.
+    window.history.scrollRestoration = "manual";
+    // Клік по вже відкритій вкладці hashchange не будить, але підміняє
+    // запис історії новим, без ключа. Повертаємо ключ на місце, інакше
+    // «назад» сюди виглядало б як перше відкриття.
+    this._onPop = () => { if (window.location.hash === this._hash) this._markEntry(); };
+    window.addEventListener("popstate", this._onPop);
     // Зміна ширини вікна міняє ширину карток, а з нею — правильний
     // розмір полотна графіка. Із затримкою, бо під час перетягування
     // рамки вікна подія летить десятками за секунду.
@@ -308,6 +319,7 @@ export class OddInvestApp extends HTMLElement {
   disconnectedCallback() {
     if (this._onVisible) document.removeEventListener("visibilitychange", this._onVisible);
     if (this._onHash) window.removeEventListener("hashchange", this._onHash);
+    if (this._onPop) window.removeEventListener("popstate", this._onPop);
     if (this._onResize) window.removeEventListener("resize", this._onResize);
     if (this._onWide) this._wide.removeEventListener("change", this._onWide);
   }
@@ -324,6 +336,19 @@ export class OddInvestApp extends HTMLElement {
     // перший, стане відомо аж після завантаження позицій. Адресу для
     // нього перепише _loadPage.
     if (r.redirect && !markerKind(r.item)) window.location.replace(`#/${r.redirect}`);
+    // Нова сторінка відкривається згори, а «назад» і «вперед» — там, де її
+    // лишили. Розрізняє їх ключ у history.state: новий запис історії
+    // приходить без нього. (navigation.currentEntry.key — той самий ключ від
+    // браузера, але старіші Safari й Firefox його не мають, і «назад» там
+    // відкривалось би згори.) Місце покинутої сторінки знімаємо тут, доки
+    // скрол ще її; поки вона лише малюється, він нічого не каже, і друге
+    // «назад» підряд затерло б ним справжнє.
+    const main = this.shadowRoot.getElementById("main");
+    if (main.getAttribute("aria-busy") === "false") this._places.set(this._entry, window.scrollY);
+    this._entry = (window.history.state || {}).entry || Date.now();
+    this._markEntry();
+    this._place = this._places.get(this._entry);
+    this._hash = window.location.hash;
     const changed = r.tab !== this._tab || r.item !== this._item || r.pane !== this._pane;
     this._tab = r.tab;
     this._item = r.item;
@@ -350,10 +375,15 @@ export class OddInvestApp extends HTMLElement {
       this._painted = true;
       // Фокус їде в панель: без цього читач екрана лишається на
       // посиланні списку й не дізнається, що вміст замінився цілком.
-      if (changed) this.shadowRoot.getElementById("main").focus({ preventScroll: true });
+      if (changed) main.focus({ preventScroll: true });
+    } else if (this._place !== undefined) {
+      // Та сама сторінка з іншим якорем: перемальовувати нема чого.
+      window.scrollTo({ top: this._place, behavior: "instant" });
     }
     if (r.anchor) this._reveal(r.anchor);
   }
+
+  _markEntry() { window.history.replaceState({ entry: this._entry }, ""); }
 
   // Розкрити ланцюг згорнутих секцій, довести до форми й поставити курсор
   // у перше поле. Наслідок маршруту, а не окремий шлях виконання.
@@ -1349,7 +1379,12 @@ export class OddInvestApp extends HTMLElement {
     const scrollY = window.scrollY;
     const focusKey = warm ? this._focusKey() : null;
     if (warm) main.dataset.busy = "1";
-    else main.innerHTML = `<div id="pbody">${skeleton(this._tab, this._pane)}</div>`;
+    else {
+      main.innerHTML = `<div id="pbody">${skeleton(this._tab, this._pane)}</div>`;
+      // Одразу, а не після даних: інакше скрол смикнувся б під пальцем у
+      // того, хто вже почав гортати.
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
     main.setAttribute("aria-busy", "true");
 
     // Зведення вантажиться ОКРЕМО від панелі й ОКРЕМО від довідників.
@@ -1444,11 +1479,11 @@ export class OddInvestApp extends HTMLElement {
       d.addEventListener("toggle", () => { if (d.open) fitCharts(body); }));
 
     this._settle(main);
-    if (warm) {
+    if (warm || this._place) {
       // Після кадру, а не одразу: доти розкладка ще не порахована, і
       // scrollTo впирається у висоту, якої ще немає.
       requestAnimationFrame(() => {
-        window.scrollTo({ top: scrollY, behavior: "instant" });
+        window.scrollTo({ top: warm ? scrollY : this._place, behavior: "instant" });
         this._restoreFocus(focusKey);
       });
     }
