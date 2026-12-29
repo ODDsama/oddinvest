@@ -1233,11 +1233,43 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 			continue
 		}
 
-		if st.StatementDue > 0 && st.DaysToDue <= taskSoonDays {
+		// Чи є у виписці що рятувати до дати: коли вся вона — готівка,
+		// обіцяти «заплатиш вчасно — відсотків не буде» не можна.
+		grace := !st.NoGrace
+
+		if st.DaysToDue < 0 {
+			// Прострочення (довід, коли воно знімається, — при CardState).
+			// Застосунок не знає, чи не заплачено, чи лише не записано, тож
+			// питає про обидва, а не звинувачує.
+			why := "Якщо вже сплачено — запиши платіж або звір картку. Якщо ні — " +
+				"внеси сьогодні: відсоток іде щодня."
+			if st.DueStale {
+				// Сума з тієї виписки вже нікому не потрібна: кличемо не
+				// вносити її, а дізнатись нинішню.
+				why = "Відтоді минула вже й наступна розрахункова дата, тож сума, " +
+					"мабуть, інша. Звір картку з додатком банку: або борг закрито й " +
+					"задача зникне, або буде видно, скільки внести сьогодні."
+			}
+			out = append(out, state.Task{
+				ID: "card-due-" + d.Name, Sev: sevNow, Rank: 1, Kind: "debt",
+				Title: fmt.Sprintf("«%s»: %s минуло, а платежу на %s не записано",
+					d.Name, dayMonth(st.DueDate), debtMoney(mt, st.BringByDue, cur)),
+				Why:       why, // дата вже в заголовку, тож When порожнє
+				Action:    actPayCard,
+				AmountUAH: state.Major(cardAmountUAH(st.BringByDue, cur), money.UAH),
+			})
+		} else if st.StatementDue > 0 && st.DaysToDue <= taskSoonDays {
+			promise := " — і відсотків не буде взагалі"
+			switch {
+			case !grace:
+				promise = ""
+			case st.NonGrace > 0:
+				promise = " — і нових відсотків за випискою не буде"
+			}
 			why := fmt.Sprintf(
-				"До %s принести %s — і відсотків не буде взагалі. Мінімум %s: менше — "+
+				"До %s принести %s%s. Мінімум %s: менше — "+
 					"штраф і підвищена ставка на весь борг.",
-				st.DueDate, debtMoney(mt, st.BringByDue, cur),
+				st.DueDate, debtMoney(mt, st.BringByDue, cur), promise,
 				debtMoney(mt, st.MinDue, cur))
 			if st.InstallmentDue > 0 {
 				// Частини розстрочок до цієї суми НЕ додаються: вони підуть
@@ -1248,12 +1280,16 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 					"але вони йдуть у наступну виписку — до цієї їх вносити не треба.",
 					debtMoney(mt, st.InstallmentDue, cur))
 			}
-			if st.NonGrace > 0 {
-				// Готівка не має пільгового ніколи, і мовчати про це не
-				// можна: людина внесе «суму до сплати» й буде впевнена, що
-				// нарахувань немає.
-				why += fmt.Sprintf(" %s із цього — готівка або переказ: на них "+
-					"пільговий не діє, відсоток уже йде.",
+			// Готівка не має пільгового ніколи, і мовчати про це не можна:
+			// людина внесе «суму до сплати» й буде впевнена, що нарахувань
+			// немає.
+			switch {
+			case !grace:
+				why += " Пільговий тут не діє: це готівка або переказ, відсоток " +
+					"іде щодня. Що раніше внесеш, то менше його набіжить."
+			case st.NonGrace > 0:
+				why += fmt.Sprintf(" %s — готівка або переказ: на них пільговий "+
+					"не діє, і відсоток за минулі дні банк візьме.",
 					debtMoney(mt, st.NonGrace, cur))
 			}
 			sev := sevSoon
@@ -1280,14 +1316,30 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 		// потім знову просаджую». Рядок зʼявляється рівно тоді, коли плюса
 		// вже не вистачає на те, що з нього мусить піти.
 		if st.Free < 0 {
-			why := fmt.Sprintf("На картці %s, але %s із цього вже обіцяно виписці",
-				debtMoney(mt, st.Balance, cur),
-				debtMoney(mt, st.StatementDue, cur))
-			if st.InstallmentDue > 0 {
-				why += fmt.Sprintf(" і ще %s спишуть частинами розстрочок до %s",
-					debtMoney(mt, st.InstallmentDue, cur), st.DueDate)
+			var parts []string
+			if st.StatementDue > 0 {
+				parts = append(parts, debtMoney(mt, st.StatementDue, cur)+" за випискою")
 			}
-			why += ". Витратиш ці гроші — безкоштовний оборот стане боргом під ставку."
+			if st.InstallmentDue > 0 {
+				_, next := domain.StatementCycle(d.StatementDay, today)
+				parts = append(parts, fmt.Sprintf("%s частинами розстрочок до %s",
+					debtMoney(mt, st.InstallmentDue, cur), next))
+			}
+			why := "На картці " + debtMoney(mt, st.Balance, cur)
+			if st.Balance <= 0 {
+				// Мінус — не гроші, які можна не витратити: застерігати тут
+				// нема від чого, треба назвати, що ще спишеться.
+				why = "Своїх грошей на картці немає"
+			}
+			why += ", а піти з неї має " + strings.Join(parts, " і ще ") + "."
+			switch {
+			case st.Balance > 0:
+				why += " Витратиш ці гроші — безкоштовний оборот стане боргом під ставку."
+			case st.StatementDue == 0:
+				why += " Спишуть із ліміту, і сума ляже в наступну виписку."
+			case grace && st.DaysToDue >= 0:
+				why += " Не внесеш вчасно — безкоштовний оборот стане боргом під ставку."
+			}
 			out = append(out, state.Task{
 				ID: "card-overspend-" + d.Name, Sev: sevNow, Rank: 2, Kind: "debt",
 				Title: fmt.Sprintf("«%s»: бракує %s до безпечного нуля",

@@ -591,13 +591,28 @@ type CardStatus struct {
 	BringByDue int64
 	// NonGrace — готівка й перекази: під відсотком незалежно від дати.
 	NonGrace int64
-	// DueDate — найближча розрахункова дата. Є завжди, коли задано число
-	// місяця: це умова договору, а не вимір.
+	// NoGrace — готівкою й переказами є ВСЯ виписка, тож вчасний платіж
+	// нічого на ній не рятує. Береться зі звірки, а не з NonGrace поруч:
+	// готівка, знята після неї, ляже вже в наступну виписку, і сказати
+	// через неї «пільговий не діє» означало б відмовити від строку, який
+	// саме й треба втримати.
+	NoGrace bool
+	// DueDate — строк BringByDue, а коли приносити нема чого — найближча
+	// розрахункова дата. Є завжди, коли задано число місяця.
+	//
+	// Може стояти в МИНУЛОМУ, і тоді DaysToDue відʼємне: строк виписки
+	// вийшов, а гроші на неї так і не записані. Окремої ознаки
+	// прострочення немає — вона могла б розійтись із датою.
 	DueDate   Date
 	DaysToDue int
+	// DueStale — після простроченої DueDate минула ще одна розрахункова
+	// дата. Сума з тієї виписки вже, мабуть, не та: її треба звіряти, а не
+	// вносити.
+	DueStale bool
 	// InstallmentDue — частини карткових розстрочок, які спишуться до
-	// DueDate. Вони не входять у суму цієї виписки (це покупки наступного
-	// періоду), але гроші з картки заберуть — тож у «вільно» входять.
+	// НАЙБЛИЖЧОЇ розрахункової дати, навіть коли DueDate вже минула. Вони
+	// не входять у суму цієї виписки (це покупки наступного періоду), але
+	// гроші з картки заберуть — тож у «вільно» входять.
 	InstallmentDue int64
 	// Free — скільки СВОЇХ грошей на картці лишається вільним після того,
 	// як покриєш виписку й найближчі частини розстрочок:
@@ -622,6 +637,25 @@ type CardStatus struct {
 // виставлена, і додавати її до сьогоднішнього порога означало б вимагати
 // грошей на місяць раніше. Платіж же гасить саме виставлену суму, тож її
 // зменшує.
+//
+// СТРОК СУМИ — СТРОК ТІЄЇ ВИПИСКИ, З ЯКОЇ ЇЇ ЗНЯЛА ЗВІРКА. Відлік від
+// сьогодні наступного ж ранку після пропущеної дати переносив би ту саму
+// суму на місяць уперед, і картка заспокоювалась би рівно тоді, коли банк
+// починає нараховувати.
+//
+// Прострочення знімають лише дві події, бо інших доказів застосунок не
+// має: платіж, що покрив решту, або новіша звірка — її сума вже має свій
+// строк. Час сам його НЕ знімає: піврічна звірка без жодного запису після
+// неї так само каже «минуло», бо переїзд на новий строк був би
+// твердженням, що ту виписку закрито. Що сума з неї вже не та, каже DueStale.
+//
+// НАСТАЄ Ж ВОНО ЛИШЕ ТОДІ, КОЛИ ГРОШЕЙ НЕ БУЛО НА САМУ ДАТУ. Своїх на картці
+// могло вистачати, і банк виписку закрив, а пізніша покупка їх зʼїла: дивитись
+// на сьогоднішню нестачу означало б оголосити пропущеним строк, який витримано.
+//
+// Звірка, зроблена В САМ розрахунковий день, строку «сьогодні» назавтра не
+// лишає: того дня в додатку вже стоїть нова виписка, а платіж тим самим
+// числом у звірці врахований, і довести його потім було б нічим.
 func CardState(card Debt, marks []DebtMark, ops []DebtOp,
 	installments []Debt, today Date) CardStatus {
 
@@ -629,10 +663,7 @@ func CardState(card Debt, marks []DebtMark, ops []DebtOp,
 	if !card.IsCard() {
 		return st
 	}
-	_, st.DueDate = StatementCycle(card.StatementDay, today)
-	if st.DueDate != "" {
-		st.DaysToDue = DaysBetween(today, st.DueDate)
-	}
+	closed, next := StatementCycle(card.StatementDay, today)
 
 	// Остання звірка НА АБО ДО сьогодні. Пізніші ігноруються: звірка,
 	// датована завтрашнім числом, — одруківка, і рахувати з неї означало б
@@ -655,6 +686,7 @@ func CardState(card Debt, marks []DebtMark, ops []DebtOp,
 		st.Balance = last.Balance
 		st.StatementDue = last.StatementDue
 		st.NonGrace = last.NonGrace
+		st.NoGrace = last.StatementDue > 0 && last.NonGrace >= last.StatementDue
 	}
 
 	for _, op := range ops {
@@ -704,7 +736,7 @@ func CardState(card Debt, marks []DebtMark, ops []DebtOp,
 		if in.CardID != card.ID || in.Closed() {
 			continue
 		}
-		for _, p := range DebtSchedule(in, 0, today, st.DueDate) {
+		for _, p := range DebtSchedule(in, 0, today, next) {
 			st.InstallmentDue += p.Amount
 		}
 	}
@@ -726,6 +758,17 @@ func CardState(card Debt, marks []DebtMark, ops []DebtOp,
 	st.BringByDue = st.StatementDue - own
 	st.BringByDue = max(st.BringByDue, 0)
 	st.Free = own - st.StatementDue - st.InstallmentDue
+
+	st.DueDate = next
+	if st.BringByDue > 0 && next != "" {
+		_, due := StatementCycle(card.StatementDay, st.MarkDate.AddDays(1))
+		if due.Before(today) && CardState(card, marks, ops, nil, due).BringByDue > 0 {
+			st.DueDate, st.DueStale = due, due.Before(closed)
+		}
+	}
+	if st.DueDate != "" {
+		st.DaysToDue = DaysBetween(today, st.DueDate)
+	}
 	return st
 }
 

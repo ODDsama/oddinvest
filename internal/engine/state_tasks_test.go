@@ -233,6 +233,121 @@ func TestOverduePlannedExpenseRaisesTask(t *testing.T) {
 	}
 }
 
+// Задача про картку каже лише те, що справді станеться: прострочення не
+// переїжджає на новий строк, а «відсотків не буде» не обіцяють сумі, на яку
+// вони вже йдуть.
+func TestCardDueTaskTellsTheTruth(t *testing.T) {
+	mark := func(balance, due, nonGrace int64) domain.DebtMark {
+		return domain.DebtMark{DebtID: 1, Date: "2026-12-10",
+			Balance: balance, StatementDue: due, NonGrace: nonGrace}
+	}
+	for _, c := range []struct {
+		name  string
+		mark  domain.DebtMark
+		ops   []domain.DebtOp
+		today domain.Date
+		sev   string // порожньо — задачі «внести» не має бути
+		want  []string
+		no    []string
+	}{
+		{"у день дати", mark(-18_400_00, 18_400_00, 0), nil, "2026-12-30", sevNow,
+			[]string{"Внести на «ПРУТ»", "до 2026-12-30", "відсотків не буде взагалі"},
+			[]string{"минуло"}},
+		{"наступного дня", mark(-18_400_00, 18_400_00, 0), nil, "2026-12-31", sevNow,
+			[]string{"30 грудня минуло, а платежу на 18 400,00 ₴ не записано",
+				"запиши платіж", "внеси сьогодні"},
+			[]string{"відсотків не буде", "2027-01-30", "наступна розрахункова дата"}},
+		{"через кілька місяців", mark(-18_400_00, 18_400_00, 0), nil, "2027-03-15", sevNow,
+			[]string{"30 грудня минуло", "наступна розрахункова дата", "Звір картку"},
+			[]string{"відсоток іде щодня"}},
+		{"платіж записано", mark(-18_400_00, 18_400_00, 0),
+			[]domain.DebtOp{{DebtID: 1, Date: "2026-12-30", Kind: domain.DebtOpPayment, Amount: 18_400_00}},
+			"2026-12-31", "", nil, nil},
+		{"частина — готівка", mark(-18_400_00, 18_400_00, 5_000_00), nil, "2026-12-29", sevNow,
+			[]string{"нових відсотків за випискою не буде", "5 000,00 ₴ — готівка", "банк візьме"},
+			[]string{"відсотків не буде взагалі"}},
+		{"уся сума — готівка", mark(-18_400_00, 18_400_00, 18_400_00), nil, "2026-12-29", sevNow,
+			[]string{"Пільговий тут не діє", "відсоток іде щодня"},
+			[]string{"не буде"}},
+		// Готівка після звірки — вже наступна виписка: ця складається з
+		// покупок, і строк на ній рятує.
+		{"готівка після звірки", mark(-8_000_00, 3_000_00, 0),
+			[]domain.DebtOp{{DebtID: 1, Date: "2026-12-28", Kind: domain.DebtOpCash, Amount: 4_000_00}},
+			"2026-12-29", sevNow,
+			[]string{"нових відсотків за випискою не буде", "4 000,00 ₴ — готівка"},
+			[]string{"Пільговий тут не діє"}},
+	} {
+		src := &sources{
+			debts:     []domain.Debt{{ID: 1, Name: "ПРУТ", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30}},
+			debtMarks: []domain.DebtMark{c.mark}, debtOps: c.ops,
+		}
+		var got *state.Task
+		for _, task := range cardTasks(src, &state.Doc{}, c.today) {
+			if task.ID == "card-due-ПРУТ" {
+				got = &task
+			}
+		}
+		if got == nil {
+			if c.sev != "" {
+				t.Errorf("%s: задачі немає", c.name)
+			}
+			continue
+		}
+		if got.Sev != c.sev {
+			t.Errorf("%s: терміновість %q, чекали %q", c.name, got.Sev, c.sev)
+		}
+		text := strings.ReplaceAll(got.Title+" "+got.Why, "\u00a0", " ")
+		for _, s := range c.want {
+			if !strings.Contains(text, s) {
+				t.Errorf("%s: немає %q у %q", c.name, s, text)
+			}
+		}
+		for _, s := range c.no {
+			if strings.Contains(text, s) {
+				t.Errorf("%s: зайве %q у %q", c.name, s, text)
+			}
+		}
+	}
+}
+
+// «Бракує до безпечного нуля» при мінусі: витрачати нема чого, тож
+// застереження «витратиш ці гроші» там — неправда, а «0,00 обіцяно виписці»
+// — порожнє число.
+func TestCardOverspendTextInMinus(t *testing.T) {
+	src := &sources{debts: []domain.Debt{
+		{ID: 1, Name: "nord", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30},
+		{ID: 2, Name: "Пилосос", Kind: domain.DebtInstallment, Currency: money.UAH, CardID: 1,
+			Principal: 9_000_00, PaymentsTotal: 9, FirstPaymentDate: "2026-09-05"},
+	}}
+	overspend := func(balance, due int64, today domain.Date) string {
+		src.debtMarks = []domain.DebtMark{{DebtID: 1, Date: "2026-12-10", Balance: balance, StatementDue: due}}
+		for _, task := range cardTasks(src, &state.Doc{}, today) {
+			if task.ID == "card-overspend-nord" {
+				return strings.ReplaceAll(task.Why, "\u00a0", " ")
+			}
+		}
+		t.Fatalf("задачі про нестачу немає: баланс %d, виписка %d", balance, due)
+		return ""
+	}
+
+	got := overspend(-3_770_00, 0, "2026-12-31")
+	if strings.Contains(got, "Витратиш") || strings.Contains(got, "за випискою") ||
+		!strings.Contains(got, "Своїх грошей на картці немає") ||
+		!strings.Contains(got, "1 000,00 ₴ частинами розстрочок") {
+		t.Errorf("мінус без виписки: %q", got)
+	}
+	// Прострочена виписка: частини спишуться до НАСТУПНОЇ дати, а «вчасно»
+	// вже запізно радити.
+	got = overspend(-3_770_00, 3_770_00, "2026-12-31")
+	if !strings.Contains(got, "до 2027-01-30") || strings.Contains(got, "вчасно") {
+		t.Errorf("мінус із простроченою випискою: %q", got)
+	}
+	// У плюсі застереження лишається: саме заради нього задача й існує.
+	if got = overspend(2_000_00, 3_690_00, "2026-12-29"); !strings.Contains(got, "Витратиш ці гроші") {
+		t.Errorf("плюс, менший за виписку: %q", got)
+	}
+}
+
 // Валютна витрата дає рядок БЕЗ суми: складати долари з гривнями тут нема
 // чим — курсів у черзі немає.
 func TestOverduePlannedTaskSkipsSumOnMixedCurrency(t *testing.T) {

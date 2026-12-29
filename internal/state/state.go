@@ -1429,9 +1429,11 @@ type DebtCard struct {
 	Known       bool   `json:"known"`
 	MarkDate    string `json:"mark_date,omitempty"`
 	MarkAgeDays int    `json:"mark_age_days,omitempty"`
-	// DueDate — найближча розрахункова дата, DaysToDue — днів до неї.
-	// Порожня дата означає, що число місяця в договорі не задане; тоді
-	// DaysToDue нічого не означає й читати його не треба.
+	// DueDate — розрахункова дата, до якої принести BringByDueUAH,
+	// DaysToDue — днів до неї. ВІДʼЄМНЕ означає прострочення: дата минула,
+	// а платежу не записано. Порожня дата означає, що число місяця в
+	// договорі не задане; тоді DaysToDue нічого не означає й читати його
+	// не треба.
 	DueDate   string `json:"due_date,omitempty"`
 	DaysToDue int    `json:"days_to_due"`
 	// BringByDueUAH — скільки ПРИНЕСТИ до DueDate, щоб відсотків не було

@@ -79,7 +79,8 @@ type FamilyDebt struct {
 	Owed *MoneyJSON `json:"owed,omitempty"`
 	// AsOf — дата останньої звірки картки.
 	AsOf domain.Date `json:"as_of,omitempty"`
-	// NextDate / NextAmount — найближчий платіж; LastDate — останній платіж
+	// NextDate / NextAmount — найближчий платіж, а в картки з простроченою
+	// випискою — той, чия дата вже минула; LastDate — останній платіж
 	// розстрочки.
 	NextDate   domain.Date `json:"next_date,omitempty"`
 	NextAmount *MoneyJSON  `json:"next_amount,omitempty"`

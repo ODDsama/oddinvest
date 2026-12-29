@@ -113,17 +113,24 @@ function graceHTML(g) {
   const free = Number(g.free.amount);
   const short = free < 0;
   const bring = Number(g.bring_by_due.amount) > 0;
+  const late = g.days_to_due < 0;
+  // Готівка й перекази під відсотком із першого дня, тож «відсотків не
+  // буде» — лише про суму без них; коли з них уся виписка, обіцяти нічого.
+  const bringNote = !bring ? "виписка вже покрита тим, що на картці"
+    : g.due_stale ? "минула вже й наступна дата, тож сума, мабуть, інша — звір картку"
+      : late ? "а платежу не записано: внеси сьогодні, а якщо сплачено — запиши або звір картку"
+        : g.no_grace ? "це готівка або переказ: відсоток уже йде, тож що раніше, то менше"
+          : Number(g.non_grace.amount) > 0 ? "стільки — і нових відсотків за випискою не буде"
+            : "стільки — і відсотків не буде взагалі";
   const missMin = Number(g.miss_min_cost.amount) > 0;
   return `<div class="card">
     <h2 class="h-row">${esc(g.name)} ${infoBtn("card")}</h2>
     <div class="note">Пільговий оборот — побут, а не борг: доки виписку закривають
       вчасно, він нічого не коштує й у чергу погашення не входить.</div>
     <div class="tiles flush">
-      ${tile(`Принести до ${esc(g.due_date || "дати")}`, fmtMoney(g.bring_by_due),
-    `<div class="sub">${bring
-      ? "стільки — і відсотків не буде взагалі"
-      : "виписка вже покрита тим, що на картці"}</div>`,
-    { hero: true, tone: bring ? "t-warn" : "t-ok" })}
+      ${tile(late ? `Строк минув ${esc(g.due_date)}` : `Принести до ${esc(g.due_date || "дати")}`,
+    fmtMoney(g.bring_by_due), `<div class="sub">${bringNote}</div>`,
+    { hero: true, tone: late ? "t-danger" : bring ? "t-warn" : "t-ok" })}
       ${tile("Вільно", fmtMoney(g.free),
     `<div class="sub">${short
       ? "бракує на виписку й частини розстрочок — строки в них різні, див. нижче"
@@ -133,8 +140,9 @@ function graceHTML(g) {
     `<div class="sub">менше — штраф і підвищена ставка</div>`)}
     </div>
     <div class="ledger">
-      ${g.days_to_due ? `<div class="kv"><span class="muted">До розрахункової дати</span>
-        <b>${g.days_to_due} ${plural(g.days_to_due, "день", "дні", "днів")}</b></div>` : ""}
+      ${g.days_to_due ? `<div class="kv"><span class="muted">${late
+    ? "Минуло від розрахункової дати" : "До розрахункової дати"}</span>
+        <b>${Math.abs(g.days_to_due)} ${plural(Math.abs(g.days_to_due), "день", "дні", "днів")}</b></div>` : ""}
       ${installmentsHTML(g)}
       <div class="kv"><span class="muted">Не закрити виписку — за місяць</span>
         <b class="nowrap">${fmtMoney(g.miss_full_cost)}</b></div>
@@ -334,7 +342,7 @@ function spendGapHTML(e) {
       : "; менше, ніж заявлено — стеля рахується з виміряного"}</div>`;
 }
 
-/** Частини розстрочок, що спишуться до тієї ж дати.
+/** Частини розстрочок, що спишуться до найближчої розрахункової дати.
  *
  *  ОКРЕМИМ РЯДКОМ, А НЕ ВСЕРЕДИНІ «принести до дати», і це головна правка
  *  фази. Вони справді підуть із картки до розрахункової дати, але
@@ -347,7 +355,8 @@ function installmentsHTML(g) {
   if (!v) return "";
   // «У наступну виписку» — і все: чому їх не треба вносити до найближчої
   // дати, пояснює INFO.card. Абзац під рядком був тут третім поспіль.
-  return `<div class="kv"><span class="muted">Спишеться розстрочок до тієї ж дати
+  return `<div class="kv"><span class="muted">Спишеться розстрочок до ${
+    g.days_to_due < 0 ? "наступної" : "тієї ж"} дати
       <span class="fine">— у наступну виписку</span></span>
       <b class="nowrap">${fmtMoney(g.installment_due)}</b></div>`;
 }

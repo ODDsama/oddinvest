@@ -88,7 +88,8 @@ function debtsHTML(d) {
         [x.kind === "card" ? "кредитна картка" : "розстрочка", esc(x.place || ""), esc(x.note || "")]
           .filter(Boolean).join(" · ")}</div>` },
       { key: "next", label: "Найближчий платіж", cell: (x) => (x.next_date
-        ? `${money(x.next_amount)}<div class="sub-xs">до ${onPaper(x.next_date)}</div>${
+        ? `${money(x.next_amount)}<div class="sub-xs">${
+          x.next_date < d.date ? "строк минув" : "до"} ${onPaper(x.next_date)}</div>${
           x.last_date ? `<div class="sub-xs">останній — ${onPaper(x.last_date)}</div>` : ""}` : "—") },
       { key: "owed", label: "Лишилось", num: true, cls: "nowrap", cell: (x) => (x.owed
         ? `${money(x.owed)}${x.as_of ? `<div class="sub-xs">звірено ${onPaper(x.as_of)}</div>` : ""}`

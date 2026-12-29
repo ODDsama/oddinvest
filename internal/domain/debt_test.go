@@ -586,6 +586,96 @@ func TestCardBringByDueExcludesInstallments(t *testing.T) {
 	}
 }
 
+// Строк тримається за ТУ виписку, суму якої зняла звірка: доти наступного
+// ранку після пропущеної дати та сама сума діставала ще місяць, і картка
+// мовчала рівно тоді, коли починалось прострочення.
+func TestCardOverdueUntilPaidOrReconciled(t *testing.T) {
+	card := Debt{
+		ID: 1, Kind: DebtCard, Currency: "UAH", StatementDay: 30,
+		APRBp: 4788, MinPaymentBp: 300,
+	}
+	// Частини платяться 5 числа: у вікно до наступної дати потрапляє рівно
+	// одна, і прострочення не мусить її загубити.
+	inst := Debt{
+		ID: 2, Kind: DebtInstallment, Currency: "UAH", CardID: 1,
+		Principal: 9_000_00, PaymentsTotal: 9, FirstPaymentDate: "2026-09-05",
+	}
+	mark := DebtMark{DebtID: 1, Date: "2026-12-10", Balance: -18_400_00, StatementDue: 18_400_00}
+	pay := func(d Date, amount int64) DebtOp {
+		return DebtOp{DebtID: 1, Date: d, Kind: DebtOpPayment, Amount: amount}
+	}
+	for _, c := range []struct {
+		name  string
+		marks []DebtMark
+		ops   []DebtOp
+		today Date
+		due   Date
+		days  int
+		bring int64
+	}{
+		{"у день дати ще не прострочено", []DebtMark{mark}, nil,
+			"2026-12-30", "2026-12-30", 0, 18_400_00},
+		{"наступного дня дата лишається минулою", []DebtMark{mark}, nil,
+			"2026-12-31", "2026-12-30", -1, 18_400_00},
+		{"неповний платіж прострочення не знімає", []DebtMark{mark},
+			[]DebtOp{pay("2026-12-29", 8_000_00)},
+			"2026-12-31", "2026-12-30", -1, 10_400_00},
+		{"повний знімає, хай і запізно", []DebtMark{mark},
+			[]DebtOp{pay("2027-01-02", 18_400_00)},
+			"2027-01-03", "2027-01-30", 27, 0},
+		{"звірка після дати має свій строк", []DebtMark{mark,
+			{DebtID: 1, Date: "2027-01-02", Balance: -7_000_00, StatementDue: 7_000_00}}, nil,
+			"2027-01-03", "2027-01-30", 27, 7_000_00},
+		{"стара звірка не переїжджає щомісяця", []DebtMark{mark}, nil,
+			"2027-03-15", "2026-12-30", -75, 18_400_00},
+		{"своїх на картці досить — принести нема чого", []DebtMark{
+			{DebtID: 1, Date: "2026-12-10", Balance: 20_000_00, StatementDue: 18_400_00}}, nil,
+			"2026-12-31", "2027-01-30", 30, 0},
+		{"без звірки відома лише дата", nil, nil,
+			"2026-12-31", "2027-01-30", 30, 0},
+		// На 30 грудня своїх вистачало, і виписку закрито; покупка січня —
+		// вже наступний строк, а не прострочення заднім числом.
+		{"пізніша покупка строку не скасовує", []DebtMark{
+			{DebtID: 1, Date: "2026-12-10", Balance: 5_000_00, StatementDue: 3_000_00}},
+			[]DebtOp{{DebtID: 1, Date: "2027-01-05", Kind: DebtOpDraw, Amount: 4_000_00}},
+			"2027-01-08", "2027-01-30", 22, 2_000_00},
+		{"а покупка до дати — скасовує", []DebtMark{
+			{DebtID: 1, Date: "2026-12-10", Balance: 5_000_00, StatementDue: 3_000_00}},
+			[]DebtOp{{DebtID: 1, Date: "2026-12-20", Kind: DebtOpDraw, Amount: 4_000_00}},
+			"2027-01-08", "2026-12-30", -9, 2_000_00},
+		{"звірка в сам день: сьогодні — ще сьогодні", []DebtMark{
+			{DebtID: 1, Date: "2026-12-30", Balance: -9_000_00, StatementDue: 9_000_00}}, nil,
+			"2026-12-30", "2026-12-30", 0, 9_000_00},
+		{"а назавтра — нова виписка, не прострочення", []DebtMark{
+			{DebtID: 1, Date: "2026-12-30", Balance: -9_000_00, StatementDue: 9_000_00}},
+			[]DebtOp{pay("2026-12-30", 9_000_00)},
+			"2026-12-31", "2027-01-30", 30, 9_000_00},
+	} {
+		st := CardState(card, c.marks, c.ops, []Debt{inst}, c.today)
+		if st.DueDate != c.due || st.DaysToDue != c.days || st.BringByDue != c.bring {
+			t.Errorf("%s: %d до %s (%d дн.), чекали %d до %s (%d дн.)", c.name,
+				st.BringByDue, st.DueDate, st.DaysToDue, c.bring, c.due, c.days)
+		}
+	}
+	for today, want := range map[Date]bool{"2026-12-31": false, "2027-01-30": false, "2027-01-31": true} {
+		if st := CardState(card, []DebtMark{mark}, nil, nil, today); st.DueStale != want {
+			t.Errorf("%s: сума застаріла = %v, чекали %v", today, st.DueStale, want)
+		}
+	}
+	// Без розрахункового числа строку немає — і простроченню нема з чого взятись.
+	dayless := card
+	dayless.StatementDay = 0
+	if st := CardState(dayless, []DebtMark{mark}, nil, nil, "2027-03-15"); st.DueDate != "" || st.DaysToDue != 0 {
+		t.Errorf("без числа місяця: %q, %d дн.", st.DueDate, st.DaysToDue)
+	}
+	// «Вільно» прострочення не чіпає: частина розстрочки спишеться до
+	// НАСТУПНОЇ дати, хоч строк виписки вже в минулому.
+	st := CardState(card, []DebtMark{mark}, nil, []Debt{inst}, "2026-12-31")
+	if st.InstallmentDue != 1_000_00 || st.Free != -19_400_00 {
+		t.Errorf("частини %d, вільно %d: чекали 1 000,00 і −19 400,00", st.InstallmentDue, st.Free)
+	}
+}
+
 // Правило дострокового: чотири «ні» різного ґатунку й два «так».
 //
 // Головне тут — що ПОРОЖНЄ поле поводиться як «банк бере за всі місяці».

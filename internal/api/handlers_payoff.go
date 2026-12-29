@@ -86,9 +86,10 @@ type payoffSensitivityJSON struct {
 type payoffGraceJSON struct {
 	DebtID int64  `json:"debt_id"`
 	Name   string `json:"name"`
-	// DueDate — до якого числа треба внести; FullDue — скільки, щоб не
-	// платити відсотків зовсім; MinDue — щоб не отримати штраф і підвищену
-	// ставку. Два пороги, бо помилки дві.
+	// DueDate — до якого числа треба внести (минуле й відʼємне DaysToDue —
+	// прострочено); FullDue — скільки, щоб не платити відсотків зовсім;
+	// MinDue — щоб не отримати штраф і підвищену ставку. Два пороги, бо
+	// помилки дві.
 	DueDate   string           `json:"due_date,omitempty"`
 	DaysToDue int              `json:"days_to_due,omitempty"`
 	FullDue   engine.MoneyJSON `json:"full_due"`
@@ -97,6 +98,14 @@ type payoffGraceJSON struct {
 	// своїх грошей на картці. Окремо від Free, бо Free рахує ще й частини
 	// розстрочок, у яких СВІЙ строк (довід — при CardStatus.BringByDue).
 	BringByDue engine.MoneyJSON `json:"bring_by_due"`
+	// NonGrace — готівка й перекази. Поруч із порогом, бо він про них
+	// мовчить: на них відсоток іде й тоді, коли виписку закрито вчасно.
+	NonGrace engine.MoneyJSON `json:"non_grace"`
+	// NoGrace і DueStale — ті самі дві ознаки, за якими говорить задача на
+	// «Сьогодні» (довід — при CardStatus). Готовими, щоб плитка тут не
+	// вирішувала вдруге й не радила протилежного.
+	NoGrace  bool `json:"no_grace,omitempty"`
+	DueStale bool `json:"due_stale,omitempty"`
 	// Free — скільки СВОЇХ грошей лишається після виписки й найближчих
 	// частин розстрочок.
 	Free engine.MoneyJSON `json:"free"`
@@ -424,9 +433,11 @@ func (s *Server) handlePayoff(w http.ResponseWriter, r *http.Request) {
 		row := payoffGraceJSON{
 			DebtID: d.ID, Name: d.Name,
 			DueDate: string(st.DueDate), DaysToDue: st.DaysToDue,
-			FullDue:        engine.ToMoneyJSON(money.New(st.StatementDue, d.Currency)),
-			MinDue:         engine.ToMoneyJSON(money.New(st.MinDue, d.Currency)),
-			BringByDue:     engine.ToMoneyJSON(money.New(st.BringByDue, d.Currency)),
+			FullDue:    engine.ToMoneyJSON(money.New(st.StatementDue, d.Currency)),
+			MinDue:     engine.ToMoneyJSON(money.New(st.MinDue, d.Currency)),
+			BringByDue: engine.ToMoneyJSON(money.New(st.BringByDue, d.Currency)),
+			NonGrace:   engine.ToMoneyJSON(money.New(st.NonGrace, d.Currency)),
+			NoGrace:    st.NoGrace, DueStale: st.DueStale,
 			Free:           engine.ToMoneyJSON(money.New(st.Free, d.Currency)),
 			InstallmentDue: engine.ToMoneyJSON(money.New(st.InstallmentDue, d.Currency)),
 			MissFullCost:   engine.ToMoneyJSON(money.New(missFull, d.Currency)),
