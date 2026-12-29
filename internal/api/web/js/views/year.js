@@ -43,7 +43,7 @@ function tilesHTML(y) {
       `<div class="sub">${signed(cap.delta)} за рік</div>`)
     : tile("Капітал на кінець", "—",
       `<div class="sub">${esc(y.structure_note || "знімків за цей рік немає")}</div>`)}
-    ${tile("Зароблено", fmtUAH(y.earned_uah),
+    ${tile("Отримано виплат", fmtUAH(y.earned_uah),
     y.principal_uah > 0
       ? `<div class="sub">і ${fmtUAH(y.principal_uah)} повернуто тіла</div>`
       : `<div class="sub">купони, дивіденди, відсотки</div>`)}
