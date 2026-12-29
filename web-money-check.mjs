@@ -1,0 +1,30 @@
+// Чи стоїть біля суми знак ЇЇ валюти. Тільки для CI й `make ui`.
+//
+// Майже всі суми бекенд віддає у валюті звітності, і знак до них ставить
+// format.js сам. Поля money:"native" — виняток: вони лишаються у своїй
+// валюті, і надрукувати таке поле загальним uah2() означає підписати гривні
+// доларом. У гривневій звітності помилки не видно взагалі, тому перевірка
+// вмикає долар.
+//
+// Файл лежить у корені репозиторію, а не поруч із модулями, з тієї ж
+// причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається в
+// бінарник директивою `//go:embed web`.
+
+import { setCurrency } from "./internal/api/web/js/currency.js";
+import { ladderTableHTML } from "./internal/api/web/js/views/risk.js";
+
+setCurrency("USD");
+const text = ladderTableHTML({ summary: { ladder: [
+  { year: 2027, uah: 69000, usd: 500, eur: 0 },
+  { year: 2028, uah: 35000, usd: 0, eur: 0 },
+] } }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+const bad = [];
+for (const want of ["69 000,00 ₴", "35 000,00 ₴", "500,00 $"]) {
+  if (!text.includes(want)) bad.push(`драбина: немає «${want}»`);
+}
+// Валюта, якої немає в жодному році, — колонка самих прочерків.
+if (/\bEUR\b/.test(text)) bad.push("драбина: колонка EUR, хоч євро немає в жодному році");
+
+if (bad.length) console.log(`НЕ ТА ВАЛЮТА:\n  ${bad.join("\n  ")}\nна екрані: ${text}`);
+process.exit(bad.length ? 1 : 0);

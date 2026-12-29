@@ -12,7 +12,7 @@ import { svgBars, svgGrouped, fluid } from "../charts.js";
 import { tile, yieldNote, yieldPair, needsSetting, empty, legend, kindPill } from "../components.js";
 import { routeFor } from "../routes.js";
 import { disclosure } from "../disclosure.js";
-import { KIND_GROUP, kindMoneyUAH } from "../constants.js";
+import { CURRENCIES, KIND_GROUP, kindMoneyUAH } from "../constants.js";
 
 
 // Стовпчики драбини — форма повернень у часі. Живуть усередині картки
@@ -592,26 +592,26 @@ export function rateRiskCard(ctx) {
 // Драбина: спершу стовпчики, під ними числа з розбивкою по валютах.
 // Разом, а не двома картками: графік показує ФОРМУ (де діри, де горб),
 // таблиця — суми, і одне без одного відповідає лише на пів питання.
+//
+// Суми в таблиці РІДНІ: гривню тут бекенд навмисно не перекладає
+// (state.LadderRow), тож знак ставить колонка, а не валюта звітності, — інакше
+// 69 000 ₴ у доларовому вигляді читались як 69 000 $. Смужок при числах
+// немає з тієї ж причини: в одному масштабі 500 $ поруч із 69 000 ₴ були
+// ниткою, а форму в одній валюті вже показує графік.
 export function ladderTableHTML(ctx) {
   const lad = (ctx.summary || {}).ladder || [];
-  const maxV = Math.max(1, ...lad.map((r) => Math.max(r.uah || 0, r.usd || 0, r.eur || 0)));
-  const bar = (v, color) => v > 0
-    ? `<span class="bar" style="--oi-w:${Math.max(4, (v / maxV) * 120)}px;--oi-c:${color}"></span>` : "";
-  const fx = (v, sym) => v ? Number(v).toLocaleString("uk-UA", { minimumFractionDigits: 2 }) + " " + sym : "—";
+  const sums = CURRENCIES.map((c) => [c, c.toLowerCase()])
+    .filter(([, k]) => lad.some((r) => r[k]))
+    .map(([c, k]) => ({ key: k, label: c, num: true, cell: (r) => (r[k] ? fmtCur(r[k], c) : "—") }));
   return `<div class="card">
     <h2 class="h-row">Коли повертаються гроші ${infoBtn("ladder")}</h2>
-    <div class="sub">Скільки капіталу повертається за роками — номінал ОВДП і тіло вкладів разом
-      (окремо UAH / USD / EUR). Фонди не входять: сертифікат не гаситься.</div>
+    <div class="sub">Скільки капіталу повертається за роками — номінал ОВДП і тіло вкладів разом;
+      у таблиці кожна валюта окремо. Фонди не входять: сертифікат не гаситься.</div>
     ${ladderBarsHTML(ctx)}
     ${opsGrid({
     cols: [
       { key: "year", label: "Рік", cell: (r) => String(r.year) },
-      { key: "uah", label: "UAH", num: true, cell: (r) => (r.uah ? fmtUAH(r.uah) : "—") },
-      { key: "uah_bar", label: "", cell: (r) => bar(r.uah, "var(--oi-accent)") },
-      { key: "usd", label: "USD", num: true, cell: (r) => fx(r.usd, "$") },
-      { key: "usd_bar", label: "", cell: (r) => bar(r.usd, "var(--oi-info)") },
-      { key: "eur", label: "EUR", num: true, cell: (r) => fx(r.eur, "€") },
-      { key: "eur_bar", label: "", cell: (r) => bar(r.eur, "var(--oi-warn)") },
+      ...sums,
     ],
     rows: lad,
     caption: "Драбина погашень по роках: скільки повертається в кожній валюті",

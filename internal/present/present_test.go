@@ -105,6 +105,25 @@ func sample() *doc {
 
 func usd(minor int64) state.Money { return state.Minor(minor, "USD") }
 
+// Драбина погашень — дві форми тих самих грошей, і доля в них різна:
+// колонки таблиці рідні (гривня під «UAH» мусить лишитись гривнею, знак їй
+// ставить risk.js), а ряд графіка — у валюті звітності.
+func TestLadderColumnsStayNative(t *testing.T) {
+	d := &state.Doc{
+		Ladder:    []state.LadderRow{{Year: 2027, UAH: state.UAH(6_900_000), USD: usd(50_000)}},
+		LadderUAH: []state.YearAmount{{Year: 2027, UAH: state.UAH(8_900_000)}},
+	}
+	if err := Apply(d, Opts{Book: "UAH", Report: "USD", Rates: rates(), Today: today}); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Ladder[0]; got.UAH != state.UAH(6_900_000) || got.USD != usd(50_000) {
+		t.Errorf("колонки таблиці перекладено: %+v", got)
+	}
+	if got := d.LadderUAH[0].UAH; got != usd(222_500) { // за курсом 40
+		t.Errorf("ряд графіка лишився в гривні: %v", got)
+	}
+}
+
 // У книжковій валюті прохід — тотожність, лише code проставлено.
 func TestIdentity(t *testing.T) {
 	d := sample()

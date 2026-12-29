@@ -1797,16 +1797,6 @@ td.num .sale-f { text-align: right; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: var(--oi-gap-sm); vertical-align: -1px; background: var(--oi-c, var(--oi-muted)); }
 
 .row-actions { display: flex; gap: var(--oi-gap-xs); }
-/* Ширину й колір смуга дістає з JS — це частка, відома лише в момент
-   малювання. Решта форми належить сюди. */
-.bar {
-  height: 14px;
-  border-radius: var(--oi-radius-sm);
-  display: inline-block;
-  vertical-align: middle;
-  width: var(--oi-w, 0);
-  background: var(--oi-c, var(--oi-accent));
-}
 .muted { color: var(--oi-muted); }
 
 .progress { display: flex; height: var(--oi-gap-sm); border-radius: var(--oi-radius-sm); background: var(--oi-border); overflow: hidden; margin-top: var(--oi-gap-xs); }

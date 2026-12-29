@@ -56,7 +56,7 @@ build:
 # Те саме ганяє джоба `ui` у ci.yml. Порядок від дешевого до дорогого: чи
 # резолвиться кожен імпорт (модуль із синтаксичною помилкою не імпортується,
 # тож окремий `node --check` зайвий), чи визначене кожне вжите імʼя, шар
-# токенів CSS, адреси.
+# токенів CSS, адреси, знак валюти біля рідних сум.
 #
 # eslint ставиться через npx і в застосунок не потрапляє — правило «жодних
 # залежностей у web/» не порушене. package.json у web/ більше немає: Node
@@ -67,6 +67,7 @@ ui:
 	npx --yes eslint@9 internal/api/web/js
 	node css-tokens-check.mjs
 	node web-routes-check.mjs
+	node web-money-check.mjs
 	@$(MAKE) --no-print-directory ui-kit-boundary
 	@$(MAKE) --no-print-directory date-defaults
 
