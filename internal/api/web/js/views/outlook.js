@@ -142,7 +142,7 @@ function readoutHTML() {
   if (!hasPace()) return `<div class="tiles flush">${hero}</div>`;
   return `<div class="tiles flush">
     ${hero}
-    ${tile("З них внесено", uah0(p.contributed), `<div class="sub-xs">старт і внески, без відсотків</div>`)}
+    ${tile("З них внесено", uah0(p.contributed), `<div class="sub-xs">старт і внески; стала сума в гривні з роками важить менше</div>`)}
     ${tile("Наросло", signedUAH(p.gain), `<div class="sub-xs">купони й реінвест понад внесене</div>`,
     { tone: p.gain < 0 ? "t-warn" : "" })}
     ${tile("Гірший … кращий ринок", `${compact(p.low)} … ${compact(p.high)} ${sym()}`,
