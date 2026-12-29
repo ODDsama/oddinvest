@@ -114,6 +114,51 @@ func TestReserveBondIsReserveAtBuybackPrice(t *testing.T) {
 	}
 }
 
+// Ліміт «в одному папері» рахує обидві половини: свої штуки й куплені в
+// резерв. Частка ОВДП і номінал портфеля від резерву при цьому не рухаються.
+func TestPaperLimitCountsReserveBonds(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	for k, v := range map[string]string{"limit_isin_pct": "25", "target_bonds_pct": "100"} {
+		if err := st.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := reserveLot(today.AddDays(-5))
+	own.Qty, own.IsReserve = 21, false
+	if _, err := st.AddLot(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (paper, nominal, bondsPct float64) {
+		doc := mustState(t, e)
+		for _, c := range doc.Concentration {
+			if c.Dimension == "isin" && c.Key == reserveISIN {
+				paper = c.AmountUAH.Major()
+			}
+		}
+		for _, r := range doc.Rebalance {
+			if r.Dimension == "kind" && r.Key == "bonds" {
+				bondsPct = r.CurrentPct
+			}
+		}
+		return paper, doc.NominalUAHEq.Major(), bondsPct
+	}
+	paper, nominal, pct := read()
+	if paper != 21_000 || pct == 0 {
+		t.Fatalf("без резерву: у ліміті %.2f, частка ОВДП %.2f%% — чекали 21 000 і не нуль", paper, pct)
+	}
+	if _, err := st.AddLot(ctx, reserveLot(today.AddDays(-5))); err != nil {
+		t.Fatal(err)
+	}
+	paper2, nominal2, pct2 := read()
+	if want := 21_000 + float64(buyback(t, e, reserveLot(today.AddDays(-5)), today))/100; math.Abs(paper2-want) > 0.005 {
+		t.Errorf("у ліміті %.2f, чекали %.2f: 21 папір портфеля й 10 резерву", paper2, want)
+	}
+	if nominal2 != nominal || pct2 != pct {
+		t.Errorf("резерв зрушив портфель: номінал %.2f → %.2f, частка ОВДП %.2f%% → %.2f%%", nominal, nominal2, pct, pct2)
+	}
+}
+
 // Прогноз папір резерву не бачить: ні тіла, ні його виплат.
 func TestReserveBondDoesNotMoveProjection(t *testing.T) {
 	ctx := context.Background()

@@ -998,6 +998,15 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	nbuAt := src.nbuAt
 
 	// Ребаланс і концентрація (state_rebalance.go).
+	//
+	// Ліміт «в одному папері» бачить і папери резерву, тією сумою, якою вони
+	// стоять у капіталі: база частки — весь капітал разом із резервом, а не
+	// заплатить емітент однаково за обидві половини.
+	for _, b := range resBonds {
+		if u, cerr := fx.ToUAH(b.worth, rates); cerr == nil {
+			nominalByISIN[b.ISIN] += u.Amount()
+		}
+	}
 	rbl := buildRebalance(rebalanceInput{
 		Capital: capital, Settings: settings, Rates: rates,
 		MinNominalByCur: minNoms, DepositMinByCur: depMinByCur,
