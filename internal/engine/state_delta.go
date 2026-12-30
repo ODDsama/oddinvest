@@ -1,21 +1,31 @@
-// Рух капіталу за 30 днів — проти добового знімка.
+// Рух капіталу за проміжок — обидва кінці з журналів.
 //
-// Це перше число історії, яке документ віддає сам. Доти історію читали
-// лише окремі ручки (/api/period, /api/rivals), а шапка
-// веб-застосунку й герой «Огляду» стояли без «за 30 днів» і казали про
-// це вголос. Правило одне: арифметика над знімками живе тут, у браузері
-// її не буде (CLAUDE.md §5).
+// Одна арифметика на чотирьох: «за 30 днів» у документі (шапка, «Сьогодні», Home
+// Assistant), «Що змінилось», «Місяць» і «Рік». Питання в них одне, і друга копія
+// розійшлась би з першою (CLAUDE.md §5).
+//
+// ЧОМУ НЕ ДОБОВІ ЗНІМКИ. Знімок каже, що застосунок ЗНАВ того ранку. Купівлі, занесеної
+// через кілька днів її справжньою датою, у ньому немає, а серед рухів проміжку її немає
+// теж — вона ж датована раніше. Тож уся її сума читалась заробітком, і в «Місяці» та
+// «Році» вже назавжди: знімок не переписується. Журнал виправляється разом із записом.
+// Ціна відома: виправлений запис міняє й минуле. Той самий договір у «Машини часу»,
+// «Як росло» й «Ціни моїх рішень», і позиції тут ті самі (timelineItems).
+//
+// ВЕЧІР, А НЕ РАНОК. Стан — на кінець дня On, а рухи проміжку — від наступного дня.
+// Тому вечір останнього дня місяця — це і «стало» цього місяця, і «було» наступного,
+// а рік дорівнює сумі своїх місяців.
+//
+// ЦІНА Й КУРС — ТОГО ДНЯ, за правилами position_history.go: ОВДП — номінал із
+// накопиченим купоном, ОЗДП і сертифікат — остання відома на той день ціна, НПФ —
+// остання відома ЧВОПА. Нової ціни минулому тут ніхто не вигадує.
 package engine
 
 import (
-	"context"
-
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
-	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // deltaWindowDays — вікно дельти. Тридцять, а не календарний місяць: у
@@ -23,161 +33,138 @@ import (
 // нулем, а тридцять першого — місяцем.
 const deltaWindowDays = 30
 
-// deltaLookbackDays — скільки ще назад шукати знімок, коли рівно на
-// тридцятий день його немає (демон лежав). Два тижні: старший знімок уже
-// не «за місяць».
-const deltaLookbackDays = 14
-
-// snapshotAgo — останній знімок на deltaWindowDays і більше днів тому в
-// межах пошуку; nil, коли такого немає.
-func (e *Engine) snapshotAgo(ctx context.Context, src *sources, today domain.Date) (*store.Snapshot, error) {
-	to := today.AddDays(-deltaWindowDays)
-	snaps, err := e.st.ListSnapshots(ctx, to.AddDays(-deltaLookbackDays), to)
-	if err != nil || len(snaps) == 0 {
-		return nil, err
-	}
-	if snaps, err = knownTill(src, snaps, today); err != nil || len(snaps) == 0 {
-		return nil, err
-	}
-	sn := snaps[len(snaps)-1] // ListSnapshots віддає за датою
-	return &sn, nil
+// Stand — з чого складався капітал увечері дня On, види — рядки «Було → стало».
+// Грн-екв. курсом того дня, мінорні одиниці.
+type Stand struct {
+	On domain.Date
+	// Bonds і Deposits — без ще не виплаченого: купони паперів разом із відсотками
+	// вкладів лежать в Accrued.
+	Bonds, Accrued, Funds, Deposits int64
+	NPF, Reserve, Goals             int64
+	// USDPct, EURPct — частки валют за означенням state.Capital: сертифікати фондів
+	// стоять лише в знаменнику.
+	USDPct, EURPct float64
 }
 
-// KnownTill — snaps, коли від останнього з них можна відлічувати, інакше нічого.
+// Capital — усе разом, те саме, що state.Capital.TotalUAH.
+func (s Stand) Capital() int64 { return s.level(LevelAll) }
+
+// level — гроші рівня «Ціни моїх рішень»: «портфель» — це все, крім резерву, цілей і
+// пенсійного.
 //
-// Порожній знімок буває зроблений, доки застосунок про гроші ще не знав: давно куплене
-// заносять минулими датами, і від такого знімка весь портфель читався б заробітком.
-// Чи знав, кажуть журнали: коли й за ними того ранку нічого не було (ще не почалось
-// або все продано), нуль справжній.
-func (e *Engine) KnownTill(ctx context.Context, snaps []store.Snapshot, today domain.Date) ([]store.Snapshot, error) {
-	if len(snaps) == 0 || snapshotCapitalUAH(snaps[len(snaps)-1]) != 0 {
-		return snaps, nil
+// Накопичене — частина портфеля на обох рівнях: папір купують разом із купоном, тож у
+// внесеному він сидить, і без нього в моїй сумі суперник був би попереду рівно на купон.
+func (s Stand) level(level string) int64 {
+	sum := s.Bonds + s.Accrued + s.Funds + s.Deposits
+	if level == LevelAll {
+		sum += s.NPF + s.Reserve + s.Goals
 	}
-	src, err := e.loadSources(ctx, today)
-	if err != nil {
-		return nil, err
-	}
-	return knownTill(src, snaps, today)
+	return sum
 }
 
-func knownTill(src *sources, snaps []store.Snapshot, today domain.Date) ([]store.Snapshot, error) {
-	last := snaps[len(snaps)-1]
-	if snapshotCapitalUAH(last) != 0 {
-		return snaps, nil
+// StandOf — те саме з документа стану: кінець проміжку, що ще триває, мусить дорівнювати
+// капіталу в шапці до копійки.
+func StandOf(today domain.Date, doc *state.Doc) Stand {
+	owed := doc.DepositsAccruedUAH.Minor()
+	return Stand{On: today,
+		Bonds: doc.NominalUAHEq.Minor(), Accrued: doc.AccruedUAH.Minor() + owed,
+		Funds: doc.FundsUAH.Minor(), Deposits: doc.DepositsUAH.Minor() - owed,
+		NPF: doc.NPFUAH.Minor(), Reserve: doc.ReserveUAH.Minor(), Goals: doc.GoalsUAH.Minor(),
+		USDPct: doc.USDSharePct, EURPct: doc.EURSharePct}
+}
+
+// standOn — те саме з журналів на кінець дня on, курсом дня rateOn.
+//
+// Дні різні лише у «Ціни моїх рішень»: гроші, що вже лежали, суперники купують курсом
+// ПЕРШОГО дня вікна, а лежали вони напередодні.
+func standOn(src *sources, items []timelineItem, on, rateOn domain.Date) Stand {
+	day := src.day
+	day.report = money.UAH
+	s, byCur := Stand{On: on}, map[string]int64{}
+	for _, it := range items {
+		var sum, accrued int64
+		for cur, v := range it.hs.value(on) {
+			u := day.conv(v, cur, rateOn)
+			sum += u
+			if it.band != kindFunds {
+				byCur[cur] += u
+			}
+		}
+		if it.hs.accrued != nil {
+			for cur, v := range it.hs.accrued(on) {
+				accrued += day.conv(v, cur, rateOn)
+			}
+		}
+		s.Accrued += accrued
+		switch sum -= accrued; {
+		case it.band == kindBonds:
+			s.Bonds += sum
+		case it.band == kindFunds:
+			s.Funds += sum
+		case it.band == kindDeposits:
+			s.Deposits += sum
+		case it.band == kindNPF:
+			s.NPF += sum
+		case it.item == "reserve":
+			s.Reserve += sum
+		default:
+			s.Goals += sum
+		}
 	}
+	if total := s.Capital(); total > 0 {
+		s.USDPct = float64(byCur[money.USD]) * 100 / float64(total)
+		s.EURPct = float64(byCur[money.EUR]) * 100 / float64(total)
+	}
+	return s
+}
+
+// Ends — портфель на обох кінцях проміжку [from, to]: увечері напередодні й увечері
+// дня to. Доки проміжок триває, він закінчується ЗАРАЗ — документом now: рухи беруться
+// по цю хвилину, і записане вдень мусить стояти й у «стало».
+//
+// ok=false — порівнювати нема чого: до кінця проміжку в портфелі не було жодного запису.
+// А початок, на який ще нічого не куплено, — справжній нуль: журнали знають і те, що
+// занесли згодом.
+func (l CashLog) Ends(from, to domain.Date, now *state.Doc) (was, is Stand, ok bool) {
+	if first := firstMove(l.items); first == "" || first.After(min(to, l.today)) || from.After(l.today) {
+		return was, is, false
+	}
+	eve := from.AddDays(-1)
+	was = standOn(l.src, l.items, eve, eve)
+	if now != nil {
+		return was, StandOf(l.today, now), true
+	}
+	return was, standOn(l.src, l.items, to, to), true
+}
+
+// buildCapitalDelta — рух капіталу за 30 днів. nil — записів у портфелі ще немає.
+//
+// ContribUAH — зовнішні гроші після того вечора, кожен рух курсом свого дня (dayRates):
+// те саме число, що «Свої гроші» дайджесту за тридцять днів. Означення складу —
+// externalMoves (state_money.go), те саме, що в «усіх грошах» ціни рішень.
+func buildCapitalDelta(src *sources, capitalNow state.Money, moves []moneyMove, rates fx.Rates,
+	today domain.Date) (*state.CapitalDelta, error) {
 	items, _, err := timelineItems(src, today)
-	// Рухи самого дня знімка до нього додають, тож питання — про вечір напередодні.
-	if err != nil || levelOn(src, items, LevelAll, last.Date.AddDays(-1), last.Date) != 0 {
+	if err != nil {
 		return nil, err
 	}
-	return snaps, nil
-}
-
-// buildCapitalDelta — дельта проти знімка з sources, або nil.
-//
-// ContribUAH — зовнішні гроші від дати знімка (включно, з того самого
-// доводу, що в rivalFlows: знімок кладеться о 06:10, люди вносять удень)
-// до сьогодні, кожен рух курсом свого дня (dayRates) — те саме число, що
-// «Свої гроші» дайджесту за тридцять днів.
-//
-// accruedNow — сьогоднішній накопичений купон, мажорні: потрібен, щоб
-// порівняти з давнім знімком без купона в однаковому складі (comparableNow).
-func buildCapitalDelta(src *sources, capitalNow, accruedNow float64, rates fx.Rates, today domain.Date) *state.CapitalDelta {
-	if src.capitalAgo == nil {
-		return nil
+	if first := firstMove(items); first == "" || first.After(today) {
+		return nil, nil
 	}
-	capitalNow = comparableNow(capitalNow, accruedNow, *src.capitalAgo)
-	from := src.capitalAgo.Date
-	fromUAH := float64(snapshotCapitalUAH(*src.capitalAgo)) / 100
-	out := &state.CapitalDelta{
-		FromDate: string(from),
-		FromUAH:  state.Major(fromUAH, money.UAH),
-		DeltaUAH: state.Major(capitalNow-fromUAH, money.UAH),
-	}
-	// Відсоток — у валюті звітності: старт за курсом СВОЄЇ дати, сьогодні
-	// за сьогоднішнім. Суми лишаються гривневими (їх перекладе презентер тими
-	// самими курсами), а відсоток — не сума, і презентер його не бачить;
-	// поділити гривневий відсоток нема на що — він би не змінився, хоч за
-	// місяць курс міг зʼїсти половину росту.
-	fromRep, nowRep := fromUAH, capitalNow
-	if src.report != "" && src.report != money.UAH {
-		q := make(domain.Quotes, 0, len(src.fxHistory[src.report]))
-		for _, p := range src.fxHistory[src.report] {
-			q = append(q, domain.Quote{On: p.Date, V: fx.Major(p.RateE4)})
-		}
-		// Сьогоднішній — той самий, яким зібрано капітал: курс НБУ буває
-		// датований завтра, і шукати його за сьогоднішньою датою не можна.
-		r1 := fx.Major(rates[src.report])
-		if r0, ok := q.AsOf(from); ok && r0 > 0 && r1 > 0 {
-			fromRep, nowRep = fromUAH/r0, capitalNow/r1
-		}
-	}
-	if fromRep > 0 {
-		out.DeltaPct = domain.Round2((nowRep - fromRep) / fromRep * 100)
-	}
-	// Той самий склад, що в «усіх грошах» ціни рішень (rivalFlows,
-	// LevelAll): рух на межі інструментів, подушка, цілі. Означення й довід
-	// — externalMoves (state_money.go), а не переписаний тут перелік. Журнал
-	// не зібрався — дельти немає: половинна дельта без внесків читалась би
-	// як заробіток.
-	moves, err := externalMoves(src, today)
-	if err != nil {
-		return nil
+	from := today.AddDays(-deltaWindowDays)
+	was := state.Minor(standOn(src, items, from, from).Capital(), money.UAH)
+	out := &state.CapitalDelta{FromDate: string(from), FromUAH: was, DeltaUAH: capitalNow.Sub(was)}
+	// Гривневий: у валюті звітності відсоток виводить презентер, із сум, перекладених
+	// кожна своїм курсом (present: pct).
+	if was.Minor() > 0 {
+		out.DeltaPct = domain.Round2(out.DeltaUAH.Major() / was.Major() * 100)
 	}
 	var contrib int64
 	for _, m := range moves {
-		if !m.Date.Before(from) {
+		if m.Date.After(from) {
 			contrib += src.day.conv(m.Amount, m.Currency, m.Date)
 		}
 	}
 	out.ContribUAH = state.Of(src.day.booked(contrib, rates))
-	return out
-}
-
-// snapshotCapitalUAH — капітал зі знімка, мінорні одиниці.
-//
-// У знімка немає колонки capital_uah: він старший за state.Capital, а
-// дописувати її заднім числом означало б лишити нулі в усіх минулих
-// рядках, тобто зробити колонку брехливою рівно там, де на неї дивляться.
-// Сума збирається з тих самих доданків, що й у документі стану, і
-// ЄДИНИЙ її двійник — запасна гілка capitalUAH у web/js/format.js, яка
-// існує для старішого бекенда. Міняєш склад капіталу — дивись і туди.
-//
-// Через snapshotPortfolioUAH, а не сімома доданками: різниця між двома
-// рівнями «Ціни моїх рішень» — це рівно три останні доданки, і записана
-// вона тут одним рядком, щоб не бути домовленістю. Читачі: підсумок
-// місяця, ціна рішень, віхи капіталу й ця дельта — одне означення на всіх.
-//
-// Накопичений купон (0063) — у портфелі, коли знімок його знає: облігації в
-// капіталі — «номінал + накопичений купон». Знімок, старший за колонку
-// (−1), дає капітал БЕЗ купона — і порівнювати його треба з таким самим
-// (comparableNow).
-func snapshotCapitalUAH(sn store.Snapshot) int64 {
-	return snapshotPortfolioUAH(sn) + sn.ReserveUAH + sn.GoalsUAH + sn.NPFUAH
-}
-
-// SnapshotCapitalPair — капітал двох знімків у ОДНАКОВОМУ складі: якщо
-// бодай один старший за колонку купона, купон знімається з обох. Інакше
-// місяць, на який припала міграція 0063, показав би весь накопичений купон
-// рядком приросту.
-func SnapshotCapitalPair(a, b store.Snapshot) (int64, int64) {
-	if AccruedKnown(a) && AccruedKnown(b) {
-		return snapshotCapitalUAH(a), snapshotCapitalUAH(b)
-	}
-	strip := func(sn store.Snapshot) int64 { return snapshotCapitalUAH(sn) - max(0, sn.AccruedUAH) }
-	return strip(a), strip(b)
-}
-
-// AccruedKnown — чи знімок знає накопичений купон (0063).
-func AccruedKnown(sn store.Snapshot) bool { return sn.AccruedUAH >= 0 }
-
-// comparableNow — сьогоднішній капітал у ТОМУ Ж складі, що й знімок: якщо
-// знімок старший за колонку купона, купон знімається й звідси. Інакше
-// перші тридцять днів після 0063 «за 30 днів» показувало б увесь
-// накопичений купон як приріст.
-func comparableNow(capitalNow, accruedNowMajor float64, from store.Snapshot) float64 {
-	if AccruedKnown(from) {
-		return capitalNow
-	}
-	return capitalNow - accruedNowMajor
+	return out, nil
 }

@@ -1,139 +1,120 @@
 package engine
 
 import (
+	"math"
 	"testing"
 	"time"
 
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
-	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
-// TestCapitalDeltaCountsNPFContributionOnce — внесок у пенсійний рахується
-// зовнішніми грошима рівно РАЗ.
+// deltaDoc — документ на now, перекладений у валюту звітності.
+func deltaDoc(t *testing.T, st *store.Store, now time.Time) *state.Doc {
+	t.Helper()
+	e := New(st, testLogger())
+	doc, err := e.BuildState(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.Presenter(t.Context(), domain.NewDate(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Doc(doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+// Зовнішні гроші вікна — усі журнали, кожен рівно раз, а переказ між кошиками дає нуль
+// сам.
 //
-// Доти внесок жив двома рядками: самим npf_ops і парним «автопоповненням»
-// рахунку, яке форма НПФ заводила в deposits, — і buildCapitalDelta, що
-// ходив по обох журналах, рахував ті самі гроші двічі. На бойовому це
-// давало +2 240 ₴ до «зовнішніх грошей» місяця; та сама помилка
-// приписувала суперникові в бенчмарку «Усі гроші» гроші, яких не було.
-// Рахунків тепер немає, і внесок — одна покупка на межі інструмента
-// (state_flows.go); сторож тримає, щоб другий шлях до тих самих грошей не
+// Доти внесок у пенсійний жив двома рядками: самим npf_ops і парним «автопоповненням»
+// рахунку, — і дельта, що ходила по обох журналах, рахувала ті самі гроші двічі.
+// Рахунків тепер немає; сторож тримає, щоб другий шлях до тих самих грошей не
 // повернувся.
-func TestCapitalDeltaCountsNPFContributionOnce(t *testing.T) {
+func TestCapitalDeltaCountsEachJournalOnce(t *testing.T) {
+	st, ctx := testStore(t), t.Context()
 	now := time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC)
-	on := domain.NewDate(now.AddDate(0, 0, -5))
-	ago := domain.NewDate(now.AddDate(0, 0, -30))
+	on := domain.NewDate(now).AddDays(-5)
+	if d := deltaDoc(t, st, now).CapitalDelta30; d != nil {
+		t.Errorf("порожній портфель: %+v, а порівнювати нема чого", d)
+	}
+	must := func(_ int64, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	npf, err := st.AddNPFAccount(ctx, domain.NPFAccount{Name: "Дивокрай", Currency: money.UAH, Nav: 2_000_000, NavDate: on})
+	must(npf, err)
+	must(st.AddNPFOp(ctx, domain.NPFOp{NPFID: npf, Date: on, Units: 250_000_000, Amount: 500_00}))
+	must(st.AddFundOp(ctx, domain.FundOp{Date: on, Fund: "REIT", Kind: domain.FundBuy, Qty: 70, Amount: 700_00, Currency: money.UAH}))
+	// Перша нога переказу з інструмента в ціль: дивіденд вийшов до власника.
+	must(st.AddFundOp(ctx, domain.FundOp{Date: on, Fund: "REIT", Kind: domain.FundDividend, Amount: 200_00, Currency: money.UAH}))
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: 300_00, Currency: money.UAH, Place: "сейф"}))
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 10_000_00, Currency: money.UAH})
+	must(goal, err)
+	must(st.AddGoalOp(ctx, store.GoalOp{GoalID: goal, Date: on, Amount: 200_00, Currency: money.UAH, Place: "готівка"}))
 
-	src := &sources{
-		capitalAgo: &store.Snapshot{Date: ago, NominalUAHEq: 100_000},
-		npfOps: []domain.NPFOp{
-			{NPFID: 1, Date: on, Amount: 50_000, Broker: "прут"},
-		},
-	}
-	out := buildCapitalDelta(src, 1500, 0, fx.Rates{}, domain.NewDate(now))
-	if out == nil {
-		t.Fatal("дельти немає, хоч знімок є")
-	}
-	if out.ContribUAH.Major() != 500 {
-		t.Errorf("зовнішні гроші %.2f, очікували 500 — внесок у НПФ рахується один раз", out.ContribUAH.Major())
+	// 30 днів тому не було нічого, і це справжній нуль, а не «невідомо».
+	d := deltaDoc(t, st, now).CapitalDelta30
+	if d == nil || !d.FromUAH.IsZero() || d.DeltaUAH.Major() != 1_700 || d.ContribUAH.Major() != 1_500 {
+		t.Errorf("%+v, чекали від нуля +1 700, з них внесено 1 500 (500 + 700 + 300; дивіденд пішов у ціль)", d)
 	}
 }
 
-// TestCapitalDeltaCountsThreeJournals — інструменти, подушка й цілі входять
-// усі три, і переказ між кошиками дає нуль сам.
-func TestCapitalDeltaCountsThreeJournals(t *testing.T) {
-	now := time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC)
-	on := domain.NewDate(now.AddDate(0, 0, -5))
-	ago := domain.NewDate(now.AddDate(0, 0, -30))
+// «За 30 днів» — та сама різниця, що між двома точками «Машини часу», у кожній валюті
+// звітності, і відсоток від неї ж. Тридцять днів до 30 грудня — це рівно кінець
+// листопада, тож точка на стрічці є.
+func TestCapitalDeltaIsTimelineDifference(t *testing.T) {
+	st, ctx := testStore(t), t.Context()
+	seed(t, st)
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for on, e4 := range map[domain.Date]int64{"2026-01-01": 400_000, "2026-11-20": 420_000, "2026-12-15": 450_000} {
+		must(nil, st.SaveRate(ctx, money.USD, e4, on))
+	}
+	must(st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 10, PricePerBond: money.New(990_00, money.UAH), BuyDate: "2026-08-03", Channel: "nord"}))
+	must(st.AddFundOp(ctx, domain.FundOp{Date: "2026-10-05", Fund: "REIT", Kind: domain.FundBuy, Qty: 100, Amount: 5_000_00, Currency: money.UAH}))
+	must(st.AddFundOp(ctx, domain.FundOp{Date: "2026-12-10", Fund: "REIT", Kind: domain.FundBuy, Qty: 10, Amount: 520_00, Currency: money.UAH}))
+	must(st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: money.UAH, Principal: 20_000_00, RateBP: 1400,
+		OpenDate: "2026-09-10", MaturityDate: "2027-09-10", Payout: domain.PayoutEnd}))
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-09-01", Amount: 500_00, Currency: money.USD, Place: "сейф"}))
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-12-20", Amount: 100_00, Currency: money.USD, Place: "сейф"}))
 
-	src := &sources{
-		capitalAgo: &store.Snapshot{Date: ago, NominalUAHEq: 100_000},
-		fundOps: []domain.FundOp{
-			{ID: 1, Date: on, Fund: "REIT", Kind: domain.FundBuy, Qty: 70, Amount: 70_000, Currency: money.UAH},
-			// перша нога переказу інструмент → ціль: дивіденд вийшов до власника
-			{ID: 2, Date: on, Fund: "REIT", Kind: domain.FundDividend, Amount: 20_000, Currency: money.UAH},
-		},
-		reserveOps: []store.ReserveOp{
-			{Date: on, Amount: 30_000, Currency: money.UAH, Place: "сейф"},
-		},
-		goalOps: []store.GoalOp{
-			// друга нога того самого переказу
-			{GoalID: 1, Date: on, Amount: 20_000, Currency: money.UAH, Place: "готівка"},
-		},
-	}
-	out := buildCapitalDelta(src, 2000, 0, fx.Rates{}, domain.NewDate(now))
-	if out == nil {
-		t.Fatal("дельти немає, хоч знімок є")
-	}
-	if out.ContribUAH.Major() != 1000 {
-		t.Errorf("зовнішні гроші %.2f, очікували 1000 (700 фонд + 300 матрац; переказ у ціль дає нуль)", out.ContribUAH.Major())
-	}
-}
-
-// Відсоток дельти — у валюті звітності: курс 40 → 44 за місяць зʼїдає
-// весь гривневий ріст. Суми при цьому лишаються гривневими — їх перекладе
-// презентер тими самими курсами.
-func TestCapitalDeltaPctInReportCurrency(t *testing.T) {
-	now := time.Date(2026, 9, 9, 10, 0, 0, 0, time.UTC)
-	today := domain.NewDate(now)
-	ago := domain.NewDate(now.AddDate(0, 0, -30))
-	src := &sources{
-		capitalAgo: &store.Snapshot{Date: ago, NominalUAHEq: 100_000},
-		report:     money.USD,
-		fxHistory: map[string][]store.RatePoint{
-			money.USD: {{Date: ago, RateE4: 400000}, {Date: today, RateE4: 440000}},
-		},
-	}
-	rates := fx.Rates{money.USD: 440000}
-	out := buildCapitalDelta(src, 1100, 0, rates, today)
-	if out == nil {
-		t.Fatal("дельти немає")
-	}
-	if out.DeltaPct != 0 {
-		t.Errorf("у доларах ріст нульовий, дістали %v%%", out.DeltaPct)
-	}
-	if out.FromUAH != state.UAH(100_000) || out.DeltaUAH != state.UAH(10_000) {
-		t.Errorf("суми мусять лишитись гривневими: %v / %v", out.FromUAH, out.DeltaUAH)
-	}
-	src.report = money.UAH
-	if out := buildCapitalDelta(src, 1100, 0, rates, today); out.DeltaPct != 10 {
-		t.Errorf("у гривні +10%%, дістали %v%%", out.DeltaPct)
-	}
-}
-
-// Облігації в капіталі — «номінал + накопичений купон» (0063). Знімок,
-// старший за колонку купона (−1), мусить порівнюватись із сьогоднішнім
-// капіталом БЕЗ купона: інакше перші тридцять днів «за 30 днів» показувало
-// б увесь накопичений купон як приріст.
-func TestCapitalDeltaLikeForLikeAcrossAccruedColumn(t *testing.T) {
-	now := time.Date(2026, 9, 23, 10, 0, 0, 0, time.UTC)
-	ago := domain.NewDate(now.AddDate(0, 0, -30))
-	// Капітал у знімку 1000 ₴, купона той день не рахували; сьогодні
-	// капітал 1050, з них 50 — накопичений купон. Справжнього приросту немає.
-	src := &sources{capitalAgo: &store.Snapshot{Date: ago, NominalUAHEq: 100_000, AccruedUAH: -1}}
-	if out := buildCapitalDelta(src, 1050, 50, fx.Rates{}, domain.NewDate(now)); out.DeltaUAH.Major() != 0 {
-		t.Errorf("дельта проти знімка без купона %.2f, чекали 0 — купон порахувався приростом",
-			out.DeltaUAH.Major())
-	}
-	// Знімок, що купон знає, порівнюється як є: +20 купона — справжній приріст.
-	src.capitalAgo.AccruedUAH = 3_000
-	if out := buildCapitalDelta(src, 1050, 50, fx.Rates{}, domain.NewDate(now)); out.DeltaUAH.Major() != 20 {
-		t.Errorf("дельта %.2f, чекали 20 (1050 − (1000 + 30))", out.DeltaUAH.Major())
-	}
-
-	// «Підсумок місяця»: якщо бодай один кінець купона не знає — купон
-	// знімається з обох.
-	a := store.Snapshot{NominalUAHEq: 100_000, AccruedUAH: -1}
-	b := store.Snapshot{NominalUAHEq: 100_000, AccruedUAH: 5_000}
-	if ca, cb := SnapshotCapitalPair(a, b); ca != cb {
-		t.Errorf("пара %d → %d: місяць міграції показав купон приростом", ca, cb)
-	}
-	a.AccruedUAH = 2_000
-	if ca, cb := SnapshotCapitalPair(a, b); cb-ca != 3_000 {
-		t.Errorf("пара %d → %d, чекали приріст купона 30,00", ca, cb)
+	for _, cur := range []string{money.UAH, money.USD} {
+		must(nil, st.SetSetting(ctx, ReportCurrencyKey, cur))
+		line, err := New(st, testLogger()).Timeline(ctx, now, false)
+		must(line, err)
+		was, is := line.Points[line.Today-1], line.Points[line.Today]
+		doc := deltaDoc(t, st, now)
+		d := doc.CapitalDelta30
+		if d == nil || d.FromDate != string(was.Date) || was.Date != "2026-11-30" {
+			t.Fatalf("%s: %+v, а точка на стрічці — %s", cur, d, was.Date)
+		}
+		for _, c := range []struct {
+			what      string
+			got, want state.Money
+		}{
+			{"було", d.FromUAH, was.Value}, {"зміна", d.DeltaUAH, is.Value.Sub(was.Value)},
+			{"внесено", d.ContribUAH, is.Put.Sub(was.Put)}, {"стало", doc.CapitalUAH, is.Value},
+		} {
+			if math.Abs(float64(c.got.Minor()-c.want.Minor())) > 2 || c.want.IsZero() {
+				t.Errorf("%s, %s: %v, а на «Машині часу» %v", cur, c.what, c.got, c.want)
+			}
+		}
+		if want := d.DeltaUAH.Major() / d.FromUAH.Major() * 100; math.Abs(d.DeltaPct-want) > 0.006 {
+			t.Errorf("%s: %.2f%%, а суми дають %.2f%%", cur, d.DeltaPct, want)
+		}
 	}
 }

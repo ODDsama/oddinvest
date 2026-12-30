@@ -21,7 +21,7 @@ import (
 // доларова частина в доларах не заробила нічого, гривнева втратила, а
 // розбіжність мовчки йшла в «Решту».
 //
-// ОБСЯГ — ТОЙ, ЩО БУВ НА ПОЧАТКУ: капітал was і частки валют зі знімка, яким
+// ОБСЯГ — ТОЙ, ЩО БУВ НА ПОЧАТКУ: капітал і частки валют того вечора, яким
 // проміжок відкривається. Внесене всередині рухає курс лише від СВОГО дня: у
 // «Своїх грошах» воно вже стоїть тодішнім курсом (CashLog). Тоді місяць, у
 // якому рухався лише курс, має «Решту» нуль, скільки б грошей у ньому не
@@ -30,30 +30,22 @@ import (
 //
 // Гривня — решта капіталу після долара й євро, разом із сертифікатами
 // фондів: те саме означення, що в пораді «Що купити» й на карті грошей.
-//
-// Частку євро знімки пишуть лише з 0061; відʼємна eurThen означає «тоді не
-// рахували», і замість неї береться нинішня — із застереженням у поясненні.
-func (l CashLog) DigestFX(from, today domain.Date, was state.Money, usdThen, eurThen, eurNow float64) (state.Money, string) {
-	report, note := l.day.currency(), ""
-	if eurThen < 0 {
-		if eurThen = eurNow; eurNow > 0 {
-			note = ". Частки євро тоді ще не записували, тож узято нинішню"
-		}
-	}
+func (l CashLog) DigestFX(was Stand) (state.Money, string) {
+	report, from := l.day.currency(), was.On
 	total, inside := 0.0, map[string]bool{}
 	for _, e := range l.Events {
-		if e.Date.Before(from) || e.Date.After(today) {
+		if !e.Date.After(from) {
 			continue
 		}
-		since := l.day.conv(e.Native, e.Currency, today) - e.Amount
+		since := l.day.conv(e.Native, e.Currency, l.today) - e.Amount
 		if e.Kind != FlowOutside {
 			since = -since // знак події — з боку власника
 		}
 		total += float64(since)
 		inside[e.Currency] = true
 	}
-	capital := float64(was.Minor())
-	usd, eur := capital*usdThen/100, capital*eurThen/100
+	capital := float64(was.Capital())
+	usd, eur := capital*was.USDPct/100, capital*was.EURPct/100
 	moves := []string{}
 	why := "усе лежить у валюті звітності — рухати нічого"
 	for _, part := range []struct {
@@ -68,7 +60,7 @@ func (l CashLog) DigestFX(from, today domain.Date, was state.Money, usdThen, eur
 			continue
 		}
 		then := l.day.rate(part.cur, from) / l.day.rate(report, from)
-		now := l.day.rate(part.cur, today) / l.day.rate(report, today)
+		now := l.day.rate(part.cur, l.today) / l.day.rate(report, l.today)
 		if then == now {
 			why = "курс на початку проміжку й зараз той самий"
 			continue
@@ -79,7 +71,7 @@ func (l CashLog) DigestFX(from, today domain.Date, was state.Money, usdThen, eur
 	if len(moves) > 0 {
 		why = strings.Join(moves, "; ") + ". Пораховано на тому, що лежало " +
 			domain.Plural(len(moves), "в цій валюті", "в цих валютах", "в цих валютах") +
-			" на початку проміжку; внесене всередині — від дня внеску" + note
+			" на початку проміжку; внесене всередині — від дня внеску"
 	}
 	return state.Minor(int64(math.Round(total)), report), why
 }

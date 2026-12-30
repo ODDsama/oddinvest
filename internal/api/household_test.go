@@ -109,8 +109,8 @@ func TestHousehold(t *testing.T) {
 	near("чистий", got.Total.Net, 188_000)
 	// Зважено капіталом: 0% від 100 000 і 100% від 100 000.
 	near("частка USD", got.Total.USD, 50)
-	if got.Total.Delta != nil {
-		t.Errorf("дельта без знімків місячної давнини: %+v", got.Total.Delta)
+	if d := got.Total.Delta; d == nil || d.From != string(day(-30)) || d.Delta != 200_000 {
+		t.Errorf("за 30 днів: %+v, а все зайшло в обидва девʼять днів тому", d)
 	}
 
 	if len(got.Places) != 2 || got.Places[0].Name != "nord" {

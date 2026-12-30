@@ -179,6 +179,18 @@ func timelineItems(src *sources, today domain.Date) (items []timelineItem, missi
 	return items, missing, err
 }
 
+// firstMove — день найдавнішого руху; порожньо — рухів немає.
+func firstMove(items []timelineItem) (first domain.Date) {
+	for _, it := range items {
+		for _, mv := range it.hs.moves {
+			if first == "" || mv.day.Before(first) {
+				first = mv.day
+			}
+		}
+	}
+	return first
+}
+
 func depositLabel(d domain.Deposit) string {
 	if d.Bank == "" {
 		return "вклад"
@@ -198,16 +210,8 @@ type timelineRow struct {
 
 // timelinePast — кінець кожного місяця від першого руху й сьогодні.
 func timelinePast(items []timelineItem, conv historyConv, today domain.Date) []timelineRow {
-	first := today
-	for _, it := range items {
-		for _, mv := range it.hs.moves {
-			if mv.day.Before(first) {
-				first = mv.day
-			}
-		}
-	}
 	var rows []timelineRow
-	for m := MonthOffsetRaw(today, first); m < 0; m++ {
+	for m := MonthOffsetRaw(today, firstMove(items)); m < 0; m++ {
 		// Нульовий день місяця — останній день попереднього.
 		end := time.Date(today.Year(), today.Month()+time.Month(m)+1, 0, 0, 0, 0, 0, time.UTC)
 		rows = append(rows, timelineRow{date: domain.NewDate(end)})

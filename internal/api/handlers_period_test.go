@@ -190,57 +190,67 @@ func TestPeriodEmptyMonthIsAllZeros(t *testing.T) {
 	}
 }
 
-// Знімка рівно на межу немає — беремо найближчий раніший і НАЗИВАЄМО його
-// справжню дату. Мовчазна підстановка сусіднього дня зробила б із дірки в
-// даних результат місяця.
-func TestPeriodStructureNamesTheRealSnapshotDates(t *testing.T) {
+// «Було → стало» — два вечори, складені з журналів: напередодні місяця й останній
+// його день. Знімків для цього не треба, а ті, що є, застосунок не питає: вони
+// знають лише те, що було занесено того дня.
+func TestPeriodStructureIsTwoEves(t *testing.T) {
 	srv, st := testServer(t)
+	ctx := t.Context()
 	seedPeriodMonth(t, st)
-	// 28 червня замість 30-го (демон лежав) і 29 липня замість 31-го.
-	saveSnap(t, st, "2026-06-28", 100_000_00, 1000)
-	saveSnap(t, st, "2026-07-29", 130_000_00, 1500)
-
-	got := periodOf(t, srv.URL, "2026-07")
-	if got.Structure == nil {
-		t.Fatalf("розділ структури мав бути: %s", got.StructureNote)
-	}
-	if got.Structure.FromDate != "2026-06-28" || got.Structure.ToDate != "2026-07-29" {
-		t.Errorf("дати знімків %s → %s, чекали 2026-06-28 → 2026-07-29",
-			got.Structure.FromDate, got.Structure.ToDate)
-	}
-	var capital *periodRow
-	for i := range got.Structure.Rows {
-		if got.Structure.Rows[i].Key == "capital" {
-			capital = &got.Structure.Rows[i]
+	for _, r := range []struct {
+		cur string
+		e4  int64
+		on  domain.Date
+	}{{"USD", 400_000, "2026-06-01"}, {"USD", 410_000, "2026-07-31"}, {"EUR", 500_000, "2026-06-01"}} {
+		if err := st.SaveRate(ctx, r.cur, r.e4, r.on); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if capital == nil {
-		t.Fatalf("рядка капіталу немає: %+v", got.Structure.Rows)
+	for _, op := range []store.ReserveOp{
+		{Date: "2026-06-10", Amount: 55_000_00, Currency: "UAH"},
+		{Date: "2026-06-30", Amount: 1_000_00, Currency: "USD"}, // того вечора вже лежали
+		{Date: "2026-06-20", Amount: 100_00, Currency: "EUR"},
+		{Date: "2026-08-01", Amount: 9_000_00, Currency: "UAH"}, // уже серпень
+	} {
+		op.Place = "готівка"
+		if _, err := st.AddReserveOp(ctx, op); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if capital.Before.Major() != 100000 || capital.After.Major() != 130000 || capital.Delta.Major() != 30000 {
-		t.Errorf("капітал %+v, чекали 100 000 → 130 000 (+30 000)", capital)
+	for _, on := range []domain.Date{"2026-06-28", "2026-07-29"} {
+		if err := st.SaveSnapshot(ctx, store.Snapshot{Date: on, NominalUAHEq: 7_000_00, USDShareBP: 9900}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got.Structure.USDShareFrom != 10 || got.Structure.USDShareTo != 15 {
-		t.Errorf("частка USD %.1f → %.1f, чекали 10 → 15",
-			got.Structure.USDShareFrom, got.Structure.USDShareTo)
+
+	got := periodOf(t, srv.URL, "2026-07").Structure
+	if got == nil || got.FromDate != "2026-06-30" || got.ToDate != "2026-07-31" {
+		t.Fatalf("%+v, чекали 2026-06-30 → 2026-07-31", got)
+	}
+	// 55 000 ₴ + 1 000 $ по 40 + 100 € по 50, а в липні два папери на 10 000 і курс 41.
+	if c := got.Rows[0]; c.Before.Major() != 100_000 || c.After.Major() != 111_000 || c.Delta.Major() != 11_000 {
+		t.Errorf("капітал %+v, чекали 100 000 → 111 000", c)
+	}
+	if got.USDShareFrom != 40 || got.USDShareTo != 36.94 || got.EURShareFrom != 5 || got.EURShareTo != 4.5 {
+		t.Errorf("частки $ %v → %v, € %v → %v; чекали 40 → 36,94 і 5 → 4,5",
+			got.USDShareFrom, got.USDShareTo, got.EURShareFrom, got.EURShareTo)
 	}
 }
 
-// Знімків немає зовсім — розділ мовчить із названою причиною, а решта
-// підсумку рахується.
-func TestPeriodWithoutSnapshotsStillCountsMoney(t *testing.T) {
+// До першого запису порівнювати нема чого, і це сказано словами, а не нулями. У місяці
+// першої покупки «було» — справжній нуль.
+func TestPeriodBeforeFirstRecord(t *testing.T) {
 	srv, st := testServer(t)
 	seedPeriodMonth(t, st)
-
-	got := periodOf(t, srv.URL, "2026-07")
-	if got.Structure != nil {
-		t.Errorf("без знімків структури бути не мало: %+v", got.Structure)
+	if got := periodOf(t, srv.URL, "2026-06"); got.Structure != nil || got.StructureNote == "" {
+		t.Errorf("червень: %+v, %q — чекали причину", got.Structure, got.StructureNote)
 	}
-	if got.StructureNote == "" {
-		t.Error("причина мовчання не названа")
+	july := periodOf(t, srv.URL, "2026-07")
+	if july.Structure == nil || !july.Structure.Rows[0].Before.IsZero() || july.Structure.Rows[0].After.Major() != 10_000 {
+		t.Errorf("липень: %+v, чекали від нуля до 10 000", july.Structure)
 	}
-	if got.Money.ContribUAH.Major() <= 0 {
-		t.Errorf("гроші мали порахуватись і без знімків: %+v", got.Money)
+	if july.Money.ContribUAH.Major() != 10_000 {
+		t.Errorf("гроші липня: %+v", july.Money)
 	}
 }
 
@@ -479,17 +489,6 @@ func seedRedemptionMonth(t *testing.T, st *store.Store) {
 	}
 }
 
-// saveSnap — знімок із заданим капіталом (усе в ОВДП) і часткою USD у
-// базисних пунктах.
-func saveSnap(t *testing.T, st *store.Store, date string, nominalMinor, usdBP int64) {
-	t.Helper()
-	if err := st.SaveSnapshot(context.Background(), store.Snapshot{
-		Date: domain.Date(date), NominalUAHEq: nominalMinor, USDShareBP: usdBP,
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // ГОЛОВНИЙ ТЕСТ ВИПРАВЛЕННЯ: «внесено своїх» у підсумку місяця дорівнює
 // плитці «Цей місяць» на «Огляді» (month_deposited_uah) — інструменти
 // разом із подушкою. Доти підсумок брав лише гаманець, і місяць, у якому
@@ -710,70 +709,5 @@ func TestOpenPeriodEndsNow(t *testing.T) {
 		if got := st.Rows[0].After; got != doc.CapitalUAH || st.ToDate != string(today) {
 			t.Errorf("%s: стало %v на %s, а капітал зараз %v", name, got, st.ToDate, doc.CapitalUAH)
 		}
-	}
-}
-
-// saveSnapFX — знімок із обома валютними частками. Окремо від saveSnap,
-// бо той лишає EURShareBP нулем, а нуль тут ЗНАЧУЩИЙ: він означає
-// «євро немає», і сплутати його з «не рахували» (−1) — рівно та помилка,
-// проти якої заведено сентинел у міграції 0061.
-func saveSnapFX(t *testing.T, st *store.Store, date string, nominalMinor, usdBP, eurBP int64) {
-	t.Helper()
-	if err := st.SaveSnapshot(context.Background(), store.Snapshot{
-		Date: domain.Date(date), NominalUAHEq: nominalMinor,
-		USDShareBP: usdBP, EURShareBP: eurBP,
-	}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Частка EUR їде поруч із доларовою й обома кінцями.
-//
-// Довго її не було ніде в історії: колонка знімка з'явилась лише 0061,
-// хоч ціль по євро задається з дев'ятого питання конфігуратора. Тобто
-// половина валютної політики жила без руху факту саме тоді, коли її
-// почали задавати.
-func TestPeriodCarriesEURShare(t *testing.T) {
-	srv, st := testServer(t)
-	seedPeriodMonth(t, st)
-	saveSnapFX(t, st, "2026-06-30", 100_000_00, 1000, 500)
-	saveSnapFX(t, st, "2026-07-31", 130_000_00, 1500, 800)
-
-	got := periodOf(t, srv.URL, "2026-07")
-	if got.Structure == nil {
-		t.Fatalf("розділ структури мав бути: %s", got.StructureNote)
-	}
-	if got.Structure.EURShareFrom != 5 || got.Structure.EURShareTo != 8 {
-		t.Errorf("частка EUR %.1f → %.1f, чекали 5 → 8",
-			got.Structure.EURShareFrom, got.Structure.EURShareTo)
-	}
-	if got.Structure.USDShareFrom != 10 || got.Structure.USDShareTo != 15 {
-		t.Errorf("частка USD %.1f → %.1f, чекали 10 → 15 — євро не мало "+
-			"зачепити доларову пару",
-			got.Structure.USDShareFrom, got.Structure.USDShareTo)
-	}
-}
-
-// Невиміряна частка EUR доїжджає ВІД'ЄМНОЮ, а не нулем.
-//
-// Знімок, старший за колонку 0061, несе −1 бп, тобто −0.01 після ділення.
-// Відповідь мусить довезти знак як є: рішення «малювати чи мовчати»
-// ухвалює екран, і ухвалити його він може лише за знаком. Затерти
-// сентинел нулем тут означало б сказати «євро не було» про день, про
-// який ми нічого не знаємо.
-func TestPeriodKeepsEURShareUnknownNegative(t *testing.T) {
-	srv, st := testServer(t)
-	seedPeriodMonth(t, st)
-	saveSnapFX(t, st, "2026-06-30", 100_000_00, 1000, -1)
-	saveSnapFX(t, st, "2026-07-31", 130_000_00, 1500, -1)
-
-	got := periodOf(t, srv.URL, "2026-07")
-	if got.Structure == nil {
-		t.Fatalf("розділ структури мав бути: %s", got.StructureNote)
-	}
-	if got.Structure.EURShareFrom >= 0 || got.Structure.EURShareTo >= 0 {
-		t.Errorf("частка EUR %.2f → %.2f, чекали від'ємні: сентинел "+
-			"«не рахували» не має перетворюватись на виміряний нуль",
-			got.Structure.EURShareFrom, got.Structure.EURShareTo)
 	}
 }

@@ -32,7 +32,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"sort"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -86,36 +85,30 @@ func periodMoneyOf(sum engine.CashSummary) periodMoney {
 type periodRow struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// У валюті звітності «було» перекладається курсом дати першого знімка,
-	// «стало» — другого (дати лежать у батьківській periodStructure), а
-	// дельта — різниця перекладених (present: asof, diff): за місяць курс
-	// рухається, і саме цей рух — частина відповіді.
+	// У валюті звітності «було» й «стало» перекладаються кожне курсом свого
+	// дня (дати лежать у батьківській periodStructure), а дельта — різниця
+	// перекладених (present: asof, diff): за місяць курс рухається, і саме цей
+	// рух — частина відповіді.
 	Before state.Money `json:"before" money:"asof=from_date"`
 	After  state.Money `json:"after" money:"asof=to_date"`
 	Delta  state.Money `json:"delta" money:"diff=after,before"`
 }
 
 // periodStructure — з чого складався портфель на початку періоду і з чого
-// на кінці.
+// на кінці. Обидва кінці — з журналів, а не зі щоденних знімків (engine.Stand):
+// записане згодом стоїть там, де йому датовано.
 //
-// FromDate/ToDate — СПРАВЖНІ дати знімків, а не межі періоду. Демон міг
-// лежати, знімка рівно на 1 число могло не бути, і мовчазна підстановка
-// сусіднього дня зробила б із дірки в даних результат місяця. Той самий
-// прийом, що в engine/fx_asof.go: дату, за якою рахували, називають уголос.
+// FromDate — вечір НАПЕРЕДОДНІ періоду: з нього місяць почався, і ним же
+// закінчився попередній. ToDate — вечір останнього дня або зараз, доки період
+// триває.
 type periodStructure struct {
 	FromDate     string      `json:"from_date"`
 	ToDate       string      `json:"to_date"`
 	Rows         []periodRow `json:"rows"`
 	USDShareFrom float64     `json:"usd_share_from"`
 	USDShareTo   float64     `json:"usd_share_to"`
-	// Частка EUR — пара до доларової, але з сентинелом: до міграції 0061
-	// колонки не було, і в старих знімках стоїть −1 бп, тобто −0.01 тут.
-	// Затирати його нулем НЕ можна — 0 % це законна частка («євро
-	// немає»), — тож відповідь везе знак як є, а рядок малює чи мовчить
-	// уже фронтенд. Те саме правило, що над kept нижче: те, чого не було
-	// ні на початку, ні в кінці, з екрана зникає.
-	EURShareFrom float64 `json:"eur_share_from"`
-	EURShareTo   float64 `json:"eur_share_to"`
+	EURShareFrom float64     `json:"eur_share_from"`
+	EURShareTo   float64     `json:"eur_share_to"`
 }
 
 // periodNeed — внесене в інструменти проти «Треба» того місяця. Мірка й обидві
@@ -253,12 +246,16 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	out := periodResp{From: string(from), To: string(to), Money: periodMoneyOf(sum),
 		IdleUAH: sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))}
 
-	snaps, err := s.snapshotsTill(ctx, from, to, now)
+	doc, snaps, err := s.periodEnd(ctx, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "місяць", "місяця")
+	if was, is, ok := log.Ends(from, to, doc); ok {
+		out.Structure = periodStructureOf(was, is)
+	} else {
+		out.StructureNote = "у цьому місяці в портфелі ще нічого не було"
+	}
 	out.Need, out.NeedNote = periodNeedOf(log.MeasureByMonth(snaps), month, sum)
 
 	list, err := s.st.ListDecisions(ctx)
@@ -274,37 +271,22 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// snapshotsTill — знімки проміжку й ті, що до нього, за датою. Коли від останнього перед
-// from відлічувати не можна (KnownTill), їх немає.
+// periodEnd — стан на зараз, коли проміжок, що закінчується днем to, ще триває
+// (інакше nil), і знімки по його кінець: у них записано, скільки тоді було «Треба».
 //
-// ПРОМІЖОК, ЩО ЩЕ ТРИВАЄ, закінчується станом НА ЗАРАЗ, а не сьогоднішнім
-// ранковим знімком: рухи грошей беруться по цю хвилину, і покупка, записана
-// вдень, стояла б у «внесено» і не стояла в «стало». До того ж ранкова гривня
-// ділилась би на найновіший курс (НБУ вдень дає завтрашній), і «стало»
-// розходилось би з капіталом у шапці.
-func (s *Server) snapshotsTill(ctx context.Context, from, to domain.Date, now time.Time) ([]store.Snapshot, error) {
+// Сьогоднішній ранковий знімок поступається станові на зараз: мету могли змінити вдень.
+func (s *Server) periodEnd(ctx context.Context, to domain.Date, now time.Time) (*state.Doc, []store.Snapshot, error) {
 	today := domain.NewDate(now)
-	live := !to.Before(today)
-	if live {
-		to = today.AddDays(-1)
-	}
-	snaps, err := s.st.ListSnapshots(ctx, "", to)
-	if err != nil {
-		return nil, err
-	}
-	n := sort.Search(len(snaps), func(i int) bool { return !snaps[i].Date.Before(from) })
-	before, err := s.KnownTill(ctx, snaps[:n], today)
-	if err != nil {
-		return nil, err
-	}
-	if snaps = append(before, snaps[n:]...); !live {
-		return snaps, nil
+	if to.Before(today) {
+		snaps, err := s.st.ListSnapshots(ctx, "", to)
+		return nil, snaps, err
 	}
 	doc, err := s.BuildState(ctx, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return append(snaps, store.SnapshotOf(today, doc)), nil
+	snaps, err := s.st.ListSnapshots(ctx, "", today.AddDays(-1))
+	return doc, append(snaps, store.SnapshotOf(today, doc)), err
 }
 
 // monthBounds — межі календарного місяця «YYYY-MM».
@@ -319,65 +301,34 @@ func monthBounds(month string) (domain.Date, domain.Date, error) {
 	return from, from.AddMonths(1).AddDays(-1), nil
 }
 
-// periodStructureOf — знімки на межах періоду й різниця між ними.
+// periodStructureOf — рядки «було → стало» з двох кінців періоду.
 //
-// Відкритий знімок — останній ДО початку періоду: саме він описує стан, з
-// якого місяць почався. Закритий — останній у межах періоду, а доки період
-// триває — стан на зараз (snapshotsTill). Коли ні того, ні того немає,
-// розділ мовчить із названою причиною: порожня таблиця «було → стало» з
-// нулями стверджувала б, що капітал був нульовим.
-func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string) (*periodStructure, string) {
-	var before, after *store.Snapshot
-	for i := range snaps {
-		sn := snaps[i]
-		if sn.Date.Before(from) {
-			before = &snaps[i]
-			continue
-		}
-		after = &snaps[i]
-	}
-	if after == nil {
-		return nil, "знімків за цей " + acc + " немає — застосунок тоді ще не працював"
-	}
-	if before == nil {
-		return nil, "немає знімка до початку " + gen + ", тож порівнювати немає з чим"
-	}
+// Імена рядків — за складом, а не за плитками «Структури»: у накопиченому лежать
+// купони РАЗОМ із відсотками вкладів, а у вкладах — саме тіло. Під іменами
+// «Накопичений купон» і «Вклади» обидва рядки сперечалися б із плитками, де все
+// навпаки.
+func periodStructureOf(was, is engine.Stand) *periodStructure {
 	row := func(key, label string, b, a int64) periodRow {
 		return periodRow{Key: key, Label: label,
 			Before: state.Minor(b, money.UAH), After: state.Minor(a, money.UAH),
 			Delta: state.Minor(a-b, money.UAH)}
 	}
-	// Капітал — у ОДНАКОВОМУ складі на обох кінцях (SnapshotCapitalPair), і
-	// рядок купона — лише коли його знають обидва знімки: місяць міграції
-	// 0063 інакше показав би весь накопичений купон приростом.
-	capB, capA := engine.SnapshotCapitalPair(*before, *after)
-	var accB, accA int64
-	if engine.AccruedKnown(*before) && engine.AccruedKnown(*after) {
-		accB, accA = before.AccruedUAH, after.AccruedUAH
-	}
-	// Імена рядків — за складом колонок знімка, а не за плитками «Структури».
-	// У колонці накопиченого лежать купони РАЗОМ із відсотками вкладів, а у
-	// вкладах — саме тіло (store.SnapshotOf). Під іменами «Накопичений купон»
-	// і «Вклади» обидва рядки сперечалися з плитками, де все навпаки:
-	// різниця та сама, лише з різними знаками. Перекласти відсотки назад у
-	// вклади не можна: минулі знімки поділу не знають, і «було → стало»
-	// показало б вигаданий стрибок.
 	out := &periodStructure{
-		FromDate:     string(before.Date),
-		ToDate:       string(after.Date),
-		USDShareFrom: domain.Round2(float64(before.USDShareBP) / 100),
-		USDShareTo:   domain.Round2(float64(after.USDShareBP) / 100),
-		EURShareFrom: domain.Round2(float64(before.EURShareBP) / 100),
-		EURShareTo:   domain.Round2(float64(after.EURShareBP) / 100),
+		FromDate:     string(was.On),
+		ToDate:       string(is.On),
+		USDShareFrom: domain.Round2(was.USDPct),
+		USDShareTo:   domain.Round2(is.USDPct),
+		EURShareFrom: domain.Round2(was.EURPct),
+		EURShareTo:   domain.Round2(is.EURPct),
 		Rows: []periodRow{
-			row("capital", "Капітал", capB, capA),
-			row("bonds", "ОВДП (номінал)", before.NominalUAHEq, after.NominalUAHEq),
-			row("accrued", "Накопичені купони й відсотки", accB, accA),
-			row("funds", "Фонди", before.FundsUAH, after.FundsUAH),
-			row("deposits", "Вклади (тіло)", before.DepositsUAH, after.DepositsUAH),
-			row("npf", "НПФ", before.NPFUAH, after.NPFUAH),
-			row("reserve", "Резерв", before.ReserveUAH, after.ReserveUAH),
-			row("goals", "Цілі накопичення", before.GoalsUAH, after.GoalsUAH),
+			row("capital", "Капітал", was.Capital(), is.Capital()),
+			row("bonds", "ОВДП (номінал)", was.Bonds, is.Bonds),
+			row("accrued", "Накопичені купони й відсотки", was.Accrued, is.Accrued),
+			row("funds", "Фонди", was.Funds, is.Funds),
+			row("deposits", "Вклади (тіло)", was.Deposits, is.Deposits),
+			row("npf", "НПФ", was.NPF, is.NPF),
+			row("reserve", "Резерв", was.Reserve, is.Reserve),
+			row("goals", "Цілі накопичення", was.Goals, is.Goals),
 		},
 	}
 	// Вид, якого не було ні на початку, ні на кінці, з таблиці зникає:
@@ -385,12 +336,12 @@ func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string
 	// якого в тебе немає. Капітал лишається завжди — він і є підсумком.
 	kept := out.Rows[:1]
 	for _, r := range out.Rows[1:] {
-		if r.Before.Major() != 0 || r.After.Major() != 0 {
+		if !r.Before.IsZero() || !r.After.IsZero() {
 			kept = append(kept, r)
 		}
 	}
 	out.Rows = kept
-	return out, ""
+	return out
 }
 
 // periodNeedOf — «Треба» того місяця проти внесеного В ІНСТРУМЕНТИ: резерв і цілі

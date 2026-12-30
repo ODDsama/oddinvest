@@ -7,11 +7,11 @@
   "nominal_uah_eq": 5447.68,
   "capital_uah": 15660.03,
   "capital_delta_30": {
-    "from_date": "2026-06-10",
-    "from_uah": 4339.08,
-    "delta_uah": 11320.95,
-    "delta_pct": 260.91,
-    "contributed_uah": 1106.96
+    "from_date": "2026-06-15",
+    "from_uah": 15350.68,
+    "delta_uah": 309.35,
+    "delta_pct": 2.02,
+    "contributed_uah": 287.96
   },
   "usd_share_pct": 20.43419403147359,
   "eur_share_pct": 13.893440236795165,

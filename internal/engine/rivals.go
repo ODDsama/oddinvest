@@ -50,7 +50,6 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
-	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -171,7 +170,7 @@ var RivalLevelLabels = map[string]string{
 // Вікно нічого не приховує: гроші, які були на руках у той день, входять у
 // порівняння ПЕРШИМ ВНЕСКОМ (OpenUAH). Суперник дістає рівно те, що мав я, у той
 // самий день, за тодішньою ціною. Мої гроші на кожен день — з журналів, а не зі
-// знімків (levelOn).
+// знімків (standOn): рух суперники дістають днем, яким його датовано.
 func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (RivalsResp, error) {
 	out := RivalsResp{Level: level, LevelLabel: RivalLevelLabels[level],
 		OVDPBucket: RivalOVDPBucket, Rivals: []rivalRow{}}
@@ -221,7 +220,7 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	// грошей зайшло в гру до цього дня», і рушій відповідає на нього
 	// однаково. Лежало — на вечір напередодні, а курс — першого дня: ним
 	// купують і суперники, тож інший лишив би різницю курсів моїм виграшем.
-	out.OpenUAH = state.Major(levelOn(src, items, level, from.AddDays(-1), from), money.UAH)
+	out.OpenUAH = state.Minor(standOn(src, items, from.AddDays(-1), from).level(level), money.UAH)
 	if out.OpenUAH.Major() == 0 && len(flows) == 0 {
 		// Ані копійки у вікні. Суперники порахувались би — усі в нуль, —
 		// і чотири нулі в таблиці читаються як «усе втрачено», а не як
@@ -242,11 +241,11 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	}
 	actual := make([]float64, len(days))
 	for i, d := range days {
-		actual[i] = levelOn(src, items, level, d, d)
+		actual[i] = float64(standOn(src, items, d, d).level(level)) / 100
 	}
 	// Останню точку дає документ: різниця «мої проти суперника» читається з
 	// кінця кривої, і вона мусить сходитись із капіталом у шапці до копійки.
-	actual[len(days)-1] = docLevelUAH(doc, level)
+	actual[len(days)-1] = float64(StandOf(today, doc).level(level)) / 100
 	out.Actual = uahSeries(actual)
 	out.ActualUAH = state.Major(actual[len(actual)-1], money.UAH)
 	out.Days = make([]string, len(days))
@@ -334,8 +333,8 @@ func rivalFlows(ctx context.Context, src *sources, level string, ar *asOfRates, 
 	// інструмент.
 	//
 	// Рівень «портфель» — папери, фонди й вклади, тобто БЕЗ пенсійного: так
-	// він і означений у snapshotPortfolioUAH. Рівень «усі гроші» додає
-	// пенсійний, подушку й цілі — склад snapshotCapitalUAH.
+	// він і означений у Stand.level. Рівень «усі гроші» додає пенсійний,
+	// подушку й цілі.
 	//
 	// Папір чи вклад резерву й цілі туди ж: у вартості портфеля їх немає, і
 	// пораховані внеском вони читались би втратою на всю свою суму.
@@ -407,45 +406,4 @@ func (e *Engine) rivalInputs(ctx context.Context, from, today domain.Date) (doma
 		out.OVDP = append(out.OVDP, domain.Quote{On: p.Date, V: float64(p.IncomeBP) / 10_000})
 	}
 	return out, nil
-}
-
-// levelOn — мої гроші рівня на кінець дня on, грн-екв. курсом дня rateOn.
-//
-// З журналів, тими самими позиціями, що й «Машина часу», а не з добових знімків.
-// Знімок каже, що застосунок ЗНАВ того дня, а рух суперники дістають днем, яким
-// його датовано: занесена згодом історія у вчорашніх знімках відсутня, і вся вона
-// читалась би заробітком. А знімок, зроблений серед дня, куплене того дня вже
-// містить — і в суперників воно лягло б двічі.
-func levelOn(src *sources, items []timelineItem, level string, on, rateOn domain.Date) float64 {
-	uah := src.day
-	uah.report = money.UAH
-	var sum int64
-	for _, it := range items {
-		if level != LevelAll && (it.band == kindNPF || it.band == bandOutside) {
-			continue
-		}
-		for cur, v := range it.hs.value(on) {
-			sum += uah.conv(v, cur, rateOn)
-		}
-	}
-	return float64(sum) / 100
-}
-
-// snapshotPortfolioUAH / docLevelUAH — портфель із двох різних джерел, і формула
-// в них ОДНА на обидва: знімок і документ — це те саме питання на різні дати.
-//
-// Накопичене — частина портфеля на обох рівнях: папір купують разом із
-// купоном, тож у внесеному він сидить, і без нього в моїй сумі суперник був би
-// попереду рівно на купон. Лежить воно по-різному: у знімку одна колонка на
-// купони й відсотки, а вклади — тілом; у документі відсотки вже в DepositsUAH,
-// і окремо стоїть лише купон.
-func snapshotPortfolioUAH(sn store.Snapshot) int64 {
-	return sn.NominalUAHEq + max(0, sn.AccruedUAH) + sn.FundsUAH + sn.DepositsUAH
-}
-
-func docLevelUAH(doc *state.Doc, level string) float64 {
-	if level == LevelAll {
-		return doc.CapitalUAH.Major()
-	}
-	return domain.Round2(doc.NominalUAHEq.Major() + doc.AccruedUAH.Major() + doc.FundsUAH.Major() + doc.DepositsUAH.Major())
 }

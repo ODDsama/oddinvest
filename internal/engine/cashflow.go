@@ -64,6 +64,11 @@ const (
 type CashLog struct {
 	Events []FlowEvent
 	day    dayRates
+	// src, items, today — ті самі записи позиціями: ними рахуються обидва кінці
+	// проміжку (Ends), рухи якого лежать в Events.
+	src   *sources
+	items []timelineItem
+	today domain.Date
 }
 
 // CashEvents — усе, що рухало гроші через межу портфеля, окремими
@@ -126,7 +131,8 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 		add(FlowEvent{Date: op.Date, Kind: FlowOutside, Label: label}, op.Amount, op.Currency)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
-	return CashLog{Events: out, day: src.day}, nil
+	items, _, err := timelineItems(src, today)
+	return CashLog{Events: out, day: src.day, src: src, items: items, today: today}, err
 }
 
 // taxLine — рядок звіту про податок: один вид доходу.

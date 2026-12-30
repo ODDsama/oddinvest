@@ -20,7 +20,7 @@
 // би, що розійшлись числа.
 
 import {
-  esc, uah2 as fmtUAH, money as fmtMoney, pct, pp, monthYear, plural, signedUAH2 as signed,
+  esc, uah2 as fmtUAH, money as fmtMoney, pct, pp, dayMonth, monthYear, plural, signedUAH2 as signed,
 } from "../format.js";
 import { infoBtn } from "../info.js";
 import { tile, empty, kindPill } from "../components.js";
@@ -96,7 +96,7 @@ function tilesHTML(p) {
   return `<div class="tiles flush">
     ${cap
     ? tile("Капітал на кінець", fmtUAH(cap.after), `<div class="sub">${signed(cap.delta)} за місяць</div>`)
-    : tile("Капітал на кінець", "—", "<div class=\"sub\">знімків за цей місяць немає</div>")}
+    : tile("Капітал на кінець", "—", `<div class="sub">${esc(p.structure_note)}</div>`)}
     ${tile("Отримано виплат", fmtUAH(p.money.income_uah), principal + idle)}
     ${tile("Внесено своїх", fmtUAH(p.money.own_uah != null ? p.money.own_uah : p.money.contributed_uah),
     // Подушка й цілі — тим самим рядком, що на «Огляді»: без нього місяць,
@@ -111,8 +111,8 @@ function tilesHTML(p) {
 
 /** «Було → стало» по видах.
  *
- *  Дати в підписі — СПРАВЖНІ дати знімків, а не межі місяця: демон міг
- *  лежати, і читач мусить бачити, між якими днями насправді міряно. */
+ *  Дати в підписі — вечори, між якими міряно: напередодні періоду й останнього
+ *  його дня (або сьогодні, доки він триває). */
 export function structureHTML(p) {
   if (!p.structure) {
     return `<div class="card"><h2>Було → стало</h2>
@@ -123,22 +123,16 @@ export function structureHTML(p) {
   const sharePart = (label, from, to) => (from !== to
     ? ` · частка ${label} ${pct(from)} → ${pct(to)}`
     : ` · частка ${label} ${pct(to)}`);
-  // Долар стоїть завжди: колонка є з першої міграції, тож у кожному
-  // знімку він виміряний, і нуль у нього — теж вимір.
-  //
-  // Євро — лише коли обидва кінці ВИМІРЯНІ й хоч один ненульовий, і це
-  // дві різні відмови. Невиміряне приїжджає сюди від'ємним: колонки до
-  // 0061 не було, у старих рядках стоїть сентинел −1 бп (тут −0.01), і
-  // «було → стало» через появу колонки не проведеш. А нуль з обох боків
-  // — частка законна, але не факт про період: те саме правило, що вже
-  // ріже з таблиці нижче вид, якого не було ні на початку, ні в кінці.
-  const eurSeen = s.eur_share_from >= 0 && s.eur_share_to >= 0;
-  const eur = eurSeen && (s.eur_share_from > 0 || s.eur_share_to > 0)
+  // Долар стоїть завжди, а євро — лише коли воно було хоч на одному кінці: нуль
+  // з обох боків — не факт про період. Те саме правило, що вже ріже з таблиці
+  // нижче вид, якого не було ні на початку, ні в кінці.
+  const eur = s.eur_share_from || s.eur_share_to
     ? sharePart("EUR", s.eur_share_from, s.eur_share_to)
     : "";
+  const [from, to] = [dayMonth(s.from_date), dayMonth(s.to_date)];
   return `<div class="card">
     <h2>Було → стало</h2>
-    <div class="note">${esc(s.from_date)} → ${esc(s.to_date)}${
+    <div class="note">${from} → ${to}${
   sharePart("USD", s.usd_share_from, s.usd_share_to)}${eur}</div>
     ${opsGrid({
     cols: [
@@ -148,7 +142,7 @@ export function structureHTML(p) {
       { key: "delta", label: "Зміна", num: true, cell: (r) => signed(r.delta) },
     ],
     rows,
-    caption: `Склад портфеля ${esc(s.from_date)} проти ${esc(s.to_date)}: що, було, стало, зміна`,
+    caption: `Склад портфеля ${from} проти ${to}: що, було, стало, зміна`,
   })}</div>`;
 }
 

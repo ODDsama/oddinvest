@@ -136,12 +136,6 @@ type sources struct {
 	// day — курс кожного дня: ним переводяться рухи грошей (fx_asof.go).
 	day dayRates
 
-	// capitalAgo — добовий знімок місячної давнини (останній на ≥30 днів
-	// тому), з яким порівнюється капітал у CapitalDelta30. Один рядок, а
-	// не вся історія: документ збирається й на кожен POST /api/whatif, і
-	// обхід знімків там платити нема за що. nil — знімка ще немає.
-	capitalAgo *store.Snapshot
-
 	// Статуси виплат («Отримано»). Журналів поповнень і конвертацій немає:
 	// рахунків застосунок не веде (ревізія 2026-10-03).
 	statuses map[string]string
@@ -355,9 +349,6 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	// MonthlyExpensesUAH уже гривневим — довід при settings.ResolveUAH.
 	settings.ResolveUAH(src.settings, src.rates)
 	src.depositMin = settings.DepositMinMinorByCur(rawSettings)
-	if src.capitalAgo, err = e.snapshotAgo(ctx, src, today); err != nil {
-		return nil, err
-	}
 	return src, nil
 }
 

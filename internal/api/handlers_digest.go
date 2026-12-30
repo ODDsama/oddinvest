@@ -44,12 +44,10 @@ type digestCause struct {
 
 type digestResp struct {
 	Days int `json:"days"`
-	// FromDate — СПРАВЖНЯ дата знімка, а не межа вікна: демон міг лежати, і
-	// підписати різницю замовленою датою означало б приписати їй проміжок,
-	// якого вона не міряє. Той самий прийом, що в periodStructureOf.
+	// FromDate — день, від вечора якого лічать: рівно Days днів тому.
 	FromDate string `json:"from_date,omitempty"`
 	// ToDate — завжди сьогодні, і це дата області (present: asof): «стало» —
-	// сьогоднішнім курсом, «було» — курсом дня знімка, дельта — різниця
+	// сьогоднішнім курсом, «було» — курсом того вечора, дельта — різниця
 	// перекладених. Причини приходять уже у валюті звітності.
 	ToDate    string           `json:"to_date,omitempty" money:"asof"`
 	FromUAH   state.Money      `json:"from_uah,omitzero" money:"asof=from_date"`
@@ -62,7 +60,7 @@ type digestResp struct {
 }
 
 // digestWindows — вікна, які має сенс питати. Три, а не довільне число:
-// день («що сталося вчора»), тиждень («як пройшов тиждень») і тридцять
+// день (від учорашнього вечора), тиждень («як пройшов тиждень») і тридцять
 // днів — те саме вікно, що в capital_delta_30, щоб два екрани не давали
 // різних чисел на те саме питання.
 var digestWindows = map[int]bool{1: true, 7: true, 30: true}
@@ -81,50 +79,43 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	today := domain.NewDate(now)
-	from := today.AddDays(-days)
 	out := digestResp{Days: days}
 
-	snaps, err := s.snapshotsTill(ctx, from.AddDays(1), today, now)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	// Початок — ранок дня from, той самий знімок, що в capital_delta_30:
-	// «до from+1», тобто останній не пізніший за from.
-	st, why := periodStructureOf(snaps, from.AddDays(1), "проміжок", "проміжку")
-	if st == nil {
-		out.Why = why
-		writeJSON(w, http.StatusOK, out)
-		return
-	}
-	out.Structure = st
-	out.FromDate, out.ToDate = st.FromDate, st.ToDate
-	for _, row := range st.Rows {
-		if row.Key == "capital" {
-			out.FromUAH, out.ToUAH, out.DeltaUAH = row.Before, row.After, row.Delta
-			if row.Before.Major() > 0 {
-				out.DeltaPct = domain.Round2(row.Delta.Major() / row.Before.Major() * 100)
-			}
-		}
-	}
-
-	// Проміжок для потоків — ТОЙ САМИЙ, що між знімком і зараз. Інакше
-	// причини покривали б інші дні, ніж різниця, яку вони пояснюють, і
-	// залишок приймав би на себе чужі гроші. День знімка входить: знімок
-	// ранковий, а гроші вносять удень (довід при buildCapitalDelta).
 	log, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	fromD := domain.Date(st.FromDate)
-	sum := engine.SummarizeCash(log, fromD, today)
+	doc, err := s.BuildState(ctx, now)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	first := today.AddDays(1 - days)
+	was, is, ok := log.Ends(first, today, doc)
+	if !ok {
+		out.Why = "у портфелі ще нічого немає, тож порівнювати нема чого"
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	out.Structure = periodStructureOf(was, is)
+	out.FromDate, out.ToDate = out.Structure.FromDate, out.Structure.ToDate
+	capital := out.Structure.Rows[0]
+	out.FromUAH, out.ToUAH, out.DeltaUAH = capital.Before, capital.After, capital.Delta
+	if capital.Before.Major() > 0 {
+		out.DeltaPct = domain.Round2(capital.Delta.Major() / capital.Before.Major() * 100)
+	}
+
+	// Проміжок для потоків — ТОЙ САМИЙ, що між двома кінцями: від дня після того
+	// вечора. Інакше причини покривали б інші дні, ніж різниця, яку вони пояснюють, і
+	// залишок приймав би на себе чужі гроші.
+	sum := engine.SummarizeCash(log, first, today)
 
 	// Тіло погашення НЕ дохід: це повернення власних грошей, і в Income
 	// його немає. Капітал без рахунків від нього падає, і те саме падіння
 	// стоїть у «Своїх грошах» мінусом — тож причини й далі складаються в
 	// зміну.
-	fx, fxWhy := log.DigestFX(fromD, today, out.FromUAH, st.USDShareFrom, st.EURShareFrom, st.EURShareTo)
+	fx, fxWhy := log.DigestFX(was)
 
 	out.Causes = []digestCause{
 		{Key: "own", Label: "Свої гроші", UAH: sum.Money(sum.Own()), Measured: true,

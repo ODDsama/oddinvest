@@ -1044,6 +1044,14 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	// ребаланс, і другого його обчислення тут бути не має.
 	fxw := buildFXWindow(src.fxHistory, rates, currencyDeficitUAH(rebalance), today)
 
+	// Рух капіталу за 30 днів — від того вечора, порахованого з журналів
+	// (state_delta.go).
+	delta30, err := buildCapitalDelta(src, state.Major(capital.TotalUAH(), money.UAH),
+		externalMovesFrom(flows, src), rates, today)
+	if err != nil {
+		return nil, err
+	}
+
 	// Документ заповнюється НАПРЯМУ, а не через проміжний літерал на
 	// пʼятдесят полів: тридцять із них були дзеркалом Doc, тобто пакет
 	// state здебільшого переписував із однієї структури в іншу.
@@ -1058,11 +1066,8 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		// Чистий капітал — капітал мінус УСЕ, що винен, включно з пільговим
 		// боргом картки: питання «скільки в мене насправді» не про ставки
 		// (довід — при полі та в міграції 0048).
-		NetWorthUAH: state.Major(capital.TotalUAH()-debtOwedUAH(src, rates, today), money.UAH),
-		// Дельта за 30 днів — проти знімка з sources; nil, доки знімка
-		// місячної давнини немає (state_delta.go).
-		CapitalDelta30: buildCapitalDelta(src, capital.TotalUAH(),
-			capital.BondsAccruedUAH.Major()+capital.DepositsAccruedUAH.Major(), rates, today),
+		NetWorthUAH:    state.Major(capital.TotalUAH()-debtOwedUAH(src, rates, today), money.UAH),
+		CapitalDelta30: delta30,
 		// Борг — після плану місяця навмисно: стеля дострокового міряється
 		// від дозволеної частини ПЛАНУ, а обовʼязкові платежі той план уже
 		// зменшили (state_month.go).

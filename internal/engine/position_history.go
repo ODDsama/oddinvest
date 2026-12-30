@@ -109,7 +109,10 @@ type PositionHistory struct {
 type historySource struct {
 	moves []HistoryMove
 	value func(on domain.Date) map[string]int64
-	note  string
+	// accrued — яка частина value ще не виплачена: купон паперу, відсотки вкладу.
+	// nil — такої немає.
+	accrued func(on domain.Date) map[string]int64
+	note    string
 }
 
 // PositionHistory — історія рядка майстер-списку: bond:ISIN, fund:назва,
@@ -349,21 +352,27 @@ func bondHistory(src *sources, isin string, today domain.Date) (historySource, e
 	}
 	cur := b.Nominal.Currency().Code
 	gone := goneBy(src, isin, b.Maturity, today)
-	return historySource{moves: moves, value: func(on domain.Date) map[string]int64 {
+	held := func(on domain.Date) (qty int64) {
 		if gone(on) {
-			return nil
+			return 0
 		}
-		var qty int64
 		for _, l := range in.lots {
 			// HolderQty питає «хто власник НА ПОЧАТОК дня»; кінець дня on —
 			// це початок наступного.
 			qty += domain.HolderQty(l, in.sales, on.AddDays(1))
 		}
-		per := b.NominalOn(in.pays, on)
+		return qty
+	}
+	coupon := func(on domain.Date) int64 {
 		if acc, aerr := domain.EstimateAccrued(in.pays, isin, on); aerr == nil && acc != nil {
-			per += acc.Amount()
+			return acc.Amount()
 		}
-		return map[string]int64{cur: domain.MinorForQty(per, qty, isin)}
+		return 0
+	}
+	return historySource{moves: moves, value: func(on domain.Date) map[string]int64 {
+		return map[string]int64{cur: domain.MinorForQty(b.NominalOn(in.pays, on)+coupon(on), held(on), isin)}
+	}, accrued: func(on domain.Date) map[string]int64 {
+		return map[string]int64{cur: domain.MinorForQty(coupon(on), held(on), isin)}
 	}}, nil
 }
 
@@ -465,11 +474,19 @@ func depositHistory(src *sources, d domain.Deposit, today domain.Date) (historyS
 	gone := goneBy(src, d.SyntheticISIN(), d.MaturityDate, today)
 	open := d
 	open.ClosedDate = "" // до дня розірвання вклад був звичайним діючим
+	live := func(on domain.Date) bool {
+		return !on.Before(d.OpenDate) && !gone(on) && (d.ClosedDate == "" || on.Before(d.ClosedDate))
+	}
 	return historySource{moves: moves, value: func(on domain.Date) map[string]int64 {
-		if on.Before(d.OpenDate) || gone(on) || (d.ClosedDate != "" && !on.Before(d.ClosedDate)) {
+		if !live(on) {
 			return nil
 		}
 		return map[string]int64{d.Currency: open.BalanceAt(on) + open.AccruedNet(on)}
+	}, accrued: func(on domain.Date) map[string]int64 {
+		if !live(on) {
+			return nil
+		}
+		return map[string]int64{d.Currency: open.AccruedNet(on)}
 	}}, nil
 }
 

@@ -36,6 +36,10 @@ import (
 // крокує місяцями.
 const goalShiftMinDays = 7
 
+// shiftLookbackDays — скільки ще назад від межі вікна шукати запис, коли самого
+// того дня його немає (сервіс лежав). Старший запис — уже не «місяць тому».
+const shiftLookbackDays = 14
+
 // GoalETA — прогнозна дата: "date", "never" (не за 60 років), "reached".
 type GoalETA struct {
 	State string `json:"state"`
@@ -120,9 +124,9 @@ type shiftWindow struct {
 
 // shiftWindows вибирає записи для порівняння. dates — за зростанням.
 //
-// Запис шукається на межу вікна або трохи раніше (deltaLookbackDays — той
-// самий запас на день, коли сервіс лежав). Найдавніший запис іде окремим
-// рядком, якщо жодне вікно його не взяло: у перші тижні це єдине, що є.
+// Запис шукається на межу вікна або трохи раніше (shiftLookbackDays).
+// Найдавніший запис іде окремим рядком, якщо жодне вікно його не взяло: у
+// перші тижні це єдине, що є.
 func shiftWindows(dates []domain.Date, today domain.Date) []shiftWindow {
 	var out []shiftWindow
 	if len(dates) == 0 {
@@ -137,7 +141,7 @@ func shiftWindows(dates []domain.Date, today domain.Date) []shiftWindow {
 			if dates[i].After(to) {
 				continue
 			}
-			if !dates[i].Before(to.AddDays(-deltaLookbackDays)) {
+			if !dates[i].Before(to.AddDays(-shiftLookbackDays)) {
 				out = append(out, shiftWindow{w.key, i})
 			}
 			break

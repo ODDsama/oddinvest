@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,14 +53,14 @@ func getDigest(t *testing.T, url string) digestBody {
 	return out
 }
 
-// TestDigestSilentWithoutSnapshot — без двох знімків порівнювати нема з
-// чим, і це законний стан першого дня, а не помилка. Нулі тут читались би
-// як «нічого не змінилось».
-func TestDigestSilentWithoutSnapshot(t *testing.T) {
+// TestDigestSilentOnEmptyPortfolio — доки записів немає, порівнювати нема чого, і
+// це законний стан першого дня, а не помилка. Нулі тут читались би як «нічого не
+// змінилось».
+func TestDigestSilentOnEmptyPortfolio(t *testing.T) {
 	srv, _ := testServer(t)
 	out := getDigest(t, srv.URL+"/api/digest")
 	if out.Structure != nil || out.DeltaUAH != 0 {
-		t.Fatalf("без знімків зʼявились числа: %+v", out)
+		t.Fatalf("без записів зʼявились числа: %+v", out)
 	}
 	if out.Why == "" {
 		t.Fatal("мовчазна відсутність без названої причини")
@@ -69,9 +70,9 @@ func TestDigestSilentWithoutSnapshot(t *testing.T) {
 	}
 }
 
-// Портфель завели й перенесли в нього давно куплене: порожній знімок першого дня
-// — не початок, від якого все це наросло. Чи був він справді порожнім, кажуть
-// журнали: гроші, що зайшли вже після нього, рахуються від нуля.
+// Портфель завели й перенесли в нього давно куплене: порожній знімок першого дня —
+// не початок, від якого все це наросло. А гроші, що зайшли вже після нього,
+// рахуються від нуля: того вечора справді не було нічого.
 func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 	today := domain.NewDate(time.Now())
 	open := func(t *testing.T, put map[domain.Date]int64, snaps map[domain.Date]int64) (url string) {
@@ -104,47 +105,36 @@ func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 	}
 	snaps := map[domain.Date]int64{today.AddDays(-31): 0, today.AddDays(-30): 0, today.AddDays(-15): 120_000_00, today.AddDays(-7): 120_000_00}
 
-	// Гроші лежали ще до створення портфеля.
-	url := open(t, map[domain.Date]int64{today.AddDays(-90): 120_000_00}, snaps)
-	if d := month(t, url); d != nil {
-		t.Errorf("за 30 днів: %+v, а порівнювати нема з чим", d)
-	}
-	if d := getDigest(t, url+"/api/digest?window=30"); d.Structure != nil || d.Why == "" {
-		t.Errorf("30 днів: %+v, а порівнювати нема з чим", d)
-	}
-	if d := getDigest(t, url+"/api/digest?window=7"); d.FromUAH != 120_000 || d.DeltaUAH != 0 {
-		t.Errorf("тиждень: було %.0f, зміна %.0f; чекали 120 000 і нуль", d.FromUAH, d.DeltaUAH)
-	}
-	rv := getRivals(t, url, engine.LevelAll)
-	if cash := rv.Row(domain.RivalUAHCash); rv.OpenUAH.Major() != 120_000 || cash.DiffUAH.Major() != 0 {
-		t.Errorf("суперники: на початку %.0f, різниця з матрацом %.0f; чекали 120 000 і нуль", rv.OpenUAH.Major(), cash.DiffUAH.Major())
-	}
-
-	// А тут того дня справді не було нічого: гроші зайшли пізніше або старі саме тоді
-	// забрали всі. Нуль — справжній, і весь приріст — внесене.
-	want := delta{From: 0, Delta: 120_000, Contrib: 120_000}
-	for name, put := range map[string]map[domain.Date]int64{
-		"зайшли пізніше": {today.AddDays(-20): 120_000_00},
-		"забрали всі":    {today.AddDays(-60): 50_000_00, today.AddDays(-40): -50_000_00, today.AddDays(-20): 120_000_00},
+	for name, c := range map[string]struct {
+		put  map[domain.Date]int64
+		want delta
+	}{
+		"лежали ще до портфеля": {map[domain.Date]int64{today.AddDays(-90): 120_000_00}, delta{From: 120_000}},
+		"зайшли пізніше":        {map[domain.Date]int64{today.AddDays(-20): 120_000_00}, delta{Delta: 120_000, Contrib: 120_000}},
+		"старі забрали всі": {map[domain.Date]int64{today.AddDays(-60): 50_000_00, today.AddDays(-40): -50_000_00, today.AddDays(-20): 120_000_00},
+			delta{Delta: 120_000, Contrib: 120_000}},
 	} {
-		url = open(t, put, snaps)
-		if d := month(t, url); d == nil || *d != want {
-			t.Errorf("%s, за 30 днів: %+v, чекали %+v", name, d, want)
+		url := open(t, c.put, snaps)
+		if d := month(t, url); d == nil || *d != c.want {
+			t.Errorf("%s, за 30 днів: %+v, чекали %+v", name, d, c.want)
 		}
-		if d := getDigest(t, url+"/api/digest?window=30"); d.Structure == nil || d.FromUAH != 0 || d.DeltaUAH != 120_000 {
-			t.Errorf("%s, 30 днів: %+v, чекали від нуля до 120 000", name, d)
+		if d := getDigest(t, url+"/api/digest?window=30"); d.Structure == nil || d.FromUAH != c.want.From || d.DeltaUAH != c.want.Delta {
+			t.Errorf("%s, 30 днів: %+v, чекали %+v", name, d, c.want)
+		}
+		if d := getDigest(t, url+"/api/digest?window=7"); d.FromUAH != 120_000 || d.DeltaUAH != 0 {
+			t.Errorf("%s, тиждень: було %.0f, зміна %.0f; чекали 120 000 і нуль", name, d.FromUAH, d.DeltaUAH)
 		}
 	}
 
-	// Створено останнього дня року: ні січень, ні рік від нього не відлічують.
-	url = open(t, map[domain.Date]int64{"2025-10-01": 120_000_00}, map[domain.Date]int64{"2025-12-31": 0, "2026-01-01": 120_000_00, "2026-01-31": 120_000_00})
-	if p := periodOf(t, url, "2026-01"); p.Structure != nil || p.StructureNote == "" {
-		t.Errorf("січень: %+v, а порівнювати нема з чим", p.Structure)
-	}
+	// Створено останнього дня року, а гроші — жовтневі: ні в січні, ні за рік не
+	// заробилось нічого.
+	url := open(t, map[domain.Date]int64{"2025-10-01": 120_000_00}, map[domain.Date]int64{"2025-12-31": 0, "2026-01-01": 120_000_00, "2026-01-31": 120_000_00})
 	var year yearResp
 	spendGet(t, url+"/api/year?year=2026", &year)
-	if year.Structure != nil {
-		t.Errorf("рік: %+v, а порівнювати нема з чим", year.Structure)
+	for name, st := range map[string]*periodStructure{"січень": periodOf(t, url, "2026-01").Structure, "рік": year.Structure} {
+		if st == nil || st.Rows[0].Before.Major() != 120_000 || !st.Rows[0].Delta.IsZero() {
+			t.Errorf("%s: %+v, чекали 120 000 без змін", name, st)
+		}
 	}
 }
 
@@ -176,7 +166,7 @@ func TestDigestCausesSumToDelta(t *testing.T) {
 
 	out := getDigest(t, srv.URL+"/api/digest?window=30")
 	if out.Structure == nil {
-		t.Fatalf("на двох знімках розділ мовчить: %s", out.Why)
+		t.Fatalf("записи є, а розділ мовчить: %s", out.Why)
 	}
 	var total float64
 	seen := map[string]bool{}
@@ -202,18 +192,17 @@ func TestDigestCausesSumToDelta(t *testing.T) {
 	}
 }
 
-// TestDigestNamesRealSnapshotDates — демон міг лежати, і різниця мусить
-// бути підписана справжніми датами знімків, а не межами вікна.
-func TestDigestNamesRealSnapshotDates(t *testing.T) {
+// TestDigestWindowIsExact — вікно рівно таке, як на кнопці. Доти воно тяглось до
+// найближчого знімка: демон лежав — і «день» накривав три доби.
+func TestDigestWindowIsExact(t *testing.T) {
 	srv, st := testServer(t)
 	seedDigestHistory(t, st)
-
-	out := getDigest(t, srv.URL+"/api/digest?window=7")
-	if out.FromDate == "" || out.ToDate == "" {
-		t.Fatalf("дати не названі: %+v", out)
-	}
-	if out.FromDate >= out.ToDate {
-		t.Fatalf("дати не в порядку: %s → %s", out.FromDate, out.ToDate)
+	today := domain.NewDate(time.Now())
+	for _, days := range []int{1, 7, 30} {
+		out := getDigest(t, srv.URL+"/api/digest?window="+strconv.Itoa(days))
+		if out.FromDate != string(today.AddDays(-days)) || out.ToDate != string(today) {
+			t.Errorf("%d днів: %s → %s", days, out.FromDate, out.ToDate)
+		}
 	}
 }
 
@@ -259,21 +248,18 @@ func TestDigestEndsNow(t *testing.T) {
 }
 
 // TestDigestMatchesCapitalDelta30 — «30 днів» тут і «за 30 днів» на
-// «Сьогодні» — те саме питання: той самий знімок на початку й ті самі рухи,
-// разом із днем самого знімка. Перевіряється в обох валютах: у доларі кожен
-// кінець має свій курс, і на завтрашньому легко розійтись.
+// «Сьогодні» — те саме питання: той самий вечір на початку й ті самі рухи
+// після нього. І обидва кінці — ті самі точки, що в «Як росло» всіх позицій
+// разом. Перевіряється в обох валютах: у доларі кожен кінець має свій курс, і на
+// завтрашньому легко розійтись.
 func TestDigestMatchesCapitalDelta30(t *testing.T) {
 	srv, st := testServer(t)
 	seedDigestHistory(t, st)
 	today := domain.NewDate(time.Now())
 	from := today.AddDays(-30)
-	for _, on := range []domain.Date{from.AddDays(-1), from, from.AddDays(1)} {
-		if err := st.SaveSnapshot(t.Context(), store.Snapshot{
-			Date: on, NominalUAHEq: 100_000_00 + int64(on.Day())*1_000_00}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for on, amount := range map[domain.Date]int64{from: 3_000_00, today: 1_000_00} {
+	// Рух самого дня from того вечора вже в портфелі: він у «було», а не у
+	// «внесено».
+	for on, amount := range map[domain.Date]int64{from: 3_000_00, from.AddDays(1): 500_00, today: 1_000_00} {
 		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
 			Date: on, Amount: amount, Currency: "UAH", Place: "готівка"}); err != nil {
 			t.Fatal(err)
@@ -291,6 +277,7 @@ func TestDigestMatchesCapitalDelta30(t *testing.T) {
 		var doc struct {
 			Delta struct {
 				From    string  `json:"from_date"`
+				Was     float64 `json:"from_uah"`
 				Delta   float64 `json:"delta_uah"`
 				Contrib float64 `json:"contributed_uah"`
 			} `json:"capital_delta_30"`
@@ -308,6 +295,20 @@ func TestDigestMatchesCapitalDelta30(t *testing.T) {
 		}
 		if own := d.cause(t, "own"); math.Abs(own-doc.Delta.Contrib) > 0.011 || own == 0 {
 			t.Errorf("%s: своїх %.2f, а «внесено» %.2f", cur, own, doc.Delta.Contrib)
+		}
+		was, is := 0.0, 0.0
+		for _, item := range []string{"fund:Тест", "reserve"} {
+			for _, p := range getHistory(t, srv.URL, item).Points {
+				switch p.Date {
+				case string(from):
+					was += p.Value
+				case string(today):
+					is += p.Value
+				}
+			}
+		}
+		if !near(d.FromUAH, was, 0.021) || !near(d.ToUAH, is, 0.021) || d.FromUAH != doc.Delta.Was || was == 0 {
+			t.Errorf("%s: %.2f → %.2f, а позиції разом %.2f → %.2f", cur, d.FromUAH, d.ToUAH, was, is)
 		}
 	}
 }
@@ -354,11 +355,6 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 200 000 ₴: долар — 20 %, євро — 12,5 %, решта гривня.
-	if err := st.SaveSnapshot(t.Context(), store.Snapshot{Date: from, FundsUAH: 25_000_00,
-		ReserveUAH: 175_000_00, USDShareBP: 2000, EURShareBP: 1250}); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		report string
 		fx     float64
@@ -397,10 +393,6 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 func TestStructureRowsNameWhatTheyHold(t *testing.T) {
 	srv, st := testServer(t)
 	richPortfolio(t, srv.URL, st, halfYearAgo())
-	if err := st.SaveSnapshot(t.Context(), store.Snapshot{
-		Date: domain.NewDate(time.Now()).AddDays(-7), NominalUAHEq: 100_000_00}); err != nil {
-		t.Fatal(err)
-	}
 	var doc struct {
 		Accrued         float64 `json:"accrued_uah"`
 		Deposits        float64 `json:"deposits_uah"`
@@ -435,30 +427,16 @@ func TestStructureRowsNameWhatTheyHold(t *testing.T) {
 	}
 }
 
-// seedDigestHistory — два знімки й рухи між ними: рівно те, з чого
-// дайджест і рахує. Дати відносні, бо вікно відлічується від сьогодні.
+// seedDigestHistory — фонд, куплений до вікна й усередині нього за тією самою ціною.
+// Дати відносні, бо вікно відлічується від сьогодні.
 func seedDigestHistory(t *testing.T, st *store.Store) {
 	t.Helper()
-	ctx := t.Context()
 	today := domain.NewDate(time.Now())
-
-	// Знімок ДО початку вікна — з нього починається порівняння, і саме
-	// його дату мусить назвати відповідь.
-	if err := st.SaveSnapshot(ctx, store.Snapshot{
-		Date: today.AddDays(-40), NominalUAHEq: 110_000_00,
-		InvestedUAH: 100_000_00,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Знімок у межах вікна — «стало».
-	if err := st.SaveSnapshot(ctx, store.Snapshot{
-		Date: today.AddDays(-1), NominalUAHEq: 135_000_00,
-		InvestedUAH: 125_000_00,
-	}); err != nil {
+	if _, err := st.AddFundOp(t.Context(), domain.FundOp{Date: today.AddDays(-40), Fund: "Тест",
+		Kind: domain.FundBuy, Qty: 44, Amount: 110_000_00, Currency: "UAH"}); err != nil {
 		t.Fatal(err)
 	}
 	// Свої гроші всередині вікна: без них причина «Свої гроші» була б
 	// нулем, і головний інваріант сходився б на порожньому розкладі.
-	// Купівля — гроші зайшли на межі інструмента (рахунків більше немає).
 	fundOp(t, st, today.AddDays(-5), domain.FundBuy, 25_000_00)
 }

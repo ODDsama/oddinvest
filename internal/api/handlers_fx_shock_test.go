@@ -401,13 +401,9 @@ func TestFXShockInReportCurrency(t *testing.T) {
 					t.Fatal(err)
 				}
 				if _, err := st.AddReserveOp(ctx, store.ReserveOp{
-					Date: today.AddDays(-9), Amount: 1_000_000, Currency: asset,
-				}); err != nil {
-					t.Fatal(err)
-				}
-				// Знімок місячної давнини — точка з минулого в тому ж документі.
-				if err := st.SaveSnapshot(ctx, store.Snapshot{
-					Date: today.AddDays(-30), NominalUAHEq: 1_000_000,
+					// Давніше за місяць: «за 30 днів» — точка з минулого в тому ж
+					// документі.
+					Date: today.AddDays(-40), Amount: 1_000_000, Currency: asset,
 				}); err != nil {
 					t.Fatal(err)
 				}

@@ -13,7 +13,7 @@
 // малює той самий structureHTML, що й «Підсумок місяця» — статті в обох
 // ті самі, і друга розмітка рано чи пізно розійшлася б підписами.
 
-import { esc, uah2 as fmtUAH, pct, plural , signedUAH2 as signed } from "../format.js";
+import { esc, uah2 as fmtUAH, pct, dayMonth, signedUAH2 as signed } from "../format.js";
 import { infoBtn } from "../info.js";
 import { tile, empty } from "../components.js";
 import { opsGrid } from "../grid.js";
@@ -30,19 +30,6 @@ const KEY = "oi.digest.window";
 
 const chosenWindow = () => pref(KEY, WINDOWS.map((w) => w.v), 7);
 
-/** Скільки днів від знімка до сьогодні насправді.
- *
- *  Не те саме, що обране вікно, і саме тому показується окремо: демон міг
- *  лежати, знімка за потрібний день може не бути, і тоді «день» на кнопці
- *  накриває три доби. Дати поруч це вже кажуть, але число позбавляє
- *  необхідності віднімати їх очима. */
-function spanDays(d) {
-  const a = Date.parse(d.from_date), b = Date.parse(d.to_date);
-  if (!a || !b) return d.days;
-  return Math.max(1, Math.round((b - a) / 86400000));
-}
-
-
 function headHTML(days) {
   const btn = (w) => `<button data-pref="${KEY}" value="${w.v}" aria-pressed="${days === w.v}">${w.t}</button>`;
   return `<h2 class="card-head">
@@ -57,8 +44,7 @@ function causesHTML(d) {
     ${headHTML(d.days)}
     <div class="tiles flush mb">
       ${tile("Зміна капіталу", signed(d.delta_uah),
-    `<div class="sub">${esc(d.from_date || "")} → ${esc(d.to_date || "")} ·
-      ${spanDays(d)} ${plural(spanDays(d), "день", "дні", "днів")}${
+    `<div class="sub">від вечора ${dayMonth(d.from_date)}${
   d.delta_pct ? ` · ${pct(d.delta_pct)}` : ""}</div>`)}
       ${tile("Було", fmtUAH(d.from_uah || 0))}
       ${tile("Стало", fmtUAH(d.to_uah || 0))}

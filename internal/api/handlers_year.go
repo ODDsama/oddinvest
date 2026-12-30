@@ -122,7 +122,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	from := domain.Date(fmt.Sprintf("%04d-01-01", year))
 	to := domain.Date(fmt.Sprintf("%04d-12-31", year))
 
-	snaps, err := s.snapshotsTill(ctx, from, to, now)
+	doc, snaps, err := s.periodEnd(ctx, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -134,6 +134,11 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	}
 	out := buildYear(year, from, to, today, log, snaps, list)
 	out.DefaultYear = def
+	if was, is, ok := log.Ends(from, to, doc); ok {
+		out.Structure = periodStructureOf(was, is)
+	} else {
+		out.StructureNote = "цього року в портфелі ще нічого не було"
+	}
 	if err := s.PresentLog(ctx, &out, log); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -177,7 +182,6 @@ func buildYear(year int, from, to, today domain.Date, log engine.CashLog,
 	out.IdleUAH = sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))
 	out.Days = heatDays(byDay)
 
-	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "рік", "року")
 	out.Decisions = periodDecisionsOf(list, from, to, "рік")
 
 	// Місяці — зі смужки серії. Поточного місяця вона не містить (він ще
