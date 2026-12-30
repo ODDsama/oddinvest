@@ -14,7 +14,7 @@ import { needsSetting } from "../components.js";
 import { routeFor } from "../routes.js";
 import { PAY_TYPES, PAY_CLASS, PAY_NEAR_DAYS } from "../constants.js";
 import { opsGrid } from "../grid.js";
-import { failed, applyAll } from "../forms.js";
+import { apply, failed, applyAll } from "../forms.js";
 import { disclosure, wireDisclosures } from "../disclosure.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad, needLine, planLine } from "../contrib.js";
@@ -224,12 +224,14 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   main.querySelectorAll("[data-st]").forEach((b) =>
     b.addEventListener("click", async () => {
       const d = b.dataset;
+      const body = { isin: d.isin, pay_date: d.date, status: d.st };
+      // Погашене могли вже зняти з резерву чи цілі — тоді сервер перепитає.
+      if (d.st === "none") { apply(ctx, { path: "payments/status", body }, "Позначку знято"); return; }
       try {
-        await ctx.api("POST", "payments/status", { isin: d.isin, pay_date: d.date, status: d.st });
+        await ctx.api("POST", "payments/status", body);
       } catch (err) { failed(ctx, err); return; }
-      if (d.st === "none" || !d.amt || d.date < dayShift(now, -PAY_NEAR_DAYS)) {
-        ctx.toast(d.st === "none" ? "Позначку знято" : "Позначено отриманим"
-          + (d.kept ? `: гроші лишились ${KEPT[d.kept][1]}` : ""));
+      if (!d.amt || d.date < dayShift(now, -PAY_NEAR_DAYS)) {
+        ctx.toast("Позначено отриманим" + (d.kept ? `: гроші лишились ${KEPT[d.kept][1]}` : ""));
         ctx.reload();
         return;
       }

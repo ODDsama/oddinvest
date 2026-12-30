@@ -150,6 +150,32 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	return was, will, err
 }
 
+// CashUnmarked — готівка резерву (перша) й кожної цілі зараз і така, якою стане, коли з
+// виплати знімуть позначку «Отримано»: погашене, відмічене раніше за графік, знов
+// піде у вклад чи папір, а зняти його могли вже давно.
+func (e *Engine) CashUnmarked(ctx context.Context, isin string, on domain.Date) (was, will []GoalHeld, err error) {
+	today := domain.NewDate(time.Now())
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, nil, err
+	}
+	count := func() ([]GoalHeld, error) {
+		pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
+		out := []GoalHeld{{Cash: src.spotCash(pools, 0)}}
+		for _, g := range src.goals {
+			out = append(out, GoalHeld{GoalInput: state.GoalInput{ID: g.ID, Name: g.Name}, Cash: src.spotCash(pools, g.ID)})
+		}
+		return out, err
+	}
+	if was, err = count(); err != nil {
+		return nil, nil, err
+	}
+	delete(src.statuses, isin+"|"+string(on))
+	delete(src.markDays, isin+"|"+string(on))
+	will, err = count()
+	return was, will, err
+}
+
 // repaid — скільки з пулу призначення (0 — резерв, інакше ціль) ще лежить у кожній
 // установі: стільки новий вклад чи папір резерву там візьме раніше за нові гроші.
 func (p earmarkPools) repaid(goal int64) []state.RepaidCash {

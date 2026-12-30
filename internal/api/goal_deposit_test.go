@@ -267,6 +267,49 @@ func TestGoalDepositBeforeWithdrawalAsks(t *testing.T) {
 	}
 }
 
+// Погашення відмітили раніше за графік, гроші зняли, а потім позначку прибирають:
+// вклад знов живий, і знятого «не було звідки» взяти. Доки гроші на місці, питання
+// немає.
+func TestUnmarkSpentPayoutAsks(t *testing.T) {
+	for _, c := range []struct {
+		whose, move, text string
+	}{
+		{`"is_reserve":true`, `reserve {"date":"@-1","amount":"-10000","bank":"nord"}`, "Готівки резерву тут (nord) 0,00 ₴, а стане −10 000,00 ₴."},
+		{`"is_reserve":true`, `reserve {"date":"@-1","amount":"-4000"}`, "Готівки в резерві 6 000,00 ₴, а стане −4 000,00 ₴."},
+		{`"goal_id":"1"`, `goal-ops {"goal_id":"1","date":"@-1","amount":"-10000","bank":"nord"}`, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −10 000,00 ₴."},
+		{`"is_reserve":true`, "", ""},
+		{`"goal_id":"1"`, "", ""},
+	} {
+		srv, st := testServer(t)
+		guardDirectory(t, st)
+		mark := `{"isin":"deposit:1","pay_date":"@5","status":"received"}`
+		steps := [][2]string{
+			{"goals", `{"name":"Авто","amount":"50000"}`},
+			{"term-deposits", `{"bank":"nord","principal":"10000","rate_pct":"0","open_date":"@-100","maturity_date":"@5",` + c.whose + `}`},
+			{"payments/status", mark},
+		}
+		if path, body, ok := strings.Cut(c.move, " "); ok {
+			steps = append(steps, [2]string{path, body})
+		}
+		for _, r := range steps {
+			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code >= 300 {
+				t.Fatalf("%s: %d %s", r[0], code, text)
+			}
+		}
+		unmark := guardCase{"", "POST", "payments/status", strings.Replace(mark, "received", "none", 1)}
+		code, text, ask := guardReply(t, srv.URL, unmark)
+		if ask != (c.text != "") || (code == http.StatusNoContent) != (c.text == "") || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s %s: %d confirm=%v %q, чекали %q", c.whose, c.move, code, ask, text, c.text)
+		}
+		if c.text != "" {
+			unmark.path += "?confirm=1"
+			if code, text, _ := guardReply(t, srv.URL, unmark); code != http.StatusNoContent {
+				t.Errorf("згода: %d %s", code, text)
+			}
+		}
+	}
+}
+
 // Задачі про погашені вклади складаються з мапи, а черга мусить бути сталою:
 // інакше вони міняються місцями від запиту до запиту.
 func TestMaturedGoalDepositTasksKeepOrder(t *testing.T) {

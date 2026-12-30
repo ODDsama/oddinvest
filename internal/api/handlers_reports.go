@@ -42,6 +42,19 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 	// «скасувати» — це просто ще одне значення статусу для UI, яке на
 	// боці сервіса означає видалення рядка.
 	if req.Status == "" || req.Status == "none" {
+		was, will, err := s.CashUnmarked(r.Context(), req.ISIN, d)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		var out doubts
+		for i, p := range will {
+			out = append(out, sourceDoubts(was[i].Cash, p.Cash, p.Name)...)
+		}
+		if err := out.ask(r); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 		if err := s.st.ClearPaymentStatus(r.Context(), req.ISIN, d); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
