@@ -156,6 +156,9 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if err != nil {
 		return err
 	}
+	if op.Bank, err = s.st.BrokerName(r.Context(), op.Bank); err != nil {
+		return err
+	}
 	source := false
 	if i := slices.IndexFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID }); i >= 0 {
 		source = ops[i].Amount > 0

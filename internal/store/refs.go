@@ -147,20 +147,26 @@ func (s *Store) fundRef(ctx context.Context, name, currency string) (int64, erro
 	return res.LastInsertId()
 }
 
-// FundName — як фонд зветься в довіднику; невідомий — як назвали. Тим самим
-// findRef, що й запис: перевірка до нього мусить дивитись на той самий фонд.
-func (s *Store) FundName(ctx context.Context, name string) (string, error) {
-	refs, err := s.fundNames(ctx)
-	if err != nil {
-		return "", err
-	}
+// knownName — як рядок зветься в довіднику; невідомий — як назвали. Тим самим
+// findRef, що й запис: перевірка до нього мусить дивитись на той самий рядок.
+func knownName(refs []refName, name string) string {
 	id := findRef(refs, name)
 	for _, r := range refs {
 		if r.id == id {
-			return r.name, nil
+			return r.name
 		}
 	}
-	return name, nil
+	return name
+}
+
+func (s *Store) FundName(ctx context.Context, name string) (string, error) {
+	refs, err := s.fundNames(ctx)
+	return knownName(refs, name), err
+}
+
+func (s *Store) BrokerName(ctx context.Context, name string) (string, error) {
+	refs, err := s.brokerNames(ctx)
+	return knownName(refs, strings.TrimSpace(name)), err
 }
 
 // Broker — рядок довідника брокерів.

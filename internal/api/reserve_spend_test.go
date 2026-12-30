@@ -262,6 +262,7 @@ func TestReserveSourceAsksWhenSpent(t *testing.T) {
 		// Правка питає так само, хоч 5 000 є ще й без місця.
 		{409, "1 000,00 ₴, а стане −8 900,00 ₴", guardCase{"менше поповнення", "PUT", "reserve/3", `{"date":"@-60","amount":"100","bank":"nord"}`}},
 		{409, "1 000,00 ₴, а стане −9 000,00 ₴", guardCase{"поповнення в інше місце", "PUT", "reserve/3", `{"date":"@-60","amount":"10000","bank":"ПРУТ"}`}},
+		{204, "", guardCase{"те саме місце, інший регістр", "PUT", "reserve/3", `{"date":"@-60","amount":"10000","bank":"NORD"}`}},
 		{204, "", guardCase{"рівно витрачене", "PUT", "reserve/3", `{"date":"@-60","amount":"9000","bank":"nord"}`}},
 		{204, "", guardCase{"повернути", "PUT", "reserve/3", `{"date":"@-60","amount":"10000","bank":"nord"}`}},
 		{201, "", guardCase{"зняття з місця, де бракує, а гроші є деінде", "POST", "reserve", `{"date":"@-1","amount":"-2000","bank":"nord"}`}},
@@ -324,6 +325,10 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 
 		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"вклад до зняття", "POST", "term-deposits", dep("nord", "5000", "@-50", "@200", "")}},
 		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"папір до зняття", "POST", "lots", lot(gUAH, "5", "@-50", "")}},
+		// Сховище запише їх на той самий nord.
+		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"вклад до зняття, NORD", "POST", "term-deposits", dep("NORD", "5000", "@-50", "@200", "")}},
+		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"папір до зняття, NORD", "POST", "lots", strings.Replace(lot(gUAH, "5", "@-50", ""), "nord", " NORD", 1)}},
+		{partly, 201, "", 2000, guardCase{"забутий вклад, NORD", "POST", "term-deposits", dep("NORD", "5000", "@-90", "@-20", spend)}},
 		{repaid, 201, "", 0, guardCase{"вклад після зняття", "POST", "term-deposits", dep("nord", "5000", "@-4", "@200", "")}},
 		{repaid, 201, "", 2000, guardCase{"вклад в іншому банку", "POST", "term-deposits", dep("ПРУТ", "5000", "@-50", "@200", "")}},
 		{append(repaid, [2]string{"term-deposits", dep("nord", "1000", "@-4", "@200", "")}), 201, "", 0,

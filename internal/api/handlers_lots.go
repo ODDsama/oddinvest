@@ -92,8 +92,12 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 	if err != nil {
 		return out, nil, err
 	}
+	channel, err := s.st.BrokerName(ctx, req.Channel)
+	if err != nil {
+		return out, nil, err
+	}
 	lot := domain.Lot{ID: id, ISIN: isin, Qty: req.Qty, PricePerBond: price, Fee: fee,
-		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}
+		BuyDate: bd, Channel: channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}
 	b, err := s.st.GetBond(ctx, isin)
 	if err != nil {
 		return out, nil, err

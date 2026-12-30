@@ -181,9 +181,14 @@ func (s *Server) depositByID(ctx context.Context, id int64) (domain.Deposit, err
 	return domain.Deposit{}, fmt.Errorf("вклад: %w", store.ErrNotFound)
 }
 
-// depositsWith — вклади разом із новим чи виправленим d.
+// depositsWith — вклади разом із новим чи виправленим d, в установі, на яку його
+// запише сховище: «NORD» — це той самий nord, де лежить погашене.
 func (s *Server) depositsWith(ctx context.Context, d domain.Deposit) ([]domain.Deposit, error) {
 	deps, err := s.st.ListTermDeposits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.Bank, err = s.st.BrokerName(ctx, d.Bank)
 	return append(slices.DeleteFunc(deps, func(x domain.Deposit) bool { return x.ID == d.ID }), d), err
 }
 
