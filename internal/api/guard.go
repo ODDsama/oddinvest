@@ -164,7 +164,7 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 		source = ops[i].Amount > 0
 		ops = slices.Delete(ops, i, i+1)
 	}
-	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil, nil)
+	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil, nil, nil)
 	if err != nil {
 		return err
 	}

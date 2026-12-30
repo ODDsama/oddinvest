@@ -309,6 +309,10 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 		[2]string{"sales", `{"lot_id":1,"qty":4,"clean_per_bond":"1000","sale_date":"@-70"}`})
 	toppedNew := [][2]string{{"term-deposits", dep("nord", "3000", "@-90", "@-20", "")},
 		{"term-deposits/1/topups", `{"date":"@-60","amount":"500"}`}, move("@-5", "-3400")}
+	sale := func(qty string) string {
+		return `{"lot_id":1,"qty":` + qty + `,"clean_per_bond":"1000","sale_date":"@-20"}`
+	}
+	sold := [][2]string{{"lots", lot(gUAH, "10", "@-50", "")}, {"sales", sale("10")}, move("@-5", "-9000")}
 	nowhere := [][2]string{move("@-100", "5000"), {"reserve", `{"date":"@-5","amount":"-3000"}`}}
 	gone := [2]string{"reserve", `{"date":"@-5","amount":"-8000"}`}
 	repaidNowhere := [][2]string{{"term-deposits", dep("nord", "8000", "@-100", "@-60", "")},
@@ -362,6 +366,11 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 		{append(moved, move("@-4", "-8000")), 409, "600,00 ₴, а стане −6 000,00 ₴", -6000, guardCase{"видалити переведений лот", "DELETE", "lots/1", ""}},
 		{topped, 204, "", 100, guardCase{"поповнення іде разом зі своїм зняттям", "DELETE", "term-deposits/1/topups/1", ""}},
 		{toppedNew, 409, "100,00 ₴, а стане −400,00 ₴", -400, guardCase{"видалити поповнення погашеного вкладу", "DELETE", "term-deposits/1/topups/1", ""}},
+		{sold, 409, "1 000,00 ₴, а стане −8 000,00 ₴", -8000, guardCase{"менший продаж паперу резерву", "PUT", "sales/1", sale("1")}},
+		{sold, 409, "1 000,00 ₴, а стане −9 000,00 ₴", -9000, guardCase{"видалити продаж паперу резерву", "DELETE", "sales/1", ""}},
+		{sold, 400, "в лоті лишилось 10", 1000, guardCase{"продаж понад лот", "PUT", "sales/1", sale("11")}},
+		{sold, 204, "", 0, guardCase{"рівно зняте", "PUT", "sales/1", sale("9")}},
+		{moved, 204, "", 13000, guardCase{"видалити продаж ще з портфеля", "DELETE", "sales/1", ""}},
 		{nowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −3 000,00 ₴", 0, guardCase{"видалити поповнення, а зняття без місця", "DELETE", "reserve/1", ""}},
 		{repaidNowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −3 000,00 ₴", 5000, guardCase{"менший погашений вклад, а зняття без місця", "PUT", "term-deposits/1", dep("nord", "3000", "@-100", "@-60", "")}},
 		{repaidNowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −8 000,00 ₴", 0, guardCase{"ще не погашений, а зняття без місця", "PUT", "term-deposits/1", dep("nord", "8000", "@-100", "@60", "")}},

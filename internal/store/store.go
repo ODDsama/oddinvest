@@ -127,7 +127,7 @@ func (s *Store) Portfolio() int64 { return s.pid }
 // заважає записати в портфель Б продаж лота з портфеля А — id лота
 // приходить від клієнта, і без цієї перевірки звуження було б лише
 // косметикою. Кличеться перед КОЖНИМ записом дитини, де батько не
-// читається інакше (у saleFits лот уже читається — там досить умови).
+// читається інакше (у SaleFits лот уже читається — там досить умови).
 func (s *Store) ownsRow(ctx context.Context, table string, id int64) error {
 	return s.ownsRowIn(ctx, s.db, table, id)
 }
@@ -341,16 +341,16 @@ func (s *Store) ListLots(ctx context.Context) ([]domain.Lot, error) {
 
 // --- продажі ---
 
-// saleFits — чи влазить продаж у залишок лота; повертає валюту лота,
+// SaleFits — чи влазить продаж у залишок лота; повертає валюту лота,
 // якою продаж і записується. Спільне для вставки й редагування: різні
 // правила на «додати» і «виправити» означали б, що редагуванням можна
 // привести портфель у стан, якого не можна створити.
 //
-// exclude — id продажу, який САМЕ ЗАРАЗ редагується. Без нього перевірка
-// рахувала б цей самий продаж двічі — як «продано раніше» і як новий, —
-// і відхиляла б будь-яке збільшення кількості, навіть у межах лота. Для
-// вставки exclude = 0: такого id не буває, і умова нікого не виключає.
-func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (string, error) {
+// Продаж, який САМЕ ЗАРАЗ редагується (sl.ID), із залишку виключено. Без цього
+// перевірка рахувала б його двічі — як «продано раніше» і як новий, — і
+// відхиляла б будь-яке збільшення кількості, навіть у межах лота. У вставки
+// id = 0: такого не буває, і умова нікого не виключає.
+func (s *Store) SaleFits(ctx context.Context, sl domain.Sale) (string, error) {
 	if sl.Qty <= 0 {
 		return "", errors.New("кількість має бути більшою за нуль")
 	}
@@ -373,7 +373,7 @@ func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (st
 	var sold sql.NullInt64
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT SUM(qty) FROM sales WHERE lot_id=? AND id<>? AND portfolio_id=?`,
-		sl.LotID, exclude, s.pid).Scan(&sold); err != nil {
+		sl.LotID, sl.ID, s.pid).Scan(&sold); err != nil {
 		return "", err
 	}
 	if sold.Int64+sl.Qty > lotQty {
@@ -383,7 +383,7 @@ func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (st
 }
 
 func (s *Store) AddSale(ctx context.Context, sl domain.Sale) (int64, error) {
-	lotCur, err := s.saleFits(ctx, sl, 0)
+	lotCur, err := s.SaleFits(ctx, sl)
 	if err != nil {
 		return 0, err
 	}
@@ -405,7 +405,7 @@ func (s *Store) AddSale(ctx context.Context, sl domain.Sale) (int64, error) {
 // саме: id продажу лишається адресою, за якою на нього посилаються, а
 // пара «видалив-створив» на півдорозі лишає портфель без запису взагалі.
 func (s *Store) UpdateSale(ctx context.Context, sl domain.Sale) error {
-	lotCur, err := s.saleFits(ctx, sl, sl.ID)
+	lotCur, err := s.SaleFits(ctx, sl)
 	if err != nil {
 		return err
 	}

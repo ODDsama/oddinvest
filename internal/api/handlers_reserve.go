@@ -149,7 +149,7 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, key spe
 	op := store.ReserveOp{Date: on, Amount: -cost.Amount(), Currency: cost.Currency().Code,
 		Bank: strings.TrimSpace(from.Bank), Place: strings.TrimSpace(from.Place),
 		LotID: key.lot, DepositID: key.dep, TopupID: key.topup}
-	was, will, err := s.ReserveCash(ctx, append(ops, op), deps, lot)
+	was, will, err := s.ReserveCash(ctx, append(ops, op), deps, lot, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -187,7 +187,21 @@ func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.M
 // reserveDoubts — питання до готівки резерву, коли записи стануть такими
 // (ReserveCash): менший погашений вклад чи папір — та сама втрата, що й видалений.
 func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) (doubts, error) {
-	was, will, err := s.ReserveCash(ctx, ops, deps, lot)
+	was, will, err := s.ReserveCash(ctx, ops, deps, lot, nil)
+	if err != nil {
+		return nil, err
+	}
+	return append(sourceDoubts(was, will), takenDoubts(will)...), nil
+}
+
+// saleDoubts — те саме, коли міняються продажі: виручка за папір резерву —
+// його готівка.
+func (s *Server) saleDoubts(ctx context.Context, sales []domain.Sale) (doubts, error) {
+	ops, err := s.st.ListReserveOps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	was, will, err := s.ReserveCash(ctx, ops, nil, nil, sales)
 	if err != nil {
 		return nil, err
 	}

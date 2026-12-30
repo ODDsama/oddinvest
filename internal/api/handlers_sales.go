@@ -67,24 +67,35 @@ func (s *Server) saleFromReq(r *http.Request, req saleReq, id int64) (domain.Sal
 	if b != nil && !sd.Before(b.Maturity) {
 		return out, engine.BadRequestf("%s погашено %s, а продаж — %s", lot.ISIN, b.Maturity, sd)
 	}
+	sales, err := s.st.ListSales(ctx)
+	if err != nil {
+		return out, err
+	}
+	out = domain.Sale{ID: id, LotID: req.LotID, SaleDate: sd, Qty: req.Qty,
+		CleanPerBond: clean, Accrued: accrued, Note: req.Note}
 	ask := bondPriceDoubts(b, clean)
 	if id != 0 {
-		sales, err := s.st.ListSales(ctx)
-		if err != nil {
-			return out, err
-		}
 		i := slices.IndexFunc(sales, func(sl domain.Sale) bool { return sl.ID == id })
 		if i < 0 {
 			return out, fmt.Errorf("продаж: %w", store.ErrNotFound)
 		}
 		ask = ask.except(bondPriceDoubts(b, sales[i].CleanPerBond))
+		sales = slices.Delete(sales, i, i+1)
 	}
 	rate, err := s.rateDoubts(ctx, clean.Currency().Code, req.Rate, sd)
 	if err != nil {
 		return out, err
 	}
-	return domain.Sale{ID: id, LotID: req.LotID, SaleDate: sd, Qty: req.Qty,
-		CleanPerBond: clean, Accrued: accrued, Note: req.Note}, append(ask, rate...).ask(r)
+	// Відмова — раніше за питання: інакше на продаж понад лот людина спершу
+	// відповідала б «Записати», а тоді чула б, що не можна.
+	if _, err := s.st.SaleFits(ctx, out); err != nil {
+		return out, err
+	}
+	short, err := s.saleDoubts(ctx, append(sales, out))
+	if err != nil {
+		return out, err
+	}
+	return out, slices.Concat(ask, rate, short).ask(r)
 }
 
 func (s *Server) handleAddSale(w http.ResponseWriter, r *http.Request) {
@@ -140,6 +151,20 @@ func (s *Server) handleUpdateSale(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteSale(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	sales, err := s.st.ListSales(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	short, err := s.saleDoubts(r.Context(), slices.DeleteFunc(sales, func(sl domain.Sale) bool { return sl.ID == id }))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := short.ask(r); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

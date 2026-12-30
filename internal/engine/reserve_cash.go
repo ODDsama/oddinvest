@@ -55,12 +55,12 @@ func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
 // ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops,
 // вкладами deps (nil — ті, що є), а лот lot додасться чи зміниться (nil — жоден;
-// без штук — його видалять разом із продажами).
+// без штук — його видалять разом із продажами). sales — усі продажі (nil — ті, що є).
 //
 // Перераховується цілком, а не додаванням суми: рух заднім числом міняє й те,
 // що згодом узяла з пулу пролонгація, а забутий вклад, уже погашений, повертає
 // взяте.
-func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) (was, will map[ReserveSpot]SpotCash, err error) {
+func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot, sales []domain.Sale) (was, will map[ReserveSpot]SpotCash, err error) {
 	today := domain.NewDate(time.Now())
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
@@ -86,6 +86,10 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	}
 	if deps != nil {
 		src.termDeposits = deps
+	}
+	if sales != nil {
+		src.lots, src.sales = src.lotRecords, sales
+		src.takeReserveLots(today)
 	}
 	if lot != nil {
 		if !slices.ContainsFunc(src.lotRecords, func(l domain.Lot) bool { return l.ISIN == lot.ISIN }) {
