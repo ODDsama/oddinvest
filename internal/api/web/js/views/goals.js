@@ -303,8 +303,10 @@ export function goalOpFormHTML(ctx, g, raw) {
     ${formHTML({ id: "goalOpForm", fields: goalOpFields(ctx), submit: "Записати", cls: "mb" })}
     <h2 class="h-row mt-lg">Сама ціль</h2>
     ${formHTML({ id: "goalEditForm", fields: goalFields(ctx, rawOf(raw, g.id)), submit: "Зберегти" })}
-    <div class="note">Куплено — постав дату в останньому полі: ціль закриється, але
-      журнал під нею лишиться. Видаляти її не треба, та й не вийде, доки рухи є.</div>
+    <div class="note">Купив — постав дату в полі «Куплено»: ціль закриється, а журнал під
+      нею лишиться. Видалити можна лише ціль без рухів і вкладів.</div>
+    <button type="button" class="sm warn" data-res="goals" data-del="${g.id}"
+      aria-label="Видалити ціль «${esc(g.name)}»">Видалити ціль</button>
   </div>`;
 }
 
@@ -367,11 +369,13 @@ export async function goalPane(ctx, main) {
     msg: { add: "Рух записано", edit: "Рух виправлено", del: "Рух видалено" },
   });
   // Сама ціль правиться ТІЄЮ САМОЮ проводкою, лише без списку рядків:
-  // форма одна, запис один, і кнопки видалення в неї немає — ціль із
-  // рухами й не видалиться (goals.go), а закривають її датою «куплено».
+  // форма одна, запис один. Видаляють ту, що заведена помилково; цілі з
+  // рухами чи вкладами сервер не видалить і скаже чому (goals.go), — її
+  // закривають датою «куплено».
   wireCrud(ctx, main, {
     resource: "goals", form: null, rows: raw,
     fields: goalFields, body: goalBody, title: "Ціль",
+    confirm: (row) => `Видалити ціль «${row.name}»?`,
   });
   const edit = main.querySelector("#goalEditForm");
   if (edit) {

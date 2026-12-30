@@ -17,7 +17,7 @@ import { setFundOps } from "./internal/api/web/js/fund-ops.js";
 import { portfolioRows } from "./internal/api/web/js/master.js";
 import { npfDetailHTML, setNPF } from "./internal/api/web/js/npf.js";
 import { parseRoute } from "./internal/api/web/js/routes.js";
-import { goalJournalHTML } from "./internal/api/web/js/views/goals.js";
+import { goalJournalHTML, goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
 import { hrefOf } from "./internal/api/web/js/views/journal.js";
 import { reserveJournalHTML } from "./internal/api/web/js/views/money-cards.js";
 import { positionsTableHTML, goneHTML } from "./internal/api/web/js/views/positions.js";
@@ -115,6 +115,7 @@ if (`${debt.item}/${debt.pane}` !== "debts/journal"
   bad.push(`журнал: рух боргу веде на ${debt.item}/${debt.pane}/${debt.anchor}, а такої секції там немає`);
 }
 if (goneHTML({}, positions, [lots[0]], [], [deposits[0]])) bad.push("«Продані й погашені» є, хоч нічого не продано");
+if (!shows(goalOpFormHTML(ctx, { id: 1, name: "Ціль" }, []), "goals", 1)) bad.push("ціль: на її сторінці немає кнопки видалення");
 
 if (bad.length) console.log(`ЗАПИС ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
