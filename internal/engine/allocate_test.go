@@ -294,6 +294,54 @@ func TestAllocateAllToReserveLeavesNothingWaiting(t *testing.T) {
 	}
 }
 
+// Вкладеного ще немає (або лежить самий резерв) — а частки задані, і розкладка
+// йде за ними. Так само маршрут, і то кожною ногою, а не лише першою, і смуги під
+// надходженнями: рядків за видом у документі на нулі немає.
+func TestAllocateEmptyPortfolioByTargets(t *testing.T) {
+	sug := []suggestion{bondSug("UA0001", 1000, money.UAH),
+		{Kind: "fund", Label: "REIT", Currency: money.UAH, CostPerBond: ToMoneyJSON(money.New(100_00, money.UAH))}}
+	check := func(where string, p allocPlan) {
+		t.Helper()
+		got := map[string]float64{}
+		for _, l := range p.Lines {
+			got[l.Kind] += l.TotalUAH.Major()
+		}
+		if got["bond"] != 8_000 || got["fund"] != 2_000 || p.Note != "" {
+			t.Errorf("%s: %v, %q — чекали 8 000 в ОВДП і 2 000 у фонд", where, got, p.Note)
+		}
+	}
+	for _, reserve := range []float64{0, 20_000} {
+		doc := &state.Doc{CapitalUAH: uahOf(reserve), ReserveUAH: uahOf(reserve),
+			Settings:  &state.SettingsDoc{TargetBondsPct: fptr(80), TargetFundsPct: fptr(20)},
+			MonthPlan: &state.MonthPlan{Month: "2026-08", PlanUAH: uahOf(10_000)}}
+		check("розкладка", AllocatePlan(doc, sug, allocRates, ToMoneyJSON(money.New(10_000_00, money.UAH)), 10_000,
+			AllocAllow{}, money.UAH, nil))
+		legs := buildRoute(doc, sug, routeInc("nord", money.UAH,
+			routeFlow("2026-08-28", 10_000, "перше"), routeFlow("2026-09-28", 10_000, "друге")),
+			nil, nil, allocRates, nil, nil, routeToday).Legs
+		if len(legs) != 2 {
+			t.Fatalf("ніг %d, чекали 2", len(legs))
+		}
+		check("перша нога", legs[0].allocPlan)
+		check("друга нога", legs[1].allocPlan)
+		split := monthSplit(doc, []monthItem{{UAH: 10_000}}).Sources[0]
+		if len(split.Kinds) != 2 || split.Kinds[0].UAH.Major() != 8_000 || !split.FreeUAH.IsZero() {
+			t.Errorf("смуги: %+v", split)
+		}
+	}
+
+	// Нога бачить куплене попередньою: перше надходження в пенсійний іти не
+	// могло, тож друге дає йому більше за голу частку.
+	doc := &state.Doc{Settings: &state.SettingsDoc{TargetBondsPct: fptr(80), TargetNPFPct: fptr(20)}}
+	first, second := routeFlow("2026-08-28", 10_000, "перше"), routeFlow("2026-09-28", 10_000, "друге")
+	first.Uses = "invest"
+	legs := buildRoute(doc, []suggestion{sug[0], npfSug("Дивокрай")}, routeInc("nord", money.UAH, first, second),
+		nil, nil, allocRates, npfOne, nil, routeToday).Legs
+	if got := kindTotal(legs[1].allocPlan, "npf"); got <= 2_500 {
+		t.Errorf("друга нога дала пенсійному %.0f із 10 000 — першої вона не бачила", got)
+	}
+}
+
 // Стара розкладка НЕ протікає в нову. spreadMonth виходить одразу, коли
 // ділити нема чого, і чужих чисел за собою не прибирає — тож рядки
 // документа, які вже несуть поділ ПЛАНУ МІСЯЦЯ, мусять обнулятись перед

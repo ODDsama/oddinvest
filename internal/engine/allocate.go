@@ -557,6 +557,7 @@ var allocKind = map[string]string{
 func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	amount MoneyJSON, amountUAH float64, allow AllocAllow,
 	cur string, npfID map[string]int64) allocPlan {
+	doc = withKindRows(doc)
 	mt := moneyTextOf(doc)
 	// Гроші, що розкладаються, ще не прийшли: порядок — за політикою
 	// реінвесту, а не за тим, що можна купити сьогодні (futureOrder).
@@ -770,7 +771,7 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	// вкладати: перша чекає на аварію, друга — на річ у названу дату.
 	// Лишити їх у базі означало б ділити гроші місяця на знаменник, у
 	// якому частина ніколи не стане папером.
-	needs := spreadMonth(rows, avail, doc.CapitalUAH.Major()-doc.ReserveUAH.Major()-doc.GoalsUAH.Major())
+	needs := spreadMonth(rows, avail, kindBaseUAH(doc))
 
 	type kindBudget struct {
 		key string

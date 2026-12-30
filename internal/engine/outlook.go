@@ -381,30 +381,32 @@ const (
 	bandOutside = "outside"
 )
 
-// kindShares — цільові частки видів зі стратегії, нормовані до 100 по
-// тих, що задані. Вид без цілі нових грошей не дістає, як і в розкладці.
-func kindShares(set *state.SettingsDoc) []OutlookShare {
-	raw := []struct {
+// targetShares — цільові частки видів зі стратегії, як їх задано.
+func targetShares(set *state.SettingsDoc) []OutlookShare {
+	out := []OutlookShare{}
+	for _, r := range []struct {
 		key string
 		v   *float64
 	}{
 		{kindBonds, set.TargetBondsPct}, {kindDeposits, set.TargetDepositsPct},
 		{kindFunds, set.TargetFundsPct}, {kindNPF, set.TargetNPFPct},
-	}
-	sum := 0.0
-	for _, r := range raw {
+	} {
 		if r.v != nil && *r.v > 0 {
-			sum += *r.v
+			out = append(out, OutlookShare{Key: r.key, Pct: *r.v})
 		}
 	}
-	out := []OutlookShare{}
-	if sum <= 0 {
-		return out
+	return out
+}
+
+// kindShares — вони ж, нормовані до 100 по тих, що задані. Вид без цілі нових
+// грошей не дістає, як і в розкладці.
+func kindShares(set *state.SettingsDoc) []OutlookShare {
+	out, sum := targetShares(set), 0.0
+	for _, r := range out {
+		sum += r.Pct
 	}
-	for _, r := range raw {
-		if r.v != nil && *r.v > 0 {
-			out = append(out, OutlookShare{Key: r.key, Pct: domain.Round2(*r.v / sum * 100)})
-		}
+	for i := range out {
+		out[i].Pct = domain.Round2(out[i].Pct / sum * 100)
 	}
 	return out
 }

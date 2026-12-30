@@ -33,6 +33,7 @@ package engine
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,6 +109,25 @@ func fillPct(now, target float64) float64 {
 	return now / target * 100
 }
 
+// withKindRows — doc із рядками за видом і тоді, коли вкладеного ще немає.
+//
+// Документ їх на нулі не дає: частка від нічого ні про що не каже. А розкладці
+// вистачає самих цілей — бракує всього, і ділиться сума, що прийшла. Без цих
+// рядків перша купівля чула б, що цілей за видом не задано.
+func withKindRows(doc *state.Doc) *state.Doc {
+	if doc.Settings == nil || slices.ContainsFunc(doc.Rebalance,
+		func(r state.RebalanceRow) bool { return r.Dimension == "kind" }) {
+		return doc
+	}
+	d := *doc
+	d.Rebalance = slices.Clone(doc.Rebalance)
+	for _, t := range targetShares(doc.Settings) {
+		d.Rebalance = append(d.Rebalance, state.RebalanceRow{
+			Dimension: "kind", Key: t.Key, Currency: money.UAH, TargetPct: domain.Round2(t.Pct), Feasible: true})
+	}
+	return &d
+}
+
 // spreadMonth розкладає гроші поточного місяця по видах — двома різними
 // способами, бо питання «куди покласти місячні гроші» має дві однаково
 // законні відповіді, і вибір між ними не арифметичний.
@@ -143,7 +163,7 @@ func fillPct(now, target float64) float64 {
 // nil, коли ділити нема чого: порожній зріз і «усі потреби нульові» — різні
 // стани, і другий прохід мусить їх розрізняти.
 func spreadMonth(rows []state.RebalanceRow, avail, kindMajor float64) []float64 {
-	if avail <= 0 || kindMajor <= 0 {
+	if avail <= 0 {
 		return nil
 	}
 	// База після місяця росте рівно на avail, а НЕ на весь план: гроші, що

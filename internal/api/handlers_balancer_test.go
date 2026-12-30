@@ -8,6 +8,29 @@ import (
 	"testing"
 )
 
+// Поки нічого не куплено, «Балансир» ділить суму за заданими частками — так само,
+// як розкладка.
+func TestBalancerOnEmptyPortfolio(t *testing.T) {
+	srv, _ := testServer(t)
+	if resp, b := do(t, "PUT", srv.URL+"/api/settings", `{"target_bonds_pct":"60","target_funds_pct":"40"}`); resp.StatusCode >= 300 {
+		t.Fatalf("налаштування: %d %s", resp.StatusCode, b)
+	}
+	var out struct {
+		Kinds []struct {
+			Key   string  `json:"key"`
+			UAH   float64 `json:"uah"`
+			After float64 `json:"after_pct"`
+		} `json:"kinds"`
+	}
+	_, b := do(t, "GET", srv.URL+"/api/balancer?amount=1000", "")
+	if err := json.Unmarshal([]byte(b), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Kinds) != 2 || out.Kinds[0].UAH != 600 || out.Kinds[0].After != 60 || out.Kinds[1].UAH != 400 {
+		t.Errorf("види: %+v", out.Kinds)
+	}
+}
+
 // «Балансир», збережений повзунок і розкладка надходження ділять однаково:
 // правило одне, і саме заради цього воно заводилось.
 func TestBalancerRouteSharesTheRule(t *testing.T) {

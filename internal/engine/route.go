@@ -358,6 +358,7 @@ type routeCarry struct {
 }
 
 func newRouteCarry(doc *state.Doc, today domain.Date) *routeCarry {
+	doc = withKindRows(doc)
 	c := &routeCarry{
 		base: doc, set: doc.Settings,
 		// Стеля подушки на час боргу — тим самим правилом, що в документі.

@@ -158,7 +158,7 @@ func (e *Engine) Balancer(ctx context.Context, now time.Time, amountMinor int64,
 	}
 	pct := level * 100
 	set.SplitLevelPct = &pct
-	trial := *doc
+	trial := *withKindRows(doc)
 	trial.Settings = &set
 	settleMonthCuts(&trial)
 
@@ -421,6 +421,7 @@ func (e *Engine) MonthSplit(ctx context.Context, now time.Time) (*MonthSplitDoc,
 // Кожен крок ділить ціле число копійок, тож сума смуг дорівнює
 // «Балансирові» точно, а не «приблизно».
 func monthSplit(doc *state.Doc, items []monthItem) *MonthSplitDoc {
+	doc = withKindRows(doc)
 	out := &MonthSplitDoc{Sources: []MonthSplitEntry{}}
 	m := balancerMonth(doc)
 	if m == nil {
