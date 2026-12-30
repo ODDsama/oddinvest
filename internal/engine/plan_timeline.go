@@ -132,7 +132,9 @@ type planProfile struct {
 // UI, бо різницю між «так було» і «так виходить, якщо припустити, що
 // нічого не мінялось» читач мусить бачити, а не вгадувати.
 type PlanHistoryPoint struct {
-	Month       string      `json:"month" money:"asof"` // YYYY-MM; курс кінця місяця (present)
+	// Month — YYYY-MM. Презентеру — курс кінця місяця, і потрібен він лише
+	// GapUAH: решта сум уже у валюті звітності.
+	Month       string      `json:"month" money:"asof"`
 	PlanUAH     state.Money `json:"plan_uah"`
 	ActualUAH   state.Money `json:"actual_uah"`
 	GapUAH      state.Money `json:"gap_uah,omitzero"`
@@ -546,6 +548,13 @@ func monthEnd(key string) time.Time {
 // межі інструментів нетто плюс подушка й цілі — те саме означення, що й у
 // buildMonth (state_month.go). Папір, куплений на купон, що щойно прийшов,
 // до цілі не додає нічого: покупка й виплата гасять одна одну.
+//
+// КУРС — СВОГО МІСЯЦЯ, з обох боків: факт — кожен рух курсом свого дня
+// (dayRates), план і «надійшло» — курсом кінця місяця. Тоді «внесено» тут — те
+// саме число, що в «Місяці» й «Році», і те, на якому спинилась плитка «Цей
+// місяць». Сьогоднішній курс теж зрівнював би план із фактом, але внесене в
+// листопаді мало б на двох сторінках два різні числа.
+//
 // ReceivedUAH/Marked — четверте число, і воно відповідає на питання, якого
 // решта три не ставлять: скільки ПРИЙШЛО. Факт (ActualUAH) міряє те, що я
 // відніс брокерові; надходження — те, що мені заплатили, і між ними може
@@ -559,7 +568,7 @@ func monthEnd(key string) time.Time {
 // збігалися б за побудовою, і порівнювати не було б чого.
 func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.Snapshot,
 	revs []store.PlanFlowRevision, receipts []store.PlanReceipt,
-	today domain.Date, rates fx.Rates) []PlanHistoryPoint {
+	today domain.Date, day dayRates) []PlanHistoryPoint {
 	if len(flows) == 0 && len(moves) == 0 && len(receipts) == 0 {
 		return nil
 	}
@@ -567,7 +576,7 @@ func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.S
 	first := MonthKeyAt(today, -planHistoryMonths)
 	last := MonthKeyAt(today, -1)
 
-	actual := map[string]float64{}
+	actual := map[string]int64{}
 	addMove := func(d domain.Date, amount int64, cur string) {
 		key := string(d)
 		if len(key) < 7 {
@@ -579,9 +588,7 @@ func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.S
 		}
 		// Знак зберігається: виплата, яку не перевклали, зменшує внесок
 		// місяця так само, як покупка його збільшує.
-		if u, err := fx.ToUAH(money.New(amount, cur), rates); err == nil {
-			actual[key] += float64(u.Amount()) / 100
-		}
+		actual[key] += day.conv(amount, cur, d)
 	}
 	for _, m := range moves {
 		addMove(m.Date, m.Amount, m.Currency)
@@ -617,18 +624,21 @@ func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.S
 		// кінець місяця, і правка частки 25-го переписувала в історії
 		// зарплату, що прийшла 5-го.
 		src := planFlowsOfMonth(flows, revs, marks, today, -k)
-		var plan, recv float64
+		thenRate := func(amt float64, cur string) int64 {
+			return day.conv(int64(math.Round(amt*100)), cur, domain.NewDate(asOf))
+		}
+		var plan, recv int64
 		var marked bool
 		for _, f := range src {
 			// nil — план БЕЗ відміток: див. коментар над функцією.
-			plan += planFlowMonthlyUAHPast(f, today, rates, -k, nil)
+			plan += thenRate(planFlowNativePast(f, today, -k, nil), f.Currency)
 			if _, ok := marks.at(f.ID, today, -k); !ok {
 				continue
 			}
 			// А тут — з ними, тим самим ядром: частка в портфель береться з
 			// потоку ТОГО місяця (src — це planAsOf), тож пізніша правка
 			// частки записану історію не переписує.
-			recv += planFlowMonthlyUAHPast(f, today, rates, -k, marks)
+			recv += thenRate(planFlowNativePast(f, today, -k, marks), f.Currency)
 			marked = true
 		}
 		// «Інше» до жодного потоку не прив'язане, тож повз ядро — зі своєю
@@ -639,13 +649,14 @@ func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.S
 			if r.FlowID != 0 || r.Month != key {
 				continue
 			}
-			recv += PlanFlowUAH(float64(r.Amount)/100*float64(r.InvestBP)/10000, r.Currency, rates)
+			recv += thenRate(float64(r.Amount)/100*float64(r.InvestBP)/10000, r.Currency)
 			marked = true
 		}
+		cur := day.currency()
 		out = append(out, PlanHistoryPoint{
-			Month: key, PlanUAH: state.Major(plan, money.UAH), PlanDerived: derived,
-			ActualUAH: state.Major(actual[key], money.UAH), GapUAH: state.Major(gap[key], money.UAH),
-			ReceivedUAH: state.Major(recv, money.UAH), Marked: marked,
+			Month: key, PlanUAH: state.Minor(plan, cur), PlanDerived: derived,
+			ActualUAH: state.Minor(actual[key], cur), GapUAH: state.Major(gap[key], money.UAH),
+			ReceivedUAH: state.Minor(recv, cur), Marked: marked,
 		})
 	}
 	// Порожній хвіст на початку — це не «нуль», а «застосунком тоді ще не
@@ -1001,6 +1012,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 	// Помилка збирача профіль не валить: стрічка малюється й без доходу.
 	var portfolioCF []domain.CashflowItem
 	var moves []moneyMove
+	var day dayRates
 	if src, serr := e.loadSources(ctx, today); serr == nil {
 		hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices, src.payoutDays(), today,
 			domain.Arrived(src.statuses, today))
@@ -1010,6 +1022,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 		// Рух грошей для «Плану проти факту» — те саме означення, що й
 		// «внесено» в документі. Помилка журналу стрічку не валить: план
 		// малюється й без факту.
+		day = src.day
 		moves, _ = externalMoves(src, today) //nolint:errcheck // без факту картка малює план
 	}
 	// Знімки потрібні лише заради колонки «бракувало». Помилку ковтаємо
@@ -1107,7 +1120,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 			doc.NPF, npfAccounts, flows, marks, today, to, rates)
 	}
 	out.History = buildPlanHistory(flows, moves,
-		snaps, revs, receipts, today, rates)
+		snaps, revs, receipts, today, day)
 	// «Історія правок» — лише правки вікна: основа потрібна реконструкції,
 	// а не списку «що мінялось останнім часом».
 	out.FlowRevisions = flowRevisionRows(revisionsSince(revs, revSince))

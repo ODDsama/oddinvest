@@ -184,7 +184,7 @@ func TestBuildPlanHistoryReadsFlowAsItArrived(t *testing.T) {
 		Currency: "UAH", MarkedAt: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}}
 
 	got := buildPlanHistory([]store.PlanFlow{now}, nil, nil, arrivedJournal(was, now),
-		receipts, today, fx.Rates{})
+		receipts, today, dayRates{})
 	byMonth := map[string]PlanHistoryPoint{}
 	for _, p := range got {
 		byMonth[p.Month] = p

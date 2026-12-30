@@ -312,21 +312,8 @@ func PlanFlowMonthlyUAH(f store.PlanFlow, today domain.Date, rates fx.Rates, m i
 	return PlanFlowUAH(planFlowNative(f, today, m, marks), f.Currency, rates)
 }
 
-// planFlowMonthlyUAHPast — те саме для минулого місяця (m <= 0).
-//
-// Курс тут теж сьогоднішній, і для минулого це компроміс іншого роду, ніж
-// для майбутнього: доларова зарплата торік коштувала менше гривень, ніж
-// сьогодні, тож «план у травні» виходить порахованим у сьогоднішніх
-// грошах. Це та сама одиниця, у якій міряється факт (ActualMonthlyUAH
-// рахується так само), тож порівняння план↔факт лишається чесним — а от
-// читати ці числа як «стільки гривень тоді заходило» не можна.
-func planFlowMonthlyUAHPast(f store.PlanFlow, today domain.Date, rates fx.Rates, m int, marks PlanMarks) float64 {
-	return PlanFlowUAH(planFlowNativePast(f, today, m, marks), f.Currency, rates)
-}
-
-// PlanFlowUAH — конвертація суми потоку в гривню. Спільна для обох
-// напрямків часу: різниця між ними лише в тому, який місяць рахувати, а не
-// в тому, як переводити гроші.
+// PlanFlowUAH — конвертація суми потоку в гривню. Закриті місяці «Плану проти
+// факту» переводить не вона, а курс їхнього місяця (buildPlanHistory).
 func PlanFlowUAH(amt float64, cur string, rates fx.Rates) float64 {
 	if amt == 0 || cur == money.UAH {
 		return amt

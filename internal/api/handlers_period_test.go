@@ -590,14 +590,19 @@ func TestMoveGoesByItsDayRate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// План: 200 $ щомісяця вже давно, тож «План проти факту» знає й минулий.
+	if _, err := st.AddPlanFlow(ctx, store.PlanFlow{Name: "Зарплата", Kind: "income", Amount: 200_00, Currency: "USD",
+		Cadence: "month", FromDate: today.AddMonths(-5), InvestBP: 10_000}); err != nil {
+		t.Fatal(err)
+	}
 	// «Треба» стає проти внесеного курсом свого знімка.
 	if err := st.SaveSnapshot(ctx, store.Snapshot{Date: prev, MonthNeedUAH: 44_000_00, MonthTargetUAH: 44_000_00}); err != nil {
 		t.Fatal(err)
 	}
-	for report, c := range map[string]struct{ paid, need float64 }{
-		"USD": {780, 1_000},
-		"UAH": {780 * 42, 44_000},
-		"EUR": {domain.Round2(780 * 42 / 48.), domain.Round2(44_000 / 46.)},
+	for report, c := range map[string]struct{ paid, need, plan float64 }{
+		"USD": {780, 1_000, 200},
+		"UAH": {780 * 42, 44_000, 200 * 44},
+		"EUR": {domain.Round2(780 * 42 / 48.), domain.Round2(44_000 / 46.), domain.Round2(200 * 44 / 46.)},
 	} {
 		want := c.paid
 		if err := st.SetSetting(ctx, engine.ReportCurrencyKey, report); err != nil {
@@ -631,6 +636,17 @@ func TestMoveGoesByItsDayRate(t *testing.T) {
 				t.Errorf("%s %s: внесено %v, а на «Машині часу» %v", report, p.From, m.OwnUAH, grew)
 			}
 			before = put
+		}
+		// «План проти факту» за закритий місяць: внесене — те саме, а план —
+		// курсом того ж місяця.
+		_, body = do(t, "GET", srv.URL+"/api/plan", "")
+		var plan struct{ History []engine.PlanHistoryPoint }
+		if err := json.Unmarshal([]byte(body), &plan); err != nil {
+			t.Fatal(err)
+		}
+		h := plan.History[len(plan.History)-1]
+		if own := periodOf(t, srv.URL, string(prev)[:7]).Money.OwnUAH; h.ActualUAH != own || h.PlanUAH.Major() != c.plan {
+			t.Errorf("%s: у «Плані проти факту» внесено %v і план %v, а мало бути %v і %v", report, h.ActualUAH, h.PlanUAH, own, c.plan)
 		}
 
 		p := periodOf(t, srv.URL, string(today)[:7]).Money
