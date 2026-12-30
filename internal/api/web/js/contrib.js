@@ -26,7 +26,10 @@ export const CONTRIB = {
 
 /** Число або null — ніколи 0 замість «немає». Нуль тут буває законним
  *  значенням («план виводить на мету із запасом» — це gap === 0), і
- *  плутати його з відсутністю даних не можна. */
+ *  плутати його з відсутністю даних не можна.
+ *
+ *  Документ нульових сум не везе взагалі (omitzero), тож сама лише відсутність
+ *  поля нічого не каже: чи це нуль, видно з того, чи є мета. */
 const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : null);
 
 /** Три показники внеску з документа зведення.
@@ -35,8 +38,11 @@ const num = (v) => (typeof v === "number" && isFinite(v) && v > 0 ? v : null);
  *  на істинність числа: gap === 0 означає «вистачає з запасом» і мусить
  *  малюватись, а не зникати.
  *
+ *  reached — мета є, а «Треба» нуль: вона збереться й без нових внесків.
+ *  Не плутати з «мети немає» — порада «задай мету» тут була б неправдою.
+ *
  *  → { need, needLo, needHi, plan, actual, invest, actualMonths, gap,
- *      goal, date, months, hasGoal, hasPlan, hasActual } */
+ *      goal, date, months, reached, hasGoal, hasPlan, hasActual } */
 export function contribTriad(ctx) {
   const s = (ctx && ctx.summary) || {};
   const f = s.forecast || {};
@@ -71,9 +77,10 @@ export function contribTriad(ctx) {
     }
   }
 
-  // БРАКУЄ — похідне, і воно НЕ num(): нуль тут змістовний.
-  const rawGap = f.contrib_plan;
-  const gap = typeof rawGap === "number" && isFinite(rawGap) && rawGap >= 0 ? rawGap : null;
+  // БРАКУЄ — похідне, і воно НЕ num(): нуль тут змістовний. Без мети
+  // бракувати нема до чого, а за мети відсутнє поле — це нуль.
+  const goal = num(f.goal_amount);
+  const gap = goal == null ? null : f.contrib_plan || 0;
 
   // ДОХОДИТЬ ДО МЕТИ — скільки з плану лишається капіталу після подушки,
   // цілей і боргів (forecast.plan_to_goal, рахує бекенд). Нуль змістовний:
@@ -84,9 +91,10 @@ export function contribTriad(ctx) {
   return {
     need, needLo, needHi, plan, actual, invest, gap, toGoal,
     actualMonths: num(s.actual_months),
-    goal: num(f.goal_amount),
+    goal,
     date: f.date || "",
     months: num(f.months),
+    reached: goal != null && need == null,
     hasGoal: need != null,
     hasPlan: plan != null,
     hasActual: actual != null,

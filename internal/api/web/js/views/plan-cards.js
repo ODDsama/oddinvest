@@ -87,13 +87,16 @@ export function planVerdictHTML(ctx, doc = null) {
   const actualTile = t.hasActual ? tile(CONTRIB.actual.label, t.actual, investText(t, fmtUAH)) : "";
 
   // Без цілі «треба» не існує — і це не порожнє місце, а чесна відповідь:
-  // не задавши цілі, ти не питав, скільки треба.
+  // не задавши цілі, ти не питав, скільки треба. Мета, що збереться й без нових
+  // внесків, — інше: її задано, і просити задати ще раз нема чого.
   if (!t.hasGoal) {
     return `<div class="card"><h2 class="card-head"><span>План ${infoBtn("planFlows")}</span></h2>
       <div class="tiles flush">${tile(CONTRIB.plan.label, t.plan, "", true)}${actualTile}</div>
-      <div class="sub-xs mt-sm">Задай мету капіталу й дедлайн у
+      <div class="sub-xs mt-sm">${t.reached
+    ? "На мету вносити вже не треба: вона збереться й без нових внесків."
+    : `Задай мету капіталу й дедлайн у
         <a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>,
-        щоб побачити, чи цього досить.</div>
+        щоб побачити, чи цього досить.`}</div>
       ${month}</div>`;
   }
 
