@@ -450,9 +450,9 @@ export function reserveJournalHTML(ops) {
   </div>`;
 }
 
-export const reserveDeleteQuestion = (o) => (o.spent_on
+export const reserveDeleteQuestion = (o, question) => (o.spent_on
   ? `Видалити зняття ${o.spent_on}? Сам запис лишиться, але вже як за нові гроші.`
-  : `Видалити рух резерву від ${o.date}?`);
+  : question);
 
 /** Папери резерву (0078): що лежить у брокера й за скільки він їх викупить.
  *  Дій тут немає: лот правиться й продається на сторінці свого паперу, і

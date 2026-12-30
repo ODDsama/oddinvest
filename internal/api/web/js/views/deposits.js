@@ -265,7 +265,7 @@ export function wireDeposits(ctx, main, deposits = []) {
       form,
       fields: (c, row) => topupFields(c, row, d),
       body: topupBody,
-      confirm: (row) => `Видалити поповнення від ${row.date}?${reserveCashGone(row)}`,
+      confirm: (row, question) => question + reserveCashGone(row),
       msg: {
         add: "Поповнення додано", edit: "Поповнення виправлено",
         del: "Поповнення видалено",
