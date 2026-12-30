@@ -1329,8 +1329,8 @@ var refTables = map[string]string{
 // remapRef — текстове посилання на рядок, якому відновлення дало новий id.
 //
 // Числові FK перечіплювались за idMaps, а текстові — ні: призначення
-// потоку «npf:<id>», приховані рядки «goal:<id>»/«deposit:<id>» після
-// відновлення в портфель із зайнятими id показували на чужий рахунок або
+// потоку «npf:<id>», приховані рядки «goal:<id>»/«deposit:<id>», позначки
+// виплат після відновлення в портфель із зайнятими id показували на чужий рахунок або
 // в нікуди (TestRestoreRemapsTextRefs).
 func (m idMaps) remapRef(ref string) string {
 	kind, raw, ok := strings.Cut(ref, ":")
@@ -2057,9 +2057,13 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		if status != domain.StatusReceived {
 			status = domain.StatusReceived
 		}
+		// Вклад дістав новий id — позначка йде за ним (remapRef), інакше гроші з
+		// нього знову читались би вкладом. На цей id у файлі може вже стояти
+		// позначка давно видаленого вкладу; двоє однакових відновлення не валять.
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO payment_status (portfolio_id,isin,pay_date,status,marked_at) VALUES (?,?,?,?,?)`,
-			s.pid, p.ISIN, p.PayDate, status, p.MarkedAt); err != nil {
+			`INSERT INTO payment_status (portfolio_id,isin,pay_date,status,marked_at) VALUES (?,?,?,?,?)
+			 ON CONFLICT DO NOTHING`,
+			s.pid, ids.remapRef(p.ISIN), p.PayDate, status, p.MarkedAt); err != nil {
 			return fmt.Errorf("статус виплати %s/%s: %w", p.ISIN, p.PayDate, err)
 		}
 	}

@@ -64,3 +64,59 @@ func TestRestoreRemapsTextRefs(t *testing.T) {
 		}
 	}
 }
+
+// Позначка «Отримано» йде за своїм вкладом: у другому портфелі в нього інший id, і
+// без цього гроші, які банк уже повернув, знову ставали б вкладом, а позначка
+// чіплялась би до сусіднього. Позначка видаленого вкладу на той самий новий id і
+// день відновлення не валить.
+func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
+	st, ctx := openTest(t), t.Context()
+	const due = "2026-09-01"
+	add := func(bank string) int64 {
+		t.Helper()
+		id, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: "UAH", Principal: 10_000_00,
+			OpenDate: "2026-06-01", MaturityDate: due, Payout: domain.PayoutEnd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	add("nord")
+	marked := domain.Deposit{ID: add("ПРУТ")}
+	for _, isin := range []string{marked.SyntheticISIN(), "UA4000227748"} {
+		if err := st.SetPaymentStatus(ctx, isin, due, domain.StatusReceived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dump, err := st.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := marked.ID // найбільший зайнятий номер
+	for _, code := range []string{"two", "three"} {
+		pid, err := st.AddPortfolio(ctx, code, code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := st.For(pid)
+		if err := other.ImportAll(ctx, dump); err != nil {
+			t.Fatalf("%s: %v", code, err)
+		}
+		deps, err := other.ListTermDeposits(ctx)
+		if err != nil || len(deps) != 2 || deps[0].ID <= last {
+			t.Fatalf("%s: чекали два вклади з новими id: %+v, %v", code, deps, err)
+		}
+		marks, err := other.PaymentStatuses(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deps[1].Bank != "ПРУТ" || len(marks) != 2 || marks[deps[1].SyntheticISIN()+"|"+due] == "" || marks["UA4000227748|"+due] == "" {
+			t.Errorf("%s: позначки %v, вклади %+v", code, marks, deps)
+		}
+		// Наступне відновлення дасть ПРУТ саме цей номер.
+		last = deps[1].ID
+		gone := domain.Deposit{ID: last + 2}
+		dump.PaymentStatus = append(dump.PaymentStatus,
+			BackupPayStatus{ISIN: gone.SyntheticISIN(), PayDate: due, Status: domain.StatusReceived})
+	}
+}
