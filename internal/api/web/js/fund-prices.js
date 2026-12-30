@@ -172,7 +172,7 @@ export function fundPricePanelHTML(ctx, fund, marks, ops, row) {
   const mine = (marks || []).filter((m) => m.fund_id === fund.id);
   const last = mine.length ? mine[mine.length - 1] : null;
   const hint = mine.length
-    ? `${mine.length} позначок · остання ${last.date}`
+    ? `${mine.length} ${plural(mine.length, "позначка", "позначки", "позначок")} · остання ${last.date}`
     : "позначок немає";
   const body = `
     ${priceChartHTML(fund.name, fund.currency, mine, ops, row)}

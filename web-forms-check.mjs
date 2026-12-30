@@ -13,6 +13,7 @@ import { inlineEdit } from "./internal/api/web/js/crud.js";
 import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
+import { fundPricePanelHTML } from "./internal/api/web/js/fund-prices.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
@@ -268,6 +269,11 @@ for (const text of ["{не json", "null", "[]", "5", '{"lots":[]}']) {
   const sold = { fund: "Фонд Б", currency: "UAH", qty: 0, market_value: 0, cost_basis: 0, dividends_net: 0, realized: 100 };
   const html = positionsTableHTML(ctxOf({}, { summary: { funds: [sold] } }), [], [], [], [], { only: "fund:Фонд Б" });
   if (!html.includes("результат продажів")) bad.push("фонд: прибуток від продажів підписано самим словом «продажі»");
+}
+for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [5, "5 позначок"]]) {
+  const marks = Array.from({ length: n }, (_, i) => ({ id: i + 1, fund_id: 1, date: `${YEAR}-01-0${i + 1}`, price: 10 }));
+  const html = fundPricePanelHTML(ctxOf(), { id: 1, name: "Фонд А", currency: "UAH" }, marks, [], null);
+  if (!html.includes(`${want} · остання`)) bad.push(`ціна сертифіката: немає «${want}»`);
 }
 
 if (bad.length) console.log(`ФОРМА КАЖЕ НЕ ТЕ:\n  ${bad.join("\n  ")}`);
