@@ -466,7 +466,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	flows, err := instrumentFlows(flowInputs{
 		lots: lots, reserveLots: src.reserveLots, sales: sales, pays: pays, arrived: arrived, fundOps: fundOps,
 		npfAccounts: src.npfAccounts, npfOps: src.npfOps, deposits: termDeposits,
-		pools: pools, spent: reserveSpent(src.reserveOps), today: today,
+		pools: pools, spent: reserveSpent(src.reserveOps), markDays: src.markDays, today: today,
 	})
 	if err != nil {
 		return nil, err

@@ -283,7 +283,7 @@ func journalSchedule(src *sources, today domain.Date) ([]JournalRow, error) {
 		if !arrived(cf.ISIN, cf.Date) {
 			return
 		}
-		out = append(out, JournalRow{Date: domain.ArrivalDate(cf.Date, today), Kind: kind, What: what,
+		out = append(out, JournalRow{Date: src.markDays.Arrival(cf.ISIN, cf.Date, today), Kind: kind, What: what,
 			Name: name, Place: place, In: true, Amount: ToMoneyJSON(cf.Amount), Item: item,
 			Scheduled: true, minor: cf.Amount.Amount()})
 	}

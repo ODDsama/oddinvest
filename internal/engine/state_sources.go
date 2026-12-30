@@ -138,7 +138,9 @@ type sources struct {
 
 	// Статуси виплат («Отримано»). Журналів поповнень і конвертацій немає:
 	// рахунків застосунок не веде (ревізія 2026-10-03).
+	// markDays — якого дня її поставили.
 	statuses map[string]string
+	markDays domain.MarkDays
 	// ratesAsOf — дата НАЙСТАРІШОГО з останніх курсів USD і EUR: вік
 	// гривневих еквівалентів визначає той курс, що відстав. Порожньо, коли
 	// курсів немає зовсім (свіжа база) — тоді й старіти нічому.
@@ -230,6 +232,9 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 		return nil, err
 	}
 	if src.statuses, err = e.st.PaymentStatuses(ctx); err != nil {
+		return nil, err
+	}
+	if src.markDays, err = e.st.PaymentMarkDays(ctx); err != nil {
 		return nil, err
 	}
 	src.takeReserveLots(today)

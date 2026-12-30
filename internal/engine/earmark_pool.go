@@ -75,7 +75,7 @@ type earmarkPools struct {
 // резервом, а нова купівля в того самого брокера спершу бере з пулу.
 //
 // arrived — та сама умова «надійшло», що й у гаманці (дата минула чи
-// позначка «Отримано»); дата надходження — ArrivalDate, як у гаманці.
+// позначка «Отримано»); дата надходження — MarkDays.Arrival, як у гаманці.
 // У один день спершу надходження, потім списання: вклад, погашений і
 // перевкладений того самого дня, — це пролонгація, а не нова готівка.
 func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
@@ -130,7 +130,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		}
 		for _, cf := range cfs {
 			if arrived(cf.ISIN, cf.Date) {
-				events = append(events, event{on: domain.ArrivalDate(cf.Date, today), key: k, amount: cf.Amount.Amount()})
+				events = append(events, event{on: src.markDays.Arrival(cf.ISIN, cf.Date, today), key: k, amount: cf.Amount.Amount()})
 			}
 		}
 		for _, s := range src.sales {
@@ -159,7 +159,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		}
 		payout := func(cf domain.CashflowItem) {
 			if arrived(cf.ISIN, cf.Date) {
-				events = append(events, event{on: domain.ArrivalDate(cf.Date, today), key: k,
+				events = append(events, event{on: src.markDays.Arrival(cf.ISIN, cf.Date, today), key: k,
 					amount: cf.Amount.Amount()})
 			}
 		}

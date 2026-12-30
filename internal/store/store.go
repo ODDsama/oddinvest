@@ -1230,9 +1230,10 @@ func (s *Store) SetPaymentStatus(ctx context.Context, isin string, payDate domai
 	if status != "received" {
 		return fmt.Errorf("невалідний статус %q", status)
 	}
+	// Повторна позначка (кнопка сповіщення після кнопки в застосунку) дня не міняє:
+	// ним датовано самі гроші (PaymentMarkDays).
 	_, err := s.db.ExecContext(ctx, `INSERT INTO payment_status(portfolio_id, isin, pay_date, status, marked_at)
-		VALUES(?,?,?,?,?) ON CONFLICT(portfolio_id, isin, pay_date) DO UPDATE SET
-		status=excluded.status, marked_at=excluded.marked_at`,
+		VALUES(?,?,?,?,?) ON CONFLICT(portfolio_id, isin, pay_date) DO NOTHING`,
 		s.pid, isin, string(payDate), status, time.Now().UTC().Format(time.RFC3339))
 	return err
 }
@@ -1263,6 +1264,28 @@ func (s *Store) PaymentStatuses(ctx context.Context) (map[string]string, error) 
 			return nil, err
 		}
 		out[isin+"|"+pd] = st
+	}
+	return out, rows.Err()
+}
+
+// PaymentMarkDays — якого дня виплату відмітили отриманою (domain.MarkDays): за
+// годинником сервера, як і «сьогодні», хоч мить у базі й у UTC.
+func (s *Store) PaymentMarkDays(ctx context.Context) (domain.MarkDays, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT isin, pay_date, marked_at FROM payment_status WHERE portfolio_id=?`, s.pid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := domain.MarkDays{}
+	for rows.Next() {
+		var isin, pd, at string
+		if err := rows.Scan(&isin, &pd, &at); err != nil {
+			return nil, err
+		}
+		if t, perr := time.Parse(time.RFC3339, at); perr == nil {
+			out[isin+"|"+pd] = domain.NewDate(t.Local())
+		}
 	}
 	return out, rows.Err()
 }

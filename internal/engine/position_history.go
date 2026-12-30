@@ -308,12 +308,12 @@ func goneBy(src *sources, isin string, maturity, today domain.Date) func(on doma
 	if !domain.Arrived(src.statuses, today)(isin, maturity) {
 		return func(domain.Date) bool { return false }
 	}
-	at := domain.ArrivalDate(maturity, today)
+	at := src.markDays.Arrival(isin, maturity, today)
 	return func(on domain.Date) bool { return !on.Before(at) }
 }
 
 func bondHistory(src *sources, isin string, today domain.Date) (historySource, error) {
-	in := flowInputs{arrived: domain.Arrived(src.statuses, today), spent: reserveSpent(src.reserveOps), today: today}
+	in := flowInputs{arrived: domain.Arrived(src.statuses, today), markDays: src.markDays, spent: reserveSpent(src.reserveOps), today: today}
 	mine := map[int64]bool{}
 	// Папір, що є лише в резерві, показує свою історію сам по собі, як і
 	// вклад резерву (depositHistory). Є і там, і там — питання про портфель:
@@ -474,7 +474,7 @@ func withNavOn(a domain.NPFAccount, history []domain.NPFNav, on domain.Date) dom
 // рахується внесеним цілком, а виплати — виплатами.
 func depositHistory(src *sources, d domain.Deposit, today domain.Date) (historySource, error) {
 	d.IsReserve, d.GoalID = false, 0
-	moves, err := historyMoves(flowInputs{arrived: domain.Arrived(src.statuses, today), today: today,
+	moves, err := historyMoves(flowInputs{arrived: domain.Arrived(src.statuses, today), markDays: src.markDays, today: today,
 		spent: reserveSpent(src.reserveOps), deposits: []domain.Deposit{d}})
 	if err != nil {
 		return historySource{}, err

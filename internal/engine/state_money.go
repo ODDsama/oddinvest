@@ -54,6 +54,7 @@ func flowInputsOf(src *sources, today domain.Date) (flowInputs, error) {
 		deposits: src.termDeposits,
 		pools:    pools,
 		spent:    reserveSpent(src.reserveOps),
+		markDays: src.markDays,
 		today:    today,
 	}, err
 }

@@ -254,6 +254,9 @@ func (e *Engine) ReserveOffers(ctx context.Context) ([]ReserveOfferRow, error) {
 // купівлі, для історії резерву: купон, різниця продажу чи погашення з нею, а
 // комісія — з мінусом. Разом із внесеним і переоцінкою (reserveBondDrift) це
 // рівно вартість паперів і пулу.
+//
+// Відмічене наперед стоїть тут СЬОГОДНІ, а не днем позначки: так само рахує ціну
+// минулих днів BuybackPrice, і купон не стоїть ні двічі, ні ніде.
 func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool, today domain.Date) ([]HistoryMove, error) {
 	var out []HistoryMove
 	add := func(on domain.Date, minor int64, cur, label string) {

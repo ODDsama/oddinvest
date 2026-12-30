@@ -95,6 +95,7 @@ type flowInputs struct {
 	sales       []domain.Sale
 	pays        []domain.Payment
 	arrived     func(string, domain.Date) bool
+	markDays    domain.MarkDays
 	fundOps     []domain.FundOp
 	npfAccounts []domain.NPFAccount
 	npfOps      []domain.NPFOp
@@ -156,7 +157,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 	}
 
 	// Купони й погашення ОВДП, що вже надійшли. Позначена наперед виплата
-	// лягає сьогоднішнім днем (domain.ArrivalDate).
+	// лягає днем позначки (domain.MarkDays).
 	pastCF, err := domain.FuturePayments(in.pays, in.lots, in.sales, "1970-01-01")
 	if err != nil {
 		return nil, err
@@ -165,7 +166,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if !in.arrived(cf.ISIN, cf.Date) {
 			continue
 		}
-		f := instrFlow{Instr: "bond", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
+		f := instrFlow{Instr: "bond", Date: in.markDays.Arrival(cf.ISIN, cf.Date, in.today), Amount: cf.Amount.Amount(),
 			Currency: cf.Amount.Currency().Code, Kind: flowIncome,
 			Principal: cf.Type == domain.PayRedemption, Label: cf.ISIN}
 		if f.Principal {
@@ -334,7 +335,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			if !in.arrived(cf.ISIN, cf.Date) {
 				return
 			}
-			f := instrFlow{Instr: "deposit", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
+			f := instrFlow{Instr: "deposit", Date: in.markDays.Arrival(cf.ISIN, cf.Date, in.today), Amount: cf.Amount.Amount(),
 				Currency: cf.Amount.Currency().Code, Kind: flowIncome,
 				Principal: cf.Type == domain.PayRedemption, Label: "відсотки " + dep.Bank}
 			if f.Principal {

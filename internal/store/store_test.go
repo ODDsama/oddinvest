@@ -733,3 +733,40 @@ func TestReplaceDirectoryRefusesPartialAndKeepsScheduleOnEmpty(t *testing.T) {
 		t.Errorf("порожній графік стер майбутній купон тримача: %+v", pays)
 	}
 }
+
+// День позначки — перший: повторна (кнопка сповіщення після кнопки в застосунку)
+// його не зсуває, бо ним датовано самі гроші. Знята й поставлена наново — вже інша.
+func TestPaymentMarkKeepsFirstDay(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	const isin, due = "UA4000239016", domain.Date("2031-01-20")
+	mark := func() {
+		t.Helper()
+		if err := s.SetPaymentStatus(ctx, isin, due, domain.StatusReceived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(when string, day domain.Date) {
+		t.Helper()
+		days, err := s.PaymentMarkDays(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := days[isin+"|"+string(due)]; got != day {
+			t.Errorf("%s: день позначки %s, чекали %s", when, got, day)
+		}
+	}
+	mark()
+	want("одразу", today)
+	if _, err := s.db.ExecContext(ctx, `UPDATE payment_status SET marked_at='2030-12-24T12:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	mark()
+	want("повторно", "2030-12-24")
+	if err := s.ClearPaymentStatus(ctx, isin, due); err != nil {
+		t.Fatal(err)
+	}
+	mark()
+	want("після скасування", today)
+}
