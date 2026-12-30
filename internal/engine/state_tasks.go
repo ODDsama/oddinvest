@@ -160,8 +160,12 @@ func uahText(v float64) string {
 
 // curText — те саме в довільній валюті, символом.
 func curText(v float64, code string) string {
-	sym := cmp.Or(map[string]string{"UAH": "₴", "USD": "$", "EUR": "€"}[code], code)
-	return strings.Replace(uahText(v), "₴", sym, 1)
+	return strings.Replace(uahText(v), "₴", curSign(code), 1)
+}
+
+// curSign — знак валюти, а без знака — її код.
+func curSign(code string) string {
+	return cmp.Or(map[string]string{"UAH": "₴", "USD": "$", "EUR": "€"}[code], code)
 }
 
 // moneyText — гроші в ПРОЗІ у валюті звітності: «Принести 12 000 ₴» стає

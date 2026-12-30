@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,6 +227,68 @@ func TestDigestMatchesCapitalDelta30(t *testing.T) {
 		}
 		if own := d.cause(t, "own"); math.Abs(own-doc.Delta.Contrib) > 0.011 || own == 0 {
 			t.Errorf("%s: своїх %.2f, а «внесено» %.2f", cur, own, doc.Delta.Contrib)
+		}
+	}
+}
+
+// TestDigestFXIsTheWholeChange — за тиждень не сталось нічого, крім курсу:
+// уся зміна мусить стояти в «Курсі», а «Решта» — нулем, у якій би валюті не
+// звітували. Долар до гривні дорожчає, євро дешевшає — тож у кожній валюті
+// звітності рухаються інші дві, і одна з них своїм боком. Сертифікат у
+// портфелі навмисно: він теж гривневий залишок.
+func TestDigestFXIsTheWholeChange(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	from, before := today.AddDays(-7), today.AddDays(-60)
+	for cur, amount := range map[string]int64{"UAH": 100_000_00, "USD": 1_000_00, "EUR": 500_00} {
+		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
+			Date: before, Amount: amount, Currency: cur, Place: "готівка"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fundOp(t, st, before, domain.FundBuy, 25_000_00)
+	for _, r := range []struct {
+		cur string
+		on  domain.Date
+		e4  int64
+	}{
+		{"USD", from, 430000}, {"USD", today, 455000},
+		{"EUR", from, 500000}, {"EUR", today, 490000},
+	} {
+		if err := st.SaveRate(t.Context(), r.cur, r.e4, r.on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SaveSnapshot(t.Context(), store.Snapshot{Date: from, FundsUAH: 25_000_00,
+		ReserveUAH: 100_000_00 + 1_000*43_00 + 500*50_00}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		report string
+		fx     float64
+		why    string
+	}{
+		{"UAH", 1_000*(45.5-43) + 500*(49-50.),
+			"долар подорожчав: 43,00 → 45,50 ₴ за $; євро подешевшало: 50,00 → 49,00 ₴ за €. "},
+		{"USD", 125_000*(1/45.5-1/43.) + 500*(49/45.5-50/43.),
+			"гривня подешевшала: 43,00 → 45,50 ₴ за $; євро подешевшало: 1,1628 → 1,0769 $ за €. "},
+		{"EUR", 125_000*(1/49.-1/50.) + 1_000*(45.5/49-43/50.),
+			"гривня подорожчала: 50,00 → 49,00 ₴ за €; долар подорожчав: 0,8600 → 0,9286 € за $. "},
+	} {
+		if err := st.SetSetting(t.Context(), engine.ReportCurrencyKey, c.report); err != nil {
+			t.Fatal(err)
+		}
+		d := getDigest(t, srv.URL+"/api/digest?window=7")
+		if got := d.cause(t, "fx"); math.Abs(got-c.fx) > 0.011 {
+			t.Errorf("%s: «Курс» %.2f, а рух курсу дав %.2f", c.report, got, c.fx)
+		}
+		if rest := d.cause(t, "rest"); math.Abs(rest) > 0.011 {
+			t.Errorf("%s: крім курсу не сталось нічого, а в «Решті» %.2f із %.2f", c.report, rest, d.DeltaUAH)
+		}
+		for _, cause := range d.Causes {
+			if cause.Key == "fx" && !strings.HasPrefix(cause.Why, c.why) {
+				t.Errorf("%s: пояснення %q, хочемо %q", c.report, cause.Why, c.why)
+			}
 		}
 	}
 }
