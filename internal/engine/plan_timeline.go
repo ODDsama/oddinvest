@@ -257,7 +257,9 @@ func buildPlanProfile(flows []store.PlanFlow, marks PlanMarks, today, to domain.
 	if len(flows) == 0 {
 		return nil
 	}
-	months := max(MonthOffsetRaw(today, to), 12)
+	// Повними місяцями, як і сам прогноз: інакше остання точка стояла б уже
+	// після дедлайну.
+	months := max(fullMonthsUntil(today, to), 12)
 	step := 1
 	for months/step > profileMaxPoints {
 		step += 2 // 1 → 3 → 5 …: квартал, потім рідше
@@ -287,7 +289,7 @@ func buildPlanProfile(flows []store.PlanFlow, marks PlanMarks, today, to domain.
 	}
 
 	for m := 1; m <= months; m += step {
-		pt := profilePoint{Date: string(today.AddMonths(m)), Values: make([]state.Money, len(flows))}
+		pt := profilePoint{Date: string(today.AddMonthsClamp(m)), Values: make([]state.Money, len(flows))}
 		var inc float64
 		for k := 0; k < step; k++ {
 			inc += income[m+k]

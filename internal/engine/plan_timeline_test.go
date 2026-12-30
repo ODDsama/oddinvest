@@ -310,3 +310,18 @@ func TestBuildPlanHistoryReadsJournalNotTodaysTable(t *testing.T) {
 		}
 	}
 }
+
+// Профіль надходжень кінчається там, де й мета: 30 грудня до дедлайну 1 січня
+// 2030 лишилось 36 повних місяців, і 37-ї точки, вже після нього, немає. І в
+// лютому точка стоїть у лютому, хоч тридцятого там і не буває.
+func TestPlanProfileEndsAtDeadline(t *testing.T) {
+	flow := store.PlanFlow{ID: 1, Name: "Зарплата", Kind: "income", Amount: 10_000_00, Currency: "UAH",
+		Cadence: "month", FromDate: "2026-01-05", InvestBP: 10_000}
+	p := buildPlanProfile([]store.PlanFlow{flow}, PlanMarks{}, "2026-12-30", "2030-01-01", fx.Rates{}, nil)
+	if n := len(p.Points); n != 36 || p.Points[n-1].Date != "2029-12-30" {
+		t.Errorf("точок %d, остання %s", n, p.Points[n-1].Date)
+	}
+	if got := p.Points[1].Date; got != "2027-02-28" {
+		t.Errorf("друга точка %s, чекали лютий", got)
+	}
+}
