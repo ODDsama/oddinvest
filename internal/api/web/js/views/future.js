@@ -7,7 +7,7 @@
 // бібліотекою карток; складає їх views/plan-view.js.
 
 import {
-  esc, today, dayShift, dayMonth, humanMonths, monthYear, plural,
+  esc, today, dayShift, dayMonth, humanMonths, monthYear, monthYearGen, plural,
   uah0, uah2 as fmtUAH, money as fmtMoney, TODAY_FX,
 } from "../format.js";
 import { eq } from "../currency.js";
@@ -18,6 +18,7 @@ import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS, PAY_NEAR_DAYS } from "../constants.js";
 import { opsGrid } from "../grid.js";
 import { failed, applyAll } from "../forms.js";
+import { disclosure, wireDisclosures } from "../disclosure.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
@@ -200,22 +201,11 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   // своєю кнопкою; коли їх дві й більше — усі разом, без вікон: виписку звіряють
   // одним заходом, і вісім натискань за нею нічого не додають.
   const missed = mode === "ahead" ? rows.filter((c) => c.date < now) : [];
-  // aria-pressed, а не клас .quiet на НЕактивній: доти активний стан
-  // читався із заперечення — і в розмітці, і читачем екрана, який про
-  // нього не дізнавався взагалі.
-  const btn = (v, t) => `<button data-pref="${CAL_KEY}" value="${v}" aria-pressed="${mode === v}">${t}</button>`;
-  const html = `
-    <div class="card">
-      <h2 class="card-head">
-        <span>Виплати</span>
-        <span class="seg">${btn("ahead", "попереду")}${btn("past", "архів")}</span></h2>
-      <div class="note">Минулу виплату застосунок рахує отриманою сам: відмітка — це звірка з
-        випискою. Заплатили раніше за графік — кнопка є вже за тиждень до дати, і гроші
-        порахуються одразу.</div>
-      ${missed.length > 1 ? `<div class="row-h mb-sm"><span>${missed.length} ${
-    plural(missed.length, "виплата", "виплати", "виплат")} без відмітки</span>
-        <button class="sm" data-missed>Усі ${missed.length} прийшли</button></div>` : ""}
-      ${opsGrid({
+  // Рік наперед — той самий обрій, що в маршруту; далі — розкриттям. Дальшого
+  // лежить утричі більше, а приходять сюди по найближче.
+  const year = dayShift(now, 365);
+  const later = mode === "ahead" ? rows.filter((c) => c.date > year) : [];
+  const grid = (list) => opsGrid({
     cols: [
       { key: "date", label: "Коли", cell: (c) => esc(dayMonth(c.date)) },
       // Ключ вкладу чи фонду («deposit:<id>») — внутрішній: на екран іде label.
@@ -251,17 +241,37 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
           : `<button class="sm" ${attrs} data-st="received">Отримано</button>`;
       } },
     ],
-    rows,
+    rows: list,
     caption: "Виплати: коли, що, сума, відмітка",
     cls: "pay-table",
-    empty: mode === "past" ? "Виплат у минулому ще не було." : "Попереду виплат немає.",
-  })}
+    empty: mode === "past" ? "Виплат у минулому ще не було." : later.length ? "Найближчого року виплат немає." : "Попереду виплат немає.",
+  });
+  // aria-pressed, а не клас .quiet на НЕактивній: доти активний стан
+  // читався із заперечення — і в розмітці, і читачем екрана, який про
+  // нього не дізнавався взагалі.
+  const btn = (v, t) => `<button data-pref="${CAL_KEY}" value="${v}" aria-pressed="${mode === v}">${t}</button>`;
+  const html = `
+    <div class="card">
+      <h2 class="card-head">
+        <span>Виплати</span>
+        <span class="seg">${btn("ahead", "попереду")}${btn("past", "архів")}</span></h2>
+      <div class="note">Минулу виплату застосунок рахує отриманою сам: відмітка — це звірка з
+        випискою. Заплатили раніше за графік — кнопка є вже за тиждень до дати, і гроші
+        порахуються одразу.</div>
+      ${missed.length > 1 ? `<div class="row-h mb-sm"><span>${missed.length} ${
+    plural(missed.length, "виплата", "виплати", "виплат")} без відмітки</span>
+        <button class="sm" data-missed>Усі ${missed.length} прийшли</button></div>` : ""}
+      ${grid(rows.filter((c) => !later.includes(c)))}
+      ${later.length ? disclosure("pay-later", `Ще ${later.length} ${
+    plural(later.length, "виплата", "виплати", "виплат")}`, grid(later),
+  `до ${monthYearGen(later[later.length - 1].date)}`) : ""}
       <div class="sub-xs">Куди піде кожне надходження —
         <a class="lnk" href="${routeFor("plan/route/main")}">Маршрут грошей</a>.</div>
     </div>`;
   if (append) place(main, html);
   else main.innerHTML = html;
   wirePrefs(main, ctx, CAL_KEY);
+  wireDisclosures(main);
   main.querySelector("[data-missed]")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     const ok = await applyAll(ctx, missed.map((c) => ({ path: "payments/status",
