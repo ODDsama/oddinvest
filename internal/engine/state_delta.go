@@ -44,9 +44,8 @@ func (e *Engine) snapshotAgo(ctx context.Context, today domain.Date) (*store.Sna
 //
 // ContribUAH — зовнішні гроші від дати знімка (включно, з того самого
 // доводу, що в rivalFlows: знімок кладеться о 06:10, люди вносять удень)
-// до сьогодні, сьогоднішнім курсом. Не курсом дня кожного руху, як у
-// зведеному XIRR: вікно місячне, різниця в межах похибки, а курс на дату
-// коштував би запиту на рух у збірці, що йде на кожен whatif.
+// до сьогодні, кожен рух курсом свого дня (dayRates) — те саме число, що
+// «Свої гроші» дайджесту за тридцять днів.
 //
 // accruedNow — сьогоднішній накопичений купон, мажорні: потрібен, щоб
 // порівняти з давнім знімком без купона в однаковому складі (comparableNow).
@@ -83,15 +82,6 @@ func buildCapitalDelta(src *sources, capitalNow, accruedNow float64, rates fx.Ra
 	if fromRep > 0 {
 		out.DeltaPct = domain.Round2((nowRep - fromRep) / fromRep * 100)
 	}
-	var contrib int64
-	add := func(on domain.Date, amount int64, cur string) {
-		if on.Before(from) || amount == 0 {
-			return
-		}
-		if u, err := fx.ToUAH(money.New(amount, cur), rates); err == nil {
-			contrib += u.Amount()
-		}
-	}
 	// Той самий склад, що в «усіх грошах» ціни рішень (rivalFlows,
 	// LevelAll): рух на межі інструментів, подушка, цілі. Означення й довід
 	// — externalMoves (state_money.go), а не переписаний тут перелік. Журнал
@@ -101,10 +91,13 @@ func buildCapitalDelta(src *sources, capitalNow, accruedNow float64, rates fx.Ra
 	if err != nil {
 		return nil
 	}
+	var contrib int64
 	for _, m := range moves {
-		add(m.Date, m.Amount, m.Currency)
+		if !m.Date.Before(from) {
+			contrib += src.day.conv(m.Amount, m.Currency, m.Date)
+		}
 	}
-	out.ContribUAH = state.Minor(contrib, money.UAH)
+	out.ContribUAH = state.Of(src.day.booked(contrib, rates))
 	return out
 }
 

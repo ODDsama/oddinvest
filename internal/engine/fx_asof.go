@@ -14,8 +14,11 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"math"
+	"sort"
 
 	money "github.com/Rhymond/go-money"
 
@@ -142,6 +145,84 @@ func (a *asOfRates) in(ctx context.Context, m *money.Money, code string, on doma
 		return 0, nil
 	}
 	return out.Amount(), nil
+}
+
+// dayRates — курси всіх валют по днях і валюта, у якій їх читає людина.
+//
+// ОДНЕ ПРАВИЛО НА ВСІ РУХИ: рух — курсом НБУ СВОГО дня, рух у валюті
+// звітності — як є, не ганяючи через гривню. Ним живуть «Рух грошей»,
+// «Місяць», «Рік», плитка «Цей місяць», «Що змінилось», «Як росте», «Машина
+// часу» та історія позицій. Доти перші пʼять брали сьогоднішній курс, а
+// показували ще й через курс кінця місяця: папір, куплений рівно за
+// 780,00 $, стояв у «Місяці» як 789,67 $, і «внесено» розходилось із
+// «Машиною часу».
+//
+// Читається одним запитом на валюту: днів в історії сотні, і запит на день
+// був би сотнями запитів (той самий довід, що в презентера). asOfRates вище
+// лишається податку й XIRR: там пропущений курс — привід попередити чи
+// промовчати, а тут день до першої відомої точки бере найдавнішу відому.
+// Випавши, внесок лишив би по собі вартість без внеску, тобто вигаданий
+// заробіток. Валюта без жодного курсу випадає цілком — і рухи, і вартість.
+//
+// Нульове значення знає лише гривню.
+type dayRates struct {
+	report string
+	books  map[string]*presenter
+}
+
+func (e *Engine) loadDayRates(ctx context.Context, report string, today domain.Date) (dayRates, error) {
+	d := dayRates{report: report, books: map[string]*presenter{}}
+	for _, cur := range fxHistoryCurrencies {
+		q, err := e.quotesSince(ctx, cur, "", today)
+		if err != nil {
+			return d, err
+		}
+		sort.SliceStable(q, func(i, j int) bool { return q[i].On < q[j].On })
+		d.books[cur] = &presenter{quotes: q}
+	}
+	return d, nil
+}
+
+// currency — валюта, у яку переводить conv.
+func (d dayRates) currency() string { return cmp.Or(d.report, money.UAH) }
+
+// rate — гривень за одиницю валюти того дня.
+func (d dayRates) rate(cur string, on domain.Date) float64 {
+	if cur == money.UAH {
+		return 1
+	}
+	b := d.books[cur]
+	if b == nil || len(b.quotes) == 0 {
+		return 0
+	}
+	if v, ok := b.At(on); ok {
+		return v
+	}
+	return b.quotes[0].V
+}
+
+// conv — мінорні одиниці валюти cur у валюту звітності курсом дня.
+func (d dayRates) conv(minor int64, cur string, on domain.Date) int64 {
+	report := d.currency()
+	if cur == report {
+		return minor
+	}
+	to := d.rate(report, on)
+	if to <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(minor) * d.rate(cur, on) / to))
+}
+
+// booked — складене в conv гривнею документа, СЬОГОДНІШНІМ курсом. Ним же
+// презентер переведе суму назад, тож у валюті звітності вона лишиться такою,
+// якою склалась. У гривневій звітності переводити нічого.
+func (d dayRates) booked(minor int64, rates fx.Rates) *money.Money {
+	u, err := fx.ToUAH(money.New(minor, d.currency()), rates)
+	if err != nil {
+		return money.New(0, money.UAH)
+	}
+	return u
 }
 
 // note — те, що треба сказати читачеві про якість конвертації.

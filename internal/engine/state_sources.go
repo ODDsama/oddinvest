@@ -133,6 +133,8 @@ type sources struct {
 	// читається РІВНО ПО РАЗУ на документ: перцентиль потрібен і картці
 	// біля конвертації, і атрибутам сенсора в HA.
 	fxHistory map[string][]store.RatePoint
+	// day — курс кожного дня: ним переводяться рухи грошей (fx_asof.go).
+	day dayRates
 
 	// capitalAgo — добовий знімок місячної давнини (останній на ≥30 днів
 	// тому), з яким порівнюється капітал у CapitalDelta30. Один рядок, а
@@ -346,6 +348,9 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	}
 	if src.report != money.UAH {
 		src.cpi = 0 // довід при полі
+	}
+	if src.day, err = e.loadDayRates(ctx, src.report, today); err != nil {
+		return nil, err
 	}
 	src.settings = settings.Load(rawSettings)
 	// Витрати — у гривню одразу тут, бо саме тут уперше зустрічаються

@@ -21,9 +21,11 @@ import (
 // не сьогоднішніх налаштувань. Мету міняють, і сьогоднішня заднім числом робила б
 // «не вистачило» з місяців, у яких тоді вистачало.
 type MonthMeasure struct {
-	// UAH — «Треба» (month_need_uah); у GapOnly — «бракує понад план».
-	UAH int64
-	On  domain.Date // дата знімка, з якого взято
+	// Amount — «Треба» (month_need_uah); у GapOnly — «бракує понад план».
+	// Мінорні одиниці валюти звітності, курсом дня On: внесене, проти якого
+	// воно стає, теж іде курсами свого місяця.
+	Amount int64
+	On     domain.Date // дата знімка, з якого взято
 	// GapOnly — «Треба» тоді ще не записували (до 0081), є лише нестача понад
 	// план. Потрібно було не менше за неї, а наскільки більше — не дізнатись.
 	GapOnly bool
@@ -34,15 +36,16 @@ type MonthMeasure struct {
 // MeasureByMonth — мірки за місяцями (YYYY-MM), кожна з ОСТАННЬОГО знімка, що її
 // знає: він бачив місяць найповніше. Знімки — за датою, як їх віддає
 // ListSnapshots. Місяця без знімка, чи без мети, в мапі немає.
-func MeasureByMonth(snaps []store.Snapshot) map[string]MonthMeasure {
+func (l CashLog) MeasureByMonth(snaps []store.Snapshot) map[string]MonthMeasure {
 	out := map[string]MonthMeasure{}
 	for _, sn := range snaps {
 		m := monthOf(sn.Date)
 		switch prev, ok := out[m]; {
 		case sn.MonthNeedUAH >= 0:
-			out[m] = MonthMeasure{UAH: sn.MonthNeedUAH, On: sn.Date, PlanEnough: sn.MonthTargetUAH == 0}
+			out[m] = MonthMeasure{Amount: l.day.conv(sn.MonthNeedUAH, money.UAH, sn.Date), On: sn.Date,
+				PlanEnough: sn.MonthTargetUAH == 0}
 		case sn.MonthTargetUAH > 0 && (!ok || prev.GapOnly):
-			out[m] = MonthMeasure{UAH: sn.MonthTargetUAH, On: sn.Date, GapOnly: true}
+			out[m] = MonthMeasure{Amount: l.day.conv(sn.MonthTargetUAH, money.UAH, sn.Date), On: sn.Date, GapOnly: true}
 		}
 	}
 	return out
@@ -57,8 +60,8 @@ func MeasureByMonth(snaps []store.Snapshot) map[string]MonthMeasure {
 func (m MonthMeasure) Judge(got int64) (known, hit bool) {
 	switch {
 	case m.GapOnly:
-		return got < m.UAH, false
-	case m.UAH == 0 || got >= m.UAH:
+		return got < m.Amount, false
+	case m.Amount == 0 || got >= m.Amount:
 		return true, true
 	}
 	return !m.PlanEnough, false
@@ -96,7 +99,7 @@ type streakDoc struct {
 // «внеску не вистачило». Один прапорець змусив би малювати власну сліпоту як
 // зрив — рівно те, проти чого стоїть уся шапка цього файлу.
 type streakMark struct {
-	Month string `json:"month" money:"asof"`
+	Month string `json:"month"`
 	Known bool   `json:"known"`
 	Hit   bool   `json:"hit"`
 
@@ -117,18 +120,18 @@ type streakMark struct {
 // ТРЕБА береться зі ЗНІМКА того місяця (MeasureByMonth), а не з сьогоднішніх
 // налаштувань: інакше ми переписували б минуле щоразу, коли мету змінюють, —
 // підняв удвічі й заднім числом «зривався» пів року.
-func BuildStreak(snaps []store.Snapshot, ev []FlowEvent, today domain.Date) streakDoc {
-	// Внесено В ІНСТРУМЕНТИ, те саме означення, що cashSummary.ContribUAH:
+func BuildStreak(snaps []store.Snapshot, log CashLog, today domain.Date) streakDoc {
+	// Внесено В ІНСТРУМЕНТИ, те саме означення, що CashSummary.Contrib:
 	// покупки мінус виплати й виходи (знак події — з боку власника, тож мінус).
 	// Папір, куплений на купон, що щойно прийшов, внеском не є: вони гасять одне
 	// одного. Резерву й цілей тут немає: до мети вони не ведуть.
 	got := map[string]int64{}
-	for _, e := range ev {
+	for _, e := range log.Events {
 		if e.Kind != FlowOutside {
-			got[monthOf(e.Date)] -= e.UAH
+			got[monthOf(e.Date)] -= e.Amount
 		}
 	}
-	measures := MeasureByMonth(snaps)
+	measures, cur := log.MeasureByMonth(snaps), log.day.currency()
 	if len(measures) == 0 {
 		return streakDoc{UnknownBefore: len(snaps) == 0}
 	}
@@ -149,10 +152,10 @@ func BuildStreak(snaps []store.Snapshot, ev []FlowEvent, today domain.Date) stre
 	// означало б святкувати наперед, а не зарахувати — обірвати серію першого ж
 	// числа.
 	for m := first; m != "" && m < monthOf(today); m = domain.ShiftMonth(m, 1) {
-		mk := streakMark{Month: m, ContribUAH: state.Minor(got[m], money.UAH)}
+		mk := streakMark{Month: m, ContribUAH: state.Minor(got[m], cur)}
 		if ms, ok := measures[m]; ok {
 			mk.Known, mk.Hit = ms.Judge(got[m])
-			mk.NeedUAH, mk.GapOnly, mk.PlanEnough = state.Minor(ms.UAH, money.UAH), ms.GapOnly, ms.PlanEnough
+			mk.NeedUAH, mk.GapOnly, mk.PlanEnough = state.Minor(ms.Amount, cur), ms.GapOnly, ms.PlanEnough
 		}
 		out.Marks = append(out.Marks, mk)
 		if mk.Hit {

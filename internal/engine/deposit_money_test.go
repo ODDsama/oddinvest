@@ -34,7 +34,7 @@ func TestClosedDepositKeepsInterestPaidBeforeClosing(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := New(st, testLogger())
-	summary := func() cashSummary {
+	summary := func() CashSummary {
 		t.Helper()
 		ev, err := e.CashEvents(ctx)
 		if err != nil {
@@ -43,8 +43,8 @@ func TestClosedDepositKeepsInterestPaidBeforeClosing(t *testing.T) {
 		return SummarizeCash(ev, "1970-01-01", today)
 	}
 	before := summary()
-	if before.IncomeUAH <= 0 {
-		t.Fatalf("до закриття дохід %d — виплат відсотків не видно взагалі", before.IncomeUAH)
+	if before.Income <= 0 {
+		t.Fatalf("до закриття дохід %d — виплат відсотків не видно взагалі", before.Income)
 	}
 
 	// Закриття сьогодні: тіло повернулось, відсотки до того вже надійшли.
@@ -55,11 +55,11 @@ func TestClosedDepositKeepsInterestPaidBeforeClosing(t *testing.T) {
 	after := summary()
 	// Виплати до закриття нікуди не зникли, а розірвання — рівно повернене
 	// тіло, і стоїть воно виходом (покупкою з плюсом), а не доходом.
-	if after.IncomeUAH != before.IncomeUAH {
+	if after.Income != before.Income {
 		t.Errorf("дохід %d → %d — виплачені раніше відсотки зникли заднім числом",
-			before.IncomeUAH, after.IncomeUAH)
+			before.Income, after.Income)
 	}
-	if got := after.PurchaseUAH - before.PurchaseUAH; got != 120_000_00 {
+	if got := after.Purchase - before.Purchase; got != 120_000_00 {
 		t.Errorf("розірвання дало вихід %d коп., чекали рівно тіло 12000000", got)
 	}
 	var interest int
@@ -280,9 +280,9 @@ func onlyOpening(t *testing.T, e *Engine, doc *state.Doc) {
 		t.Fatal(err)
 	}
 	sum := SummarizeCash(ev, "1970-01-01", domain.NewDate(time.Now()))
-	if sum.IncomeUAH != 0 || sum.PrincipalUAH != 0 || sum.PurchaseUAH != 0 || sum.OutsideUAH != 100_000_00 {
+	if sum.Income != 0 || sum.Principal != 0 || sum.Purchase != 0 || sum.Outside != 100_000_00 {
 		t.Errorf("рух грошей: дохід %d, тіло %d, покупки %d, у резерв %d — чекали лише відкриття 10000000 (%+v)",
-			sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH, sum.Rows)
+			sum.Income, sum.Principal, sum.Purchase, sum.Outside, sum.Rows)
 	}
 	if got := doc.UninvestedUAH.Minor(); got != 0 {
 		t.Errorf("дохід чекає %d — гроші погашеного вкладу подушки стали вільними", got)
@@ -322,7 +322,7 @@ func TestEarmarkedDepositCountsAsSetAside(t *testing.T) {
 			t.Fatal(err)
 		}
 		month := today.AddDays(1 - today.Day())
-		got := [4]int64{doc.MonthOutsideUAH.Minor(), SummarizeCash(ev, month, today).OutsideUAH,
+		got := [4]int64{doc.MonthOutsideUAH.Minor(), SummarizeCash(ev, month, today).Outside,
 			doc.Reserve.MovedMonthUAH.Minor(), doc.MonthContributedUAH.Minor()}
 		if want := [4]int64{outside, outside, reserve, 0}; got != want {
 			t.Errorf("%s: відкладено %d, у русі грошей %d, з них у резерв %d, в інструменти %d — чекали %v",

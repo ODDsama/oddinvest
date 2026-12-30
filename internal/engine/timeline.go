@@ -303,10 +303,7 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time, indexed bool) (*Ti
 	if len(items) == 0 {
 		return out, nil
 	}
-	conv, err := e.historyRates(ctx, src.report, today)
-	if err != nil {
-		return nil, err
-	}
+	conv := src.day.conv
 	tap, err := e.realProjectionTap(ctx, now)
 	if err != nil {
 		return nil, err

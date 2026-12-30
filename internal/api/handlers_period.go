@@ -40,7 +40,8 @@ import (
 	money "github.com/Rhymond/go-money"
 )
 
-// periodMoney — гроші періоду, у гривнях.
+// periodMoney — гроші періоду, одразу у валюті звітності: кожен рух курсом
+// свого дня (engine.CashLog), тож презентер їх не перекладає.
 //
 // Залишку на початок і кінець, конвертацій і поповнень тут немає:
 // рахунків застосунок не веде (ревізія 2026-10-03). Тотожність тепер
@@ -65,21 +66,17 @@ type periodMoney struct {
 
 // periodMoneyOf — periodMoney з підсумку проміжку. Одне місце на «Місяць»
 // і «Рік»: дві сторінки, ті самі поля.
-func periodMoneyOf(sum interface {
-	Major(int64) float64
-	ContribUAH() int64
-	OwnUAH() int64
-}, income, principal, purchase, moved, outside int64) periodMoney {
+func periodMoneyOf(sum engine.CashSummary) periodMoney {
 	return periodMoney{
-		IncomeUAH:    state.Major(sum.Major(income), money.UAH),
-		PrincipalUAH: state.Major(sum.Major(principal), money.UAH),
+		IncomeUAH:    sum.Money(sum.Income),
+		PrincipalUAH: sum.Money(sum.Principal),
 		// Знак перевертається тут: у підсумку покупки віднімаються, і мінус
 		// на мінусі читався б як помилка.
-		PurchaseUAH: state.Major(sum.Major(-purchase), money.UAH),
-		MovedUAH:    state.Major(sum.Major(moved), money.UAH),
-		ContribUAH:  state.Major(sum.Major(sum.ContribUAH()), money.UAH),
-		OutsideUAH:  state.Major(sum.Major(outside), money.UAH),
-		OwnUAH:      state.Major(sum.Major(sum.OwnUAH()), money.UAH),
+		PurchaseUAH: sum.Money(-sum.Purchase),
+		MovedUAH:    sum.Money(sum.Moved),
+		ContribUAH:  sum.Money(sum.Contrib()),
+		OutsideUAH:  sum.Money(sum.Outside),
+		OwnUAH:      sum.Money(sum.Own()),
 	}
 }
 
@@ -120,9 +117,9 @@ type periodStructure struct {
 }
 
 // periodNeed — внесене в інструменти проти «Треба» того місяця. Мірка й обидві
-// ознаки — engine.MonthMeasure.
+// ознаки — engine.MonthMeasure, і валюта в обох сум уже звітності.
 type periodNeed struct {
-	NeedUAH    state.Money `json:"need_uah" money:"asof=need_on"`
+	NeedUAH    state.Money `json:"need_uah"`
 	ContribUAH state.Money `json:"contributed_uah"`
 	// DonePct немає за GapOnly: відсоток від нестачі понад план нічого не каже —
 	// гроші плану у внесеному є, а в ній немає.
@@ -164,10 +161,8 @@ type periodDecisions struct {
 
 type periodResp struct {
 	From string `json:"from"`
-	// To — дата області для решти сум (present: asof): гроші періоду й
-	// простій перекладаються курсом КІНЦЯ періоду. Один курс на всю
-	// виписку, інакше тотожність «куплено − дохід − тіло = внесено» не
-	// сходилась би; що всередині місяця курс ходив — свідоме наближення.
+	// To — дата області (present: asof) для гривневих рішень. Гроші періоду,
+	// простій і «Треба» презентера не потребують: вони вже у валюті звітності.
 	To    string      `json:"to" money:"asof"`
 	Money periodMoney `json:"money"`
 	// IdleUAH — скільки з того, що надійшло У ЦЬОМУ місяці (дохід разом із
@@ -210,11 +205,11 @@ func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 	for _, e := range rows {
 		switch {
 		case e.Kind == engine.FlowIncome:
-			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.UAH})
+			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.Amount})
 		case e.Kind == engine.FlowPurchase:
-			buy(e.Date, e.UAH)
+			buy(e.Date, e.Amount)
 		case e.Bought:
-			buy(e.Date, -e.UAH)
+			buy(e.Date, -e.Amount)
 		}
 	}
 	for _, d := range days {
@@ -244,16 +239,14 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := s.CashEvents(ctx)
+	log, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	sum := engine.SummarizeCash(events, from, to)
-	out := periodResp{From: string(from), To: string(to),
-		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.MovedUAH, sum.OutsideUAH)}
-
-	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(idleInputs(sum.Rows))), money.UAH)
+	sum := engine.SummarizeCash(log, from, to)
+	out := periodResp{From: string(from), To: string(to), Money: periodMoneyOf(sum),
+		IdleUAH: sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))}
 
 	snaps, err := s.st.ListSnapshots(ctx, "", to)
 	if err != nil {
@@ -261,7 +254,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "місяць", "місяця")
-	out.Need, out.NeedNote = periodNeedOf(snaps, month, sum.ContribUAH())
+	out.Need, out.NeedNote = periodNeedOf(log.MeasureByMonth(snaps), month, sum)
 
 	list, err := s.st.ListDecisions(ctx)
 	if err != nil {
@@ -364,18 +357,18 @@ func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string
 // periodNeedOf — «Треба» того місяця проти внесеного В ІНСТРУМЕНТИ: резерв і цілі
 // до мети не ведуть. Те саме число за той самий місяць дають смужка «Року»
 // (engine.BuildStreak) і month_progress_pct документа.
-func periodNeedOf(snaps []store.Snapshot, month string, contribMinor int64) (*periodNeed, string) {
-	ms, ok := engine.MeasureByMonth(snaps)[month]
+func periodNeedOf(measures map[string]engine.MonthMeasure, month string, sum engine.CashSummary) (*periodNeed, string) {
+	ms, ok := measures[month]
 	if !ok {
 		return nil, "скільки тоді треба було на мету, не записано, тож міряти внесене нема від чого"
 	}
 	out := &periodNeed{
-		NeedUAH:    state.Minor(ms.UAH, money.UAH),
-		ContribUAH: state.Minor(contribMinor, money.UAH),
+		NeedUAH:    sum.Money(ms.Amount),
+		ContribUAH: sum.Money(sum.Contrib()),
 		NeedOn:     string(ms.On), GapOnly: ms.GapOnly, PlanEnough: ms.PlanEnough,
 	}
 	if !ms.GapOnly {
-		pct := domain.ProgressPct(contribMinor, ms.UAH)
+		pct := domain.ProgressPct(sum.Contrib(), ms.Amount)
 		out.DonePct = &pct
 	}
 	return out, ""

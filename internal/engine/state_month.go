@@ -6,7 +6,7 @@
 //   - ВКЛАДЕНО цього місяця — покупки облігацій і сертифікатів, валом.
 //   - ВНЕСЕНО цього місяця — зовнішні гроші НЕТТО (state_money.go):
 //     покупки мінус виплати й виходи, плюс рухи резерву й цілей. Це НОВІ
-//     гроші, яких у портфелі не було.
+//     гроші, яких у портфелі не було. Кожен рух — курсом свого дня.
 //   - ТЕМП — скільки нових грошей заходить на місяць у середньому за
 //     останні півроку.
 //
@@ -94,32 +94,23 @@ type monthPhase struct {
 // документ.
 func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.Rates,
 	now time.Time, today domain.Date, reserveUAH float64) (monthPhase, error) {
-	out := monthPhase{
-		InvestedUAH:  money.New(0, money.UAH),
-		OutsideUAH:   money.New(0, money.UAH),
-		DepositedUAH: money.New(0, money.UAH),
-		MovedUAH:     money.New(0, money.UAH),
-	}
+	var out monthPhase
+	// Місяць складається у валюті звітності, кожен рух — курсом СВОГО дня: те
+	// саме правило, що в «Русі грошей», і ті самі суми (dayRates).
+	var invested, deposited, outside, moved, reserveMoved int64
+	inMonth := func(d domain.Date) bool { return d.Year() == now.Year() && d.Month() == now.Month() }
 
 	for _, l := range hold.Lots {
 		// Уся куплена кількість, а не залишок: питання «скільки я вклав
 		// цього місяця», і продаж наступного дня факту покупки не скасовує.
-		if l.BuyDate.Year() != now.Year() || l.BuyDate.Month() != now.Month() {
+		if !inMonth(l.BuyDate) {
 			continue
 		}
 		cost, err := domain.LotCost(l.Lot)
 		if err != nil {
 			return out, err
 		}
-		uahAmt, err := fx.ToUAH(cost, rates)
-		if err != nil {
-			return out, err
-		}
-		sum, err := out.InvestedUAH.Add(uahAmt)
-		if err != nil {
-			return out, err
-		}
-		out.InvestedUAH = sum
+		invested += src.day.conv(cost.Amount(), cost.Currency().Code, l.BuyDate)
 	}
 	// Сертифікати фондів — теж купівля паперів, тож у «вкладено цього
 	// місяця» вони входять нарівні з облігаціями. Досі не входили лише
@@ -128,114 +119,72 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// Купівля-нога конвертації — лише доплатою понад виручку (FundBuyNew):
 	// переставлене з фонду у фонд уже було вкладене.
 	for _, op := range src.fundOps {
-		if op.Kind != domain.FundBuy ||
-			op.Date.Year() != now.Year() || op.Date.Month() != now.Month() {
-			continue
-		}
-		fresh := domain.FundBuyNew(op, src.fundOps)
-		if fresh <= 0 {
-			continue
-		}
-		if u, cerr := fx.ToUAH(money.New(fresh, op.Currency), rates); cerr == nil {
-			if sum, aerr := out.InvestedUAH.Add(u); aerr == nil {
-				out.InvestedUAH = sum
-			}
+		if op.Kind == domain.FundBuy && inMonth(op.Date) {
+			invested += src.day.conv(max(0, domain.FundBuyNew(op, src.fundOps)), op.Currency, op.Date)
 		}
 	}
 
 	// Внесено — нетто: виплата, що прийшла цього місяця, зменшує його так
 	// само, як покупка збільшує.
-	addMove := func(amount int64, cur string) {
-		if u, cerr := fx.ToUAH(money.New(amount, cur), rates); cerr == nil {
-			if sum, aerr := out.DepositedUAH.Add(u); aerr == nil {
-				out.DepositedUAH = sum
-			}
-		}
-	}
-	for _, m := range instrumentMoves(flows) {
-		if m.Date.Year() != now.Year() || int(m.Date.Month()) != int(now.Month()) {
-			continue
-		}
-		addMove(m.Amount, m.Currency)
-	}
-	// Резерв — у тому самому нетто: відкладене під матрац — це гроші, які
-	// людина принесла сама.
-	for _, op := range src.reserveOps {
-		if op.Date.Year() != now.Year() || int(op.Date.Month()) != int(now.Month()) {
-			continue
-		}
-		addMove(op.Amount, op.Currency)
-		// Окремо від addMove: там питання «чи побільшало капіталу», а тут
-		// «скільки цього місяця вже пішло під матрац». Друге не залежить від
-		// того, звідки взялись гроші, — саме тому воно й рахується сумою
-		// операцій резерву, а не різницею балансів.
-		if u, cerr := fx.ToUAH(money.New(op.Amount, op.Currency), rates); cerr == nil {
-			out.ReserveMovedUAH += float64(u.Amount()) / 100
-			if sum, aerr := out.OutsideUAH.Add(u); aerr == nil {
-				out.OutsideUAH = sum
-			}
-		}
-	}
-	// Папір чи вклад, куплений у резерв або під ціль за нові гроші, — таке
-	// саме відкладене, лише записане покупкою: без нього порада «поповнити
-	// резерв» просила б ту саму суму вдруге. Купив за готівку резерву й
-	// записав її зняття — рухи гасять один одного. Переведений із портфеля
-	// лот — теж. У «внесено» він уже є (instrumentMoves вище).
-	for _, f := range flows {
-		if f.Date.Year() != now.Year() || int(f.Date.Month()) != int(now.Month()) {
-			continue
-		}
-		if !f.aside() {
-			if u, cerr := fx.ToUAH(money.New(f.Amount, f.Currency), rates); cerr == nil && f.Moved {
-				if sum, aerr := out.MovedUAH.Add(u); aerr == nil {
-					out.MovedUAH = sum
-				}
-			}
-			continue
-		}
-		if u, cerr := fx.ToUAH(money.New(-f.Amount, f.Currency), rates); cerr == nil {
-			if f.Reserve {
-				out.ReserveMovedUAH += float64(u.Amount()) / 100
-			}
-			if sum, aerr := out.OutsideUAH.Add(u); aerr == nil {
-				out.OutsideUAH = sum
-			}
-		}
-	}
-	out.ReserveMovedUAH = domain.Round2(out.ReserveMovedUAH)
-
-	// Рухи ЦІЛЕЙ — у той самий нетто, і з того самого доводу, що резерв.
 	//
-	// Це найлегше проґавити місце в усій сутності: без цього циклу
-	// відкладання на авто псувало б місячний прогрес, фактичний темп і
+	// Резерв і ЦІЛІ — у тому самому нетто: відкладене під матрац чи на авто —
+	// це гроші, які людина принесла сама. Склад дає externalMovesFrom, один на
+	// всіх читачів: журнал, забутий тут, псував би місячний прогрес, темп і
 	// бенчмарк — усе одразу й тихо.
-	//
-	// «Скільки цього місяця пішло в цілі» тут НЕ рахується: воно вже
-	// пораховане в buildGoals разом із рештою проходу по журналу, і другий
-	// лічильник розійшовся б із першим (той самий випадок, що з
-	// ReserveMovedUAH вище, лише вирішений на користь одного проходу).
-	for _, op := range src.goalOps {
-		if op.Date.Year() != now.Year() || int(op.Date.Month()) != int(now.Month()) {
+	for _, m := range externalMovesFrom(flows, src) {
+		if !inMonth(m.Date) {
 			continue
 		}
-		addMove(op.Amount, op.Currency)
-		if u, cerr := fx.ToUAH(money.New(op.Amount, op.Currency), rates); cerr == nil {
-			if sum, aerr := out.OutsideUAH.Add(u); aerr == nil {
-				out.OutsideUAH = sum
-			}
+		v := src.day.conv(m.Amount, m.Currency, m.Date)
+		deposited += v
+		if m.Aside {
+			outside += v
 		}
 	}
+	// Скільки цього місяця пішло в резерв. Окремо від «внесено»: там питання
+	// «чи побільшало капіталу», а тут — «скільки вже під матрацом», і друге не
+	// залежить від того, звідки взялись гроші. Тому сумою операцій резерву, а
+	// не різницею балансів.
+	//
+	// Папір чи вклад, куплений у резерв за нові гроші, — таке саме відкладене,
+	// лише записане покупкою: без нього порада «поповнити резерв» просила б ту
+	// саму суму вдруге. Купив за готівку резерву й записав її зняття — рухи
+	// гасять один одного. Переведений із портфеля лот — теж.
+	//
+	// «Скільки пішло в цілі» тут НЕ рахується: воно вже пораховане в buildGoals
+	// разом із рештою проходу по журналу, і другий лічильник розійшовся б із
+	// першим.
+	for _, op := range src.reserveOps {
+		if inMonth(op.Date) {
+			reserveMoved += src.day.conv(op.Amount, op.Currency, op.Date)
+		}
+	}
+	for _, f := range flows {
+		switch {
+		case !inMonth(f.Date):
+		case f.Reserve:
+			reserveMoved -= src.day.conv(f.Amount, f.Currency, f.Date)
+		case f.Moved:
+			moved += src.day.conv(f.Amount, f.Currency, f.Date)
+		}
+	}
+	out.InvestedUAH, out.MovedUAH = src.day.booked(invested, rates), src.day.booked(moved, rates)
+	out.DepositedUAH, out.OutsideUAH = src.day.booked(deposited, rates), src.day.booked(outside, rates)
+	out.ReserveMovedUAH = float64(src.day.booked(reserveMoved, rates).Amount()) / 100
 	// Решта внесеного — інструменти. Відніманням, не проходом: див. довід
 	// при OutsideUAH.
-	if rest, serr := out.DepositedUAH.Subtract(out.OutsideUAH); serr == nil {
-		out.ContributedUAH = rest
-	} else {
-		out.ContributedUAH = money.New(0, money.UAH)
+	rest, err := out.DepositedUAH.Subtract(out.OutsideUAH)
+	if err != nil {
+		return out, err
 	}
+	out.ContributedUAH = rest
 
 	// --- фактичний темп нових грошей ---
 	// Склад рівно той самий, що у «внесено» вище: externalMovesFrom тримає
-	// це означення на всіх читачів разом.
+	// це означення на всіх читачів разом. Курс — СЬОГОДНІШНІЙ, а не дня руху:
+	// темп іде в прогноз, і питання його — скільки нових грошей заходить на
+	// місяць за нинішніх цін. Відкладати по 500 $ означає 500 $ за сьогоднішнім
+	// курсом, хай торік вони коштували дешевше.
 	//
 	// Знаменник — це +1 місяць до проміжку «перший рух … сьогодні», і це не
 	// косметика. Поповнення фінансують ПЕРІОДИ, а не проміжок між собою:

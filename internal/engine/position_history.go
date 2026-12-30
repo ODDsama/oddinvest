@@ -28,7 +28,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,7 +36,6 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
-	money "github.com/Rhymond/go-money"
 )
 
 // Види руху в історії позиції.
@@ -126,11 +124,7 @@ func (e *Engine) PositionHistory(ctx context.Context, item string, now time.Time
 	if len(hs.moves) == 0 || hs.note != "" {
 		return out, nil
 	}
-	conv, err := e.historyRates(ctx, src.report, today)
-	if err != nil {
-		return nil, err
-	}
-	out.build(hs, conv, src.report, today)
+	out.build(hs, src.day.conv, src.report, today)
 	return out, nil
 }
 
@@ -205,48 +199,6 @@ func (h *PositionHistory) build(hs historySource, conv historyConv, report strin
 
 // historyConv — мінорні одиниці валюти cur у валюту звітності на день.
 type historyConv func(minor int64, cur string, on domain.Date) int64
-
-// historyRates — курси всіх валют одним читанням на валюту: днів в історії
-// сотні, і запит на день був би сотнями запитів (той самий довід, що в
-// презентера).
-//
-// День до першої відомої точки бере найдавнішу відому, а не випадає:
-// випавши, внесок лишив би по собі вартість без внеску, тобто вигаданий
-// заробіток. Валюта без жодного курсу випадає цілком — і рухи, і вартість.
-func (e *Engine) historyRates(ctx context.Context, report string, today domain.Date) (historyConv, error) {
-	books := map[string]*presenter{}
-	for _, cur := range []string{money.USD, money.EUR} {
-		q, err := e.quotesSince(ctx, cur, "", today)
-		if err != nil {
-			return nil, err
-		}
-		sort.SliceStable(q, func(i, j int) bool { return q[i].On < q[j].On })
-		books[cur] = &presenter{quotes: q}
-	}
-	rate := func(cur string, on domain.Date) float64 {
-		if cur == money.UAH {
-			return 1
-		}
-		b := books[cur]
-		if b == nil || len(b.quotes) == 0 {
-			return 0
-		}
-		if v, ok := b.At(on); ok {
-			return v
-		}
-		return b.quotes[0].V
-	}
-	return func(minor int64, cur string, on domain.Date) int64 {
-		if cur == report {
-			return minor
-		}
-		to := rate(report, on)
-		if to <= 0 {
-			return 0
-		}
-		return int64(math.Round(float64(minor) * rate(cur, on) / to))
-	}, nil
-}
 
 // historyOf — рухи й вартість рядка за його видом.
 func historyOf(src *sources, item string, today domain.Date) (historySource, error) {

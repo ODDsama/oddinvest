@@ -1,8 +1,8 @@
 // Рух грошей, розкладений на події: підсумок місяця, рік, серія, податок.
 //
 // Події — той самий журнал руху на межі інструмента, що й «внесено» в
-// документі стану (state_flows.go), лише в гривні й із підписами, плюс
-// рухи подушки й цілей. Рахунків застосунок не веде (ревізія 2026-10-03),
+// документі стану (state_flows.go), лише у валюті звітності й із підписами,
+// плюс рухи подушки й цілей. Рахунків застосунок не веде (ревізія 2026-10-03),
 // тож поповнень, знять і конвертацій тут більше немає, а «внесено своїх»
 // виводиться: покупки мінус виплати й виходи плюс подушка й цілі.
 
@@ -14,19 +14,19 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
-	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 	money "github.com/Rhymond/go-money"
 )
 
-// FlowEvent — один рух грошей у грн-еквіваленті. Знак — з боку власника:
+// FlowEvent — один рух грошей у валюті звітності. Знак — з боку власника:
 // плюс гроші повернулись до нього (виплата, вихід), мінус пішли в
 // інструмент (покупка). У подушки й цілей — плюс відклав, мінус забрав.
 type FlowEvent struct {
-	Date  domain.Date
-	Kind  string // income | purchase | moved | outside
-	UAH   int64
-	Label string
+	Date domain.Date
+	Kind string // income | purchase | moved | outside
+	// Amount — мінорні одиниці валюти звітності курсом дня Date (dayRates).
+	Amount int64
+	Label  string
 	// Principal — цей «дохід» є поверненням ТІЛА: погашення ОВДП або
 	// тіло вкладу. Для звіту це той самий рух, що й купон, але заробітком
 	// воно не є: гроші повернулись, а не прибули.
@@ -50,34 +50,39 @@ const (
 	FlowOutside = "outside"
 )
 
+// CashLog — рух грошей портфеля і курси, якими його переведено. Суми вже у
+// валюті звітності, тож презентер їх не чіпає: рух мусить іти курсом свого
+// дня, а не дня, яким датовано відповідь.
+type CashLog struct {
+	Events []FlowEvent
+	day    dayRates
+}
+
 // CashEvents — усе, що рухало гроші через межу портфеля, окремими
-// датованими подіями (у сьогоднішніх гривнях).
-func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
+// датованими подіями.
+func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	today := domain.NewDate(time.Now())
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
-		return nil, err
+		return CashLog{}, err
 	}
 	in, err := flowInputsOf(src, today)
 	if err != nil {
-		return nil, err
+		return CashLog{}, err
 	}
 	flows, err := instrumentFlows(in)
 	if err != nil {
-		return nil, err
-	}
-	uah := func(minor int64, cur string) int64 {
-		if u, err := fx.ToUAH(money.New(minor, cur), src.rates); err == nil {
-			return u.Amount()
-		}
-		return 0
+		return CashLog{}, err
 	}
 	var out []FlowEvent
+	add := func(ev FlowEvent, minor int64, cur string) {
+		if ev.Amount = src.day.conv(minor, cur, ev.Date); ev.Amount != 0 {
+			out = append(out, ev)
+		}
+	}
 	for _, f := range flows {
 		if f.aside() {
-			if v := uah(-f.Amount, f.Currency); v != 0 {
-				out = append(out, FlowEvent{Date: f.Date, Kind: FlowOutside, UAH: v, Label: f.Label, Bought: !f.Moved})
-			}
+			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved}, -f.Amount, f.Currency)
 			continue
 		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
@@ -89,18 +94,14 @@ func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
 		case f.Moved:
 			kind = FlowMoved
 		}
-		if v := uah(f.Amount, f.Currency); v != 0 {
-			out = append(out, FlowEvent{Date: f.Date, Kind: kind, UAH: v, Label: f.Label, Principal: f.Principal})
-		}
+		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal}, f.Amount, f.Currency)
 	}
 	for _, op := range src.reserveOps {
 		label := "у резерв"
 		if op.Amount < 0 {
 			label = "з резерву"
 		}
-		if v := uah(op.Amount, op.Currency); v != 0 {
-			out = append(out, FlowEvent{Date: op.Date, Kind: FlowOutside, UAH: v, Label: label})
-		}
+		add(FlowEvent{Date: op.Date, Kind: FlowOutside, Label: label}, op.Amount, op.Currency)
 	}
 	goalName := map[int64]string{}
 	for _, g := range src.goals {
@@ -111,12 +112,10 @@ func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
 		if op.Amount < 0 {
 			label = "з цілі " + goalName[op.GoalID]
 		}
-		if v := uah(op.Amount, op.Currency); v != 0 {
-			out = append(out, FlowEvent{Date: op.Date, Kind: FlowOutside, UAH: v, Label: label})
-		}
+		add(FlowEvent{Date: op.Date, Kind: FlowOutside, Label: label}, op.Amount, op.Currency)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
-	return out, nil
+	return CashLog{Events: out, day: src.day}, nil
 }
 
 // taxLine — рядок звіту про податок: один вид доходу.
@@ -370,60 +369,63 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 	return out, nil
 }
 
-// cashSummary — рух грошей за проміжок, у мінорних гривнях.
+// CashSummary — рух грошей за проміжок, у мінорних одиницях валюти звітності.
 //
 // Спільний для «Підсумку місяця» й «Року»: дві сторінки питають про той
 // самий проміжок, і два обчислення тих самих сум розійшлись би мовчки.
 // Знаки сирі, як у самих подіях: покупка від'ємна. Перевертає її той, хто
 // показує.
-type cashSummary struct {
-	// IncomeUAH — заробіток: купони, дивіденди, відсотки. PrincipalUAH —
-	// повернуте тіло. Поля два, а не сума з уточненням: доки тіло лежало в
-	// доході, вирахувати його мусив кожен читач сам, і місяць із погашенням
-	// показував власні гроші заробітком.
-	IncomeUAH    int64
-	PrincipalUAH int64
-	PurchaseUAH  int64
-	// MovedUAH — лоти портфеля, переведені в резерв.
-	MovedUAH int64
-	// OutsideUAH — у подушку й цілі, нетто.
-	OutsideUAH int64
-	Rows       []FlowEvent
+//
+// Складаються ВЖЕ ПЕРЕВЕДЕНІ рухи, тож тотожності виписки точні в кожній
+// валюті, а рік дорівнює сумі своїх місяців.
+type CashSummary struct {
+	// Income — заробіток: купони, дивіденди, відсотки. Principal — повернуте
+	// тіло. Поля два, а не сума з уточненням: доки тіло лежало в доході,
+	// вирахувати його мусив кожен читач сам, і місяць із погашенням показував
+	// власні гроші заробітком.
+	Income    int64
+	Principal int64
+	Purchase  int64
+	// Moved — лоти портфеля, переведені в резерв.
+	Moved int64
+	// Outside — у подушку й цілі, нетто.
+	Outside int64
+	Rows    []FlowEvent
+
+	currency string
 }
 
-// ContribUAH — внесено в інструменти нетто: покупки мінус виплати, виходи й
+// Contrib — внесено в інструменти нетто: покупки мінус виплати, виходи й
 // переведене в резерв. Не поле, а вираз: збережене поле можна забути оновити.
-func (c cashSummary) ContribUAH() int64 {
-	return -(c.IncomeUAH + c.PrincipalUAH + c.PurchaseUAH + c.MovedUAH)
-}
+func (c CashSummary) Contrib() int64 { return -(c.Income + c.Principal + c.Purchase + c.Moved) }
 
-// OwnUAH — свої гроші за проміжок: інструменти плюс подушка й цілі. Те
-// саме означення, що в плитки «Цей місяць» (state_month.go).
-func (c cashSummary) OwnUAH() int64 { return c.ContribUAH() + c.OutsideUAH }
+// Own — свої гроші за проміжок: інструменти плюс подушка й цілі. Те саме
+// означення, що в плитки «Цей місяць» (state_month.go).
+func (c CashSummary) Own() int64 { return c.Contrib() + c.Outside }
 
-// Major — мінорні в гривні, для JSON. Метод, а не вільна функція, щоб
-// обидва споживачі округляли однаково.
-func (cashSummary) Major(v int64) float64 { return domain.Round2(float64(v) / 100) }
+// Money — сума проміжку для JSON, у валюті журналу.
+func (c CashSummary) Money(v int64) state.Money { return state.Minor(v, c.currency) }
 
-func SummarizeCash(events []FlowEvent, from, to domain.Date) cashSummary {
-	var out cashSummary
-	for _, e := range events {
+// SummarizeCash — підсумок журналу за [from, to].
+func SummarizeCash(log CashLog, from, to domain.Date) CashSummary {
+	out := CashSummary{currency: log.day.currency()}
+	for _, e := range log.Events {
 		if e.Date.Before(from) || e.Date.After(to) {
 			continue
 		}
 		switch e.Kind {
 		case FlowIncome:
 			if e.Principal {
-				out.PrincipalUAH += e.UAH
+				out.Principal += e.Amount
 			} else {
-				out.IncomeUAH += e.UAH
+				out.Income += e.Amount
 			}
 		case FlowPurchase:
-			out.PurchaseUAH += e.UAH
+			out.Purchase += e.Amount
 		case FlowMoved:
-			out.MovedUAH += e.UAH
+			out.Moved += e.Amount
 		case FlowOutside:
-			out.OutsideUAH += e.UAH
+			out.Outside += e.Amount
 		}
 		out.Rows = append(out.Rows, e)
 	}

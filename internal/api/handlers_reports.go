@@ -156,9 +156,9 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 		"eur_share_bp": "eur_share_pct",
 	}
 	//
-	// external_uah — не колонка знімка, а накопичені зовнішні гроші на
-	// кінець дня (рахує розрахунок), тож іде поза реєстром. live є лише в
-	// живому рядку: відсутність поля й читається як «записаний».
+	// put — не колонка знімка, а накопичені зовнішні гроші на кінець дня
+	// (рахує розрахунок), тож іде поза реєстром. live є лише в живому рядку:
+	// відсутність поля й читається як «записаний».
 	cols := store.SnapshotColumns()
 	out := make([]map[string]any, 0, len(snaps))
 	for i := range snaps {
@@ -177,7 +177,6 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 			}
 			row[c] = state.UAH(v)
 		}
-		row["external_uah"] = state.UAH(snaps[i].ExternalUAH)
 		// Уже у валюті звітності, тож презентер її не чіпає.
 		row["put"] = snaps[i].Put
 		if snaps[i].Live {

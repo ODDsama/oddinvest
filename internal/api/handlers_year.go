@@ -29,13 +29,11 @@ import (
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
-	money "github.com/Rhymond/go-money"
 )
 
 type yearMonth struct {
-	// Month — і дата області (present: asof): у валюті звітності місяць
-	// перекладається курсом свого кінця, поточний — сьогоднішнім.
-	Month string `json:"month" money:"asof"`
+	// Суми — у валюті звітності, як у periodMoney: курсом дня кожного руху.
+	Month string `json:"month"`
 	// OwnUAH, ContribUAH, IncomeUAH — ті самі слова, що в periodMoney: усі
 	// внесені, з них в інструменти, і дохід без повернутого тіла.
 	OwnUAH     state.Money `json:"own_uah"`
@@ -66,7 +64,7 @@ type yearMonth struct {
 // MovedUAH — переведене з портфеля в резерв; у резерві ті самі гроші вже
 // стоять в OutsideUAH, тож у рівень дня вони йдуть один раз.
 type yearDay struct {
-	Date        string      `json:"date" money:"asof"`
+	Date        string      `json:"date"`
 	OutsideUAH  state.Money `json:"outside_uah,omitzero"`
 	ReceivedUAH state.Money `json:"received_uah,omitzero"`
 	PurchaseUAH state.Money `json:"purchased_uah,omitzero"`
@@ -81,7 +79,7 @@ type yearResp struct {
 	// можна — за рік воно стало б торішнім.
 	DefaultYear int    `json:"default_year"`
 	From        string `json:"from"`
-	// To — дата області для підсумків року (present: asof), як у періоду.
+	// To — дата області (present: asof), як у періоду.
 	To string `json:"to" money:"asof"`
 	// Partial — рік ще триває: числа «поки що», і сторінка каже це
 	// вголос замість того, щоб читатись як провал.
@@ -105,12 +103,12 @@ type yearResp struct {
 func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	today := domain.NewDate(time.Now())
-	events, err := s.CashEvents(ctx)
+	log, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	def := defaultYear(events, today)
+	def := defaultYear(log.Events, today)
 	year := def
 	if q := r.URL.Query().Get("year"); q != "" {
 		y, err := strconv.Atoi(q)
@@ -133,7 +131,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out := buildYear(year, from, to, today, events, snaps, list)
+	out := buildYear(year, from, to, today, log, snaps, list)
 	out.DefaultYear = def
 	if err := s.Present(r.Context(), &out); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -143,15 +141,15 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildYear — чиста функція над готовими даними (як buildProgress).
-func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
+func buildYear(year int, from, to, today domain.Date, log engine.CashLog,
 	snaps []store.Snapshot, list []store.Decision) yearResp {
 
-	sum := engine.SummarizeCash(events, from, to)
+	sum := engine.SummarizeCash(log, from, to)
 	out := yearResp{
 		Year: year, From: string(from), To: string(to),
 		Partial: to.After(today),
-		Years:   yearsOf(events, snaps, today),
-		Money:   periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.MovedUAH, sum.OutsideUAH),
+		Years:   yearsOf(log.Events, snaps, today),
+		Money:   periodMoneyOf(sum),
 		Months:  []yearMonth{},
 		Days:    []yearDay{},
 	}
@@ -165,17 +163,17 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		}
 		switch e.Kind {
 		case engine.FlowIncome:
-			d.ReceivedUAH = d.ReceivedUAH.Add(state.Minor(e.UAH, money.UAH))
+			d.ReceivedUAH = d.ReceivedUAH.Add(sum.Money(e.Amount))
 		case engine.FlowPurchase:
-			d.PurchaseUAH = d.PurchaseUAH.Add(state.Minor(-e.UAH, money.UAH))
+			d.PurchaseUAH = d.PurchaseUAH.Add(sum.Money(-e.Amount))
 		case engine.FlowMoved:
-			d.MovedUAH = d.MovedUAH.Add(state.Minor(e.UAH, money.UAH))
+			d.MovedUAH = d.MovedUAH.Add(sum.Money(e.Amount))
 		case engine.FlowOutside:
 			// День, коли відклав у подушку чи ціль, — теж день із рухом.
-			d.OutsideUAH = d.OutsideUAH.Add(state.Minor(e.UAH, money.UAH))
+			d.OutsideUAH = d.OutsideUAH.Add(sum.Money(e.Amount))
 		}
 	}
-	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(idleInputs(sum.Rows))), money.UAH)
+	out.IdleUAH = sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))
 	out.Days = heatDays(byDay)
 
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "рік", "року")
@@ -184,15 +182,15 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 	// Місяці — зі смужки серії. Поточного місяця вона не містить (він ще
 	// триває), і тут його теж немає — за тим самим доводом.
 	prefix := fmt.Sprintf("%04d-", year)
-	for _, mk := range engine.BuildStreak(snaps, events, today).Marks {
+	for _, mk := range engine.BuildStreak(snaps, log, today).Marks {
 		if len(mk.Month) < 4 || mk.Month[:5] != prefix {
 			continue
 		}
 		first := domain.Date(mk.Month + "-01")
-		ms := engine.SummarizeCash(events, first, first.AddMonths(1).AddDays(-1))
+		ms := engine.SummarizeCash(log, first, first.AddMonths(1).AddDays(-1))
 		out.Months = append(out.Months, yearMonth{
-			Month: mk.Month, OwnUAH: state.Minor(ms.OwnUAH(), money.UAH),
-			ContribUAH: mk.ContribUAH, IncomeUAH: state.Minor(ms.IncomeUAH, money.UAH),
+			Month: mk.Month, OwnUAH: ms.Money(ms.Own()),
+			ContribUAH: mk.ContribUAH, IncomeUAH: ms.Money(ms.Income),
 			NeedUAH: mk.NeedUAH, GapOnly: mk.GapOnly, PlanEnough: mk.PlanEnough,
 			Known: mk.Known, Hit: mk.Hit,
 		})

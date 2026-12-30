@@ -11,11 +11,11 @@ import (
 )
 
 type liveSnapRow struct {
-	Date        string   `json:"date"`
-	Live        *bool    `json:"live"`
-	ReserveUAH  float64  `json:"reserve_uah"`
-	NominalUAH  float64  `json:"nominal_uah_eq"`
-	ExternalUAH *float64 `json:"external_uah"`
+	Date       string   `json:"date"`
+	Live       *bool    `json:"live"`
+	ReserveUAH float64  `json:"reserve_uah"`
+	NominalUAH float64  `json:"nominal_uah_eq"`
+	Put        *float64 `json:"put"`
 }
 
 func getSnaps(t *testing.T, url string) []liveSnapRow {
@@ -79,8 +79,8 @@ func TestSnapshotsLiveRowAndExternalMoney(t *testing.T) {
 	}
 	want := []float64{10000, 10000, 9000, 9000}
 	for i, r := range rows {
-		if r.ExternalUAH == nil || *r.ExternalUAH != want[i] {
-			t.Errorf("%s: external_uah = %v, чекали %.0f", r.Date, r.ExternalUAH, want[i])
+		if r.Put == nil || *r.Put != want[i] {
+			t.Errorf("%s: put = %v, чекали %.0f", r.Date, r.Put, want[i])
 		}
 		if i < 3 && r.Live != nil {
 			t.Errorf("%s: записаний знімок позначено живим", r.Date)

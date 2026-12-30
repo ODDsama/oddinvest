@@ -143,7 +143,7 @@ function planCardHTML(ctx, allSnaps) {
     acc += t / daysInMonth(s.date);
     return acc;
   });
-  // Факт — зовнішні гроші (external_uah: накопичено на кінець дня, нето),
+  // Факт — зовнішні гроші (put: накопичено на кінець дня, нето),
   // відлічені від кінця дня ПЕРЕД вікном. Саме перед, а не від першого
   // дня вікна: інакше поповнення 1-го числа зникало б із місяця, у якому
   // його зроблено. Рядка перед вікном немає лише на самому початку
@@ -154,7 +154,7 @@ function planCardHTML(ctx, allSnaps) {
   // (engine/state_flows.go): рахунків застосунок не веде, тож гроші, що
   // повернулись із паперу, уже не «лежать усередині», доки їх не вкладуть
   // знову, — і нова покупка піднімає лінію назад.
-  const ext = (s) => (typeof s.external_uah === "number" ? s.external_uah : null);
+  const ext = (s) => (typeof s.put === "number" ? s.put : null);
   const start = allSnaps.indexOf(snaps[0]);
   const prev = start > 0 ? ext(allSnaps[start - 1]) : null;
   const base = prev != null ? prev : ext(snaps[0]);

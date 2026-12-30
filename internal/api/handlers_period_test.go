@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -538,6 +539,112 @@ func TestPeriodOwnMatchesMonthTile(t *testing.T) {
 	}
 	if sum.Contributed != got.Money.ContribUAH.Major() {
 		t.Errorf("в інструменти: плитка %v ≠ підсумок %v", sum.Contributed, got.Money.ContribUAH.Major())
+	}
+}
+
+// Рух — курсом СВОГО дня, рух у валюті звітності — як є. Одне правило на
+// «Місяць», «Рік», плитку «Цей місяць» і «Машину часу», у якій валюті не дивись.
+//
+// Доти «Місяць» брав сьогоднішній курс, а показував через курс кінця місяця:
+// куплене рівно за 780,00 $ стояло там як 789,67 $, а «внесено» розходилось із
+// приростом «Внесено» на «Машині часу».
+func TestMoveGoesByItsDayRate(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := t.Context()
+	today := domain.NewDate(time.Now())
+	first := domain.Date(string(today)[:8] + "01")
+	prev := first.AddDays(-1)
+	bought, paid := prev.AddDays(-10), prev.AddDays(-5)
+	for _, r := range []struct {
+		on       domain.Date
+		usd, eur int64
+	}{{bought.AddDays(-2), 420000, 480000}, {paid, 431234, 470000}, {prev, 440000, 460000}, {today, 451048, 520000}} {
+		if err := st.SaveRate(ctx, "USD", r.usd, r.on); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveRate(ctx, "EUR", r.eur, r.on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, op := range []domain.FundOp{
+		{Date: bought, Kind: domain.FundBuy, Qty: 10, Amount: 780_00, Currency: "USD"},
+		{Date: paid, Kind: domain.FundDividend, Amount: 15_37, Currency: "USD"},
+		{Date: first, Kind: domain.FundBuy, Qty: 1, Amount: 91_00, Currency: "USD"},
+	} {
+		op.Fund = "Долар"
+		if _, err := st.AddFundOp(ctx, op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 5_000_00,
+		RateBP: 1200, OpenDate: paid, MaturityDate: paid.AddMonths(12), Payout: domain.PayoutEnd}); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []store.ReserveOp{
+		{Date: paid, Amount: 333_00, Currency: "EUR"},
+		{Date: first, Amount: 250_00, Currency: "EUR"},
+		{Date: first, Amount: -1_234_56, Currency: "UAH"},
+	} {
+		op.Place = "готівка"
+		if _, err := st.AddReserveOp(ctx, op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// «Треба» стає проти внесеного курсом свого знімка.
+	if err := st.SaveSnapshot(ctx, store.Snapshot{Date: prev, MonthNeedUAH: 44_000_00, MonthTargetUAH: 44_000_00}); err != nil {
+		t.Fatal(err)
+	}
+	for report, c := range map[string]struct{ paid, need float64 }{
+		"USD": {780, 1_000},
+		"UAH": {780 * 42, 44_000},
+		"EUR": {domain.Round2(780 * 42 / 48.), domain.Round2(44_000 / 46.)},
+	} {
+		want := c.paid
+		if err := st.SetSetting(ctx, engine.ReportCurrencyKey, report); err != nil {
+			t.Fatal(err)
+		}
+		n := periodOf(t, srv.URL, string(prev)[:7]).Need
+		if n == nil || n.NeedUAH.Major() != c.need || *n.DonePct != int(n.ContribUAH.Major()/c.need*100) {
+			t.Errorf("%s: %+v, а треба було %v", report, n, c.need)
+		}
+		y := yearOf(t, srv.URL, string(bought)[:4])
+		if d := y.Days[slices.IndexFunc(y.Days, func(d yearDay) bool { return d.Date == string(bought) })]; d.PurchaseUAH.Major() != want {
+			t.Errorf("%s: у «Році» того дня куплено на %v, а заплачено %v", report, d.PurchaseUAH, want)
+		}
+		_, body := do(t, "GET", srv.URL+"/api/timeline", "")
+		var line engine.TimelineDoc
+		if err := json.Unmarshal([]byte(body), &line); err != nil {
+			t.Fatal(err)
+		}
+		before := state.Money{}
+		for i, on := range []domain.Date{prev, today} {
+			p := periodOf(t, srv.URL, string(on)[:7])
+			m := p.Money
+			if got := m.PurchaseUAH.Sub(m.IncomeUAH).Sub(m.PrincipalUAH).Sub(m.MovedUAH); got != m.ContribUAH {
+				t.Errorf("%s %s: виписка дає %v, а внесено в інструменти %v", report, p.From, got, m.ContribUAH)
+			}
+			if m.ContribUAH.Add(m.OutsideUAH) != m.OwnUAH {
+				t.Errorf("%s %s: %v + %v ≠ своїх %v", report, p.From, m.ContribUAH, m.OutsideUAH, m.OwnUAH)
+			}
+			put := line.Points[line.Today-1+i].Put
+			if grew := put.Sub(before); grew != m.OwnUAH {
+				t.Errorf("%s %s: внесено %v, а на «Машині часу» %v", report, p.From, m.OwnUAH, grew)
+			}
+			before = put
+		}
+
+		p := periodOf(t, srv.URL, string(today)[:7]).Money
+		_, body = do(t, "GET", srv.URL+"/api/summary", "")
+		var doc state.Doc
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.MonthDepositedUAH != p.OwnUAH || doc.MonthOutsideUAH != p.OutsideUAH ||
+			doc.MonthContributedUAH != p.ContribUAH || doc.MonthInvestedUAH != p.PurchaseUAH {
+			t.Errorf("%s: плитка %v = %v + %v, куплено %v; «Місяць» %v = %v + %v, куплено %v", report,
+				doc.MonthDepositedUAH, doc.MonthContributedUAH, doc.MonthOutsideUAH, doc.MonthInvestedUAH,
+				p.OwnUAH, p.ContribUAH, p.OutsideUAH, p.PurchaseUAH)
+		}
 	}
 }
 

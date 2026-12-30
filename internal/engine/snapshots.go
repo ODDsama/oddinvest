@@ -24,10 +24,8 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
-	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
-	money "github.com/Rhymond/go-money"
 )
 
 // SnapshotRow — рядок кривої: знімок і те, чого в таблиці знімків немає.
@@ -37,13 +35,10 @@ type SnapshotRow struct {
 	// немає. Архівна таблиця під кривою такий рядок пропускає: вона про
 	// записане, а не про стан.
 	Live bool
-	// ExternalUAH — зовнішні гроші, що зайшли до кінця дня Date включно,
-	// нето, копійки гривні.
-	ExternalUAH int64
-	// Put — ті самі гроші у валюті звітності, але кожен рух КУРСОМ СВОГО
-	// ДНЯ, як у «Як росло» позиції. Потрібне порівнянню двох днів на «Як
-	// росте»: капітал кожного дня стоїть за тодішнім курсом, і внесок,
-	// переоцінений сьогоднішнім, сховав би зміну курсу в «Внесено».
+	// Put — зовнішні гроші, що зайшли до кінця дня Date включно, нето, у
+	// валюті звітності: кожен рух КУРСОМ СВОГО ДНЯ (dayRates). Капітал
+	// кожного дня стоїть за тодішнім курсом, і внесок, переоцінений
+	// сьогоднішнім, сховав би зміну курсу в «Внесено».
 	Put state.Money
 }
 
@@ -89,15 +84,10 @@ func (e *Engine) SnapshotSeries(ctx context.Context, from, to domain.Date, now t
 
 // externalByDay — накопичені зовнішні гроші на кінець дня кожного рядка.
 //
-// Курс СЬОГОДНІШНІЙ, як у плитці «Внесено за місяць» і в темпі
-// (state_month.go), а не курс дня руху, як у суперників. Причина — одна
-// сторінка: під кривою стоїть «Внесено цього місяця», і воно мусить
-// збігатись із плиткою місяця до копійки, інакше два числа про те саме
-// розійдуться на першому ж валютному поповненні. Ціна рішення: крива
-// «уся історія» — у сьогоднішніх гривнях, тож долар, внесений рік тому,
-// важить на ній як сьогоднішній.
-//
-// Рух без курсу пропускається мовчки — так само, як у плитці місяця.
+// Курс — дня руху, те саме правило, що в плитці «Внесено за місяць»: під
+// кривою стоїть «Внесено цього місяця», і воно мусить збігатись із нею до
+// копійки, інакше два числа про те саме розійдуться на першому ж валютному
+// поповненні.
 func (e *Engine) externalByDay(ctx context.Context, rows []SnapshotRow, today domain.Date) error {
 	if len(rows) == 0 {
 		return nil
@@ -113,24 +103,15 @@ func (e *Engine) externalByDay(ctx context.Context, rows []SnapshotRow, today do
 	if err != nil {
 		return err
 	}
-	conv, err := e.historyRates(ctx, src.report, today)
-	if err != nil {
-		return err
-	}
-	rates := src.rates
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].Date.Before(moves[j].Date) })
 
-	var acc, put int64
+	var put int64
 	mi := 0
 	for i := range rows {
-		for mi < len(moves) && !rows[i].Date.Before(moves[mi].Date) {
-			if u, cerr := fx.ToUAH(money.New(moves[mi].Amount, moves[mi].Currency), rates); cerr == nil {
-				acc += u.Amount()
-			}
-			put += conv(moves[mi].Amount, moves[mi].Currency, moves[mi].Date)
-			mi++
+		for ; mi < len(moves) && !rows[i].Date.Before(moves[mi].Date); mi++ {
+			put += src.day.conv(moves[mi].Amount, moves[mi].Currency, moves[mi].Date)
 		}
-		rows[i].ExternalUAH, rows[i].Put = acc, state.Minor(put, src.report)
+		rows[i].Put = state.Minor(put, src.report)
 	}
 	return nil
 }

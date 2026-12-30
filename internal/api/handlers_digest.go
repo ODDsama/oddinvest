@@ -123,15 +123,15 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	// причини покривали б інші дні, ніж різниця, яку вони пояснюють, і
 	// залишок приймав би на себе чужі гроші. День знімка входить: знімок
 	// ранковий, а гроші вносять удень (довід при buildCapitalDelta).
-	events, err := s.CashEvents(ctx)
+	log, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	fromD := domain.Date(st.FromDate)
-	sum := engine.SummarizeCash(events, fromD, today)
+	sum := engine.SummarizeCash(log, fromD, today)
 
-	// Тіло погашення НЕ дохід: це повернення власних грошей, і в IncomeUAH
+	// Тіло погашення НЕ дохід: це повернення власних грошей, і в Income
 	// його немає. Капітал без рахунків від нього падає, і те саме падіння
 	// стоїть у «Своїх грошах» мінусом — тож причини й далі складаються в
 	// зміну.
@@ -140,12 +140,11 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	own, income := sum.Major(sum.OwnUAH()), sum.Major(sum.IncomeUAH)
 
 	out.Causes = []digestCause{
-		{Key: "own", Label: "Свої гроші", UAH: state.Major(own, money.UAH), Measured: true,
+		{Key: "own", Label: "Свої гроші", UAH: sum.Money(sum.Own()), Measured: true,
 			Why: "гроші, вкладені в інструменти, мінус те, що з них повернулось, разом із резервом і цілями"},
-		{Key: "income", Label: "Отримані виплати", UAH: state.Major(income, money.UAH), Measured: true,
+		{Key: "income", Label: "Отримані виплати", UAH: sum.Money(sum.Income), Measured: true,
 			Why: "купони, дивіденди й відсотки, що надійшли; тіло погашення сюди не входить — це повернення власних грошей, а не заробіток"},
 		{Key: "fx", Label: "Курс", UAH: state.Major(fx, money.UAH), Measured: false, Why: fxWhy},
 		// Решта — ПІСЛЯ перекладу (нижче), а не тут: у доларовому вигляді

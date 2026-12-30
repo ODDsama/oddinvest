@@ -21,12 +21,12 @@ func TestStreakMarksMatchStreak(t *testing.T) {
 		{Date: "2026-05-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
-		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-02-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-04-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-05-15", Kind: FlowPurchase, UAH: -1_200_000},
+		{Date: "2026-01-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-02-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-04-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-05-15", Kind: FlowPurchase, Amount: -1_200_000},
 	}
-	got := BuildStreak(snaps, ev, "2026-06-10")
+	got := BuildStreak(snaps, CashLog{Events: ev}, "2026-06-10")
 
 	// Ряд суцільний: лютий у ньому Є, просто невідомий. Без нього
 	// січень і березень стали б сусідами, і серія на смужці вийшла б
@@ -100,11 +100,11 @@ func TestStreakUsesNeedOfItsMonth(t *testing.T) {
 		{Date: "2026-03-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
-		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-02-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-03-15", Kind: FlowPurchase, UAH: -1_200_000},
+		{Date: "2026-01-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-02-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-03-15", Kind: FlowPurchase, Amount: -1_200_000},
 	}
-	got := BuildStreak(snaps, ev, "2026-04-10")
+	got := BuildStreak(snaps, CashLog{Events: ev}, "2026-04-10")
 
 	if got.Months != 1 {
 		t.Errorf("поточна серія мала бути 1 (сам березень), маємо %d", got.Months)
@@ -136,11 +136,11 @@ func TestStreakSkipsUnknownMonths(t *testing.T) {
 		{Date: "2026-04-30", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
-		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-03-15", Kind: FlowPurchase, UAH: -1_200_000},
-		{Date: "2026-04-15", Kind: FlowPurchase, UAH: -1_200_000},
+		{Date: "2026-01-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-03-15", Kind: FlowPurchase, Amount: -1_200_000},
+		{Date: "2026-04-15", Kind: FlowPurchase, Amount: -1_200_000},
 	}
-	got := BuildStreak(snaps, ev, "2026-05-10")
+	got := BuildStreak(snaps, CashLog{Events: ev}, "2026-05-10")
 
 	// Січень виконано, лютий невідомий, березень і квітень виконані:
 	// серія — два, а не три (діра обірвала) і не нуль (докору немає).
@@ -161,10 +161,10 @@ func TestStreakSkipsUnknownMonths(t *testing.T) {
 func TestStreakCountsOnlyContributions(t *testing.T) {
 	snaps := []store.Snapshot{{Date: "2026-01-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000}}
 	ev := []FlowEvent{
-		{Date: "2026-01-15", Kind: FlowIncome, UAH: 5_000_000},
-		{Date: "2026-01-20", Kind: FlowPurchase, UAH: -5_100_000},
+		{Date: "2026-01-15", Kind: FlowIncome, Amount: 5_000_000},
+		{Date: "2026-01-20", Kind: FlowPurchase, Amount: -5_100_000},
 	}
-	got := BuildStreak(snaps, ev, "2026-02-10")
+	got := BuildStreak(snaps, CashLog{Events: ev}, "2026-02-10")
 	if got.Months != 0 {
 		t.Errorf("внесено 1 000 ₴ з 10 000 — місяць не виконано, а серія %d", got.Months)
 	}
@@ -191,8 +191,8 @@ func TestStreakMeasuresFromNeed(t *testing.T) {
 		"старий: більше за нестачу":        {snap: store.Snapshot{MonthNeedUAH: -1, MonthTargetUAH: gap}, got: 800_000, gapOnly: true},
 	} {
 		c.snap.Date = "2026-01-31"
-		ev := []FlowEvent{{Date: "2026-01-10", Kind: FlowPurchase, UAH: -c.got}, {Date: "2026-01-12", Kind: FlowOutside, UAH: c.aside}}
-		s := BuildStreak([]store.Snapshot{c.snap}, ev, "2026-02-10")
+		ev := []FlowEvent{{Date: "2026-01-10", Kind: FlowPurchase, Amount: -c.got}, {Date: "2026-01-12", Kind: FlowOutside, Amount: c.aside}}
+		s := BuildStreak([]store.Snapshot{c.snap}, CashLog{Events: ev}, "2026-02-10")
 		if len(s.Marks) != 1 {
 			t.Fatalf("%s: місяців %d, чекали 1", name, len(s.Marks))
 		}
@@ -210,7 +210,7 @@ func TestStreakMeasuresFromNeed(t *testing.T) {
 // останній, що знає, хоч би після нього й лежали старі; а без мети й без старої
 // нестачі місяця немає зовсім.
 func TestMeasureByMonthPrefersNeed(t *testing.T) {
-	got := MeasureByMonth([]store.Snapshot{
+	got := CashLog{}.MeasureByMonth([]store.Snapshot{
 		{Date: "2026-01-10", MonthNeedUAH: -1, MonthTargetUAH: 600},
 		{Date: "2026-01-11", MonthNeedUAH: 1000, MonthTargetUAH: 700},
 		{Date: "2026-01-12", MonthNeedUAH: 1100, MonthTargetUAH: 800},
@@ -220,8 +220,8 @@ func TestMeasureByMonthPrefersNeed(t *testing.T) {
 		{Date: "2026-03-10", MonthNeedUAH: -1},
 	})
 	want := map[string]MonthMeasure{
-		"2026-01": {UAH: 1100, On: "2026-01-12"},
-		"2026-02": {UAH: 650, On: "2026-02-11", GapOnly: true},
+		"2026-01": {Amount: 1100, On: "2026-01-12"},
+		"2026-02": {Amount: 650, On: "2026-02-11", GapOnly: true},
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("маємо %+v, чекали %+v", got, want)

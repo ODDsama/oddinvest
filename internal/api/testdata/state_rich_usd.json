@@ -11,7 +11,7 @@
     "from_uah": 4339.08,
     "delta_uah": 11320.95,
     "delta_pct": 260.91,
-    "contributed_uah": 1098.08
+    "contributed_uah": 1106.96
   },
   "usd_share_pct": 20.43419403147359,
   "eur_share_pct": 13.893440236795165,
@@ -131,9 +131,9 @@
     "fill_share_pct": 20,
     "fill_from_uah": 189.92,
     "fill_month_uah": 37.98,
-    "fill_now_uah": 15.32,
-    "fill_moved_uah": 22.66,
-    "moved_month_uah": 22.66,
+    "fill_now_uah": 15.23,
+    "fill_moved_uah": 22.75,
+    "moved_month_uah": 22.75,
     "places": {
       "ПРУТ": 793.23,
       "готівка": 498.6,
@@ -511,10 +511,10 @@
     }
   ],
   "income_monthly_now": 49.69,
-  "month_invested_uah": 113.83,
-  "month_deposited_uah": -875.35,
-  "month_outside_uah": 45.33,
-  "month_contributed_uah": -920.68,
+  "month_invested_uah": 114.26,
+  "month_deposited_uah": -874.75,
+  "month_outside_uah": 45.5,
+  "month_contributed_uah": -920.25,
   "month_target_uah": 2063.32,
   "month_progress_pct": 0,
   "month_incoming_uah": 28.79,
@@ -531,8 +531,8 @@
     "plan_goals_uah": 189.92,
     "debt_due_uah": 3.4,
     "received_uah": 376.22,
-    "left_uah": 1065.27,
-    "covered_pct": -460.9,
+    "left_uah": 1064.67,
+    "covered_pct": -460.58,
     "sources": 1,
     "marked": 1
   },
@@ -1738,10 +1738,10 @@
       "sev": "now",
       "rank": 10,
       "kind": "reserve",
-      "title": "Спершу поповнити резерв — 15,32 $",
+      "title": "Спершу поповнити резерв — 15,23 $",
       "why": "Стеля, яку ти сам поставив: до цілі ще 1 343,72 $, решта грошей лишається на папери. Голова добрана, тож це вже сходинка драбини: потрібно ≈6 місяців. Якщо банк такого строку не дає, бери довший — тоді ближчий місяць лишиться на готівці, а драбина зсунеться.",
       "action": "fill-reserve",
-      "amount_uah": 15.32
+      "amount_uah": 15.23
     },
     {
       "id": "reserve-loan-1",

@@ -17,9 +17,9 @@ import (
 // перевертався в покупку з мінусом, а IdleIncome читав її як надходження.
 func TestPeriodIdleIgnoresSaleProceeds(t *testing.T) {
 	rows := []engine.FlowEvent{
-		{Date: "2026-08-05", Kind: engine.FlowIncome, UAH: 1_000_00},    // купон
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, UAH: 50_000_00}, // продаж
-		{Date: "2026-08-25", Kind: engine.FlowPurchase, UAH: -400_00},   // покупка
+		{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00},    // купон
+		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: 50_000_00}, // продаж
+		{Date: "2026-08-25", Kind: engine.FlowPurchase, Amount: -400_00},   // покупка
 	}
 	income, buys := idleInputs(rows)
 	if got := domain.IdleIncome(income, buys); got != 600_00 {
@@ -31,9 +31,9 @@ func TestPeriodIdleIgnoresSaleProceeds(t *testing.T) {
 // діла: переставлені між фондами гроші вже були вкладені.
 func TestPeriodIdleNetsFundConversion(t *testing.T) {
 	rows := []engine.FlowEvent{
-		{Date: "2026-08-05", Kind: engine.FlowIncome, UAH: 1_000_00},
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, UAH: 7_152_00},  // продаж-нога
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, UAH: -7_152_00}, // купівля-нога
+		{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00},
+		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: 7_152_00},  // продаж-нога
+		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: -7_152_00}, // купівля-нога
 	}
 	income, buys := idleInputs(rows)
 	if got := domain.IdleIncome(income, buys); got != 1_000_00 {
@@ -44,15 +44,15 @@ func TestPeriodIdleNetsFundConversion(t *testing.T) {
 // Купон, на який відкрито вклад резерву, у діло пішов; готівка, покладена під
 // матрац, — ні. Лот, переведений у резерв того ж дня, що й покупка, її не гасить.
 func TestPeriodIdleCountsReservePurchases(t *testing.T) {
-	coupon := engine.FlowEvent{Date: "2026-08-05", Kind: engine.FlowIncome, UAH: 1_000_00}
+	coupon := engine.FlowEvent{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00}
 	for name, c := range map[string]struct {
 		rows []engine.FlowEvent
 		want int64
 	}{
-		"вклад":   {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00, Bought: true}}, 300_00},
-		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00}}, 1_000_00},
-		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowMoved, UAH: 5_000_00},
-			{Kind: engine.FlowOutside, UAH: 5_000_00}, {Kind: engine.FlowPurchase, UAH: -400_00}}, 600_00},
+		"вклад":   {[]engine.FlowEvent{{Kind: engine.FlowOutside, Amount: 700_00, Bought: true}}, 300_00},
+		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, Amount: 700_00}}, 1_000_00},
+		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowMoved, Amount: 5_000_00},
+			{Kind: engine.FlowOutside, Amount: 5_000_00}, {Kind: engine.FlowPurchase, Amount: -400_00}}, 600_00},
 	} {
 		rows := []engine.FlowEvent{coupon}
 		for _, r := range c.rows {

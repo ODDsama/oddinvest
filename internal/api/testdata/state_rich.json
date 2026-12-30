@@ -11,7 +11,7 @@
     "from_uah": 190000,
     "delta_uah": 500973.57,
     "delta_pct": 263.67,
-    "contributed_uah": 48450.97
+    "contributed_uah": 48654.1
   },
   "usd_share_pct": 20.43419403147359,
   "eur_share_pct": 13.893440236795165,
@@ -518,9 +518,9 @@
   ],
   "income_monthly_now": 2192.5,
   "month_invested_uah": 5022.5,
-  "month_deposited_uah": -38623.38,
+  "month_deposited_uah": -38453.77,
   "month_outside_uah": 2000,
-  "month_contributed_uah": -40623.38,
+  "month_contributed_uah": -40453.77,
   "month_target_uah": 91040.65,
   "month_progress_pct": 0,
   "month_incoming_uah": 1270.36,
@@ -537,8 +537,8 @@
     "plan_goals_uah": 8380,
     "debt_due_uah": 150,
     "received_uah": 16600,
-    "left_uah": 47003.38,
-    "covered_pct": -460.9,
+    "left_uah": 46833.77,
+    "covered_pct": -458.88,
     "sources": 1,
     "marked": 1
   },
