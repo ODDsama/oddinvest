@@ -494,6 +494,15 @@ for (const [who, entry] of [["виписка", "statement"], ["руки", ""]]) 
   if (depositFormHTML(ctx, depositPrefill(ctx, deposits, "4")).includes("гаситься")) bad.push("новий вклад замість погашеного: каже, що ще рано");
 }
 
+// --- куплена ціль ---
+// Серед вибору її немає, але вклад, що вже під нею, називає її, а не номер.
+{
+  const ctx = ctxOf({}, { summary: { goals: [{ id: 7, name: "Мандрівка", done_date: `${YEAR}-01-05` }, { id: 8, name: "Ремонт" }] } });
+  const goals = (value) => [...refSelect(ctx, { name: "goal_id", ref: "goal", value }).matchAll(/<option[^>]*>([^<]*)/g)].map((m) => m[1]).join(" | ");
+  same("цілі для нового вкладу", goals(""), "— не належить цілі — | Ремонт");
+  same("цілі для вкладу під купленою", goals("7"), "— не належить цілі — | Мандрівка | Ремонт");
+}
+
 // --- валюта руху цілі ---
 // Відкладене на доларову ціль — долари, доки людина не сказала інше.
 for (const currency of ["USD", "UAH"]) {

@@ -91,9 +91,10 @@ const REFS = {
   goal: {
     // Досягнуті цілі зі списку випадають: покласти вклад під ціль, річ
     // якої вже куплена, — не вибір, а описка, і пропонувати її не варто.
+    // Крім тієї, під якою вклад уже стоїть: без неї у випадайці був би її номер.
     label: "Ціль накопичення", blank: "— не належить цілі —", allowNew: false,
-    list: (ctx) => ((ctx.summary || {}).goals || [])
-      .filter((g) => !g.done_date)
+    list: (ctx, _items, value) => ((ctx.summary || {}).goals || [])
+      .filter((g) => !g.done_date || String(g.id) === String(value))
       .map((g) => [String(g.id), g.name]),
   },
   currency: {
@@ -177,7 +178,7 @@ export function refSelect(ctx, {
 }) {
   const spec = REFS[ref];
   if (!spec) throw new Error("невідомий вид посилання: " + ref);
-  const rows = spec.list(ctx, items);
+  const rows = spec.list(ctx, items, value);
   const withNew = allowNew == null ? spec.allowNew : allowNew;
   const hit = findRef(rows.map(([v]) => String(v)), value);
   const picked = hit || value;
