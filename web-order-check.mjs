@@ -83,6 +83,10 @@ const two = textOf(await positionsPage({ ...summary, portfolio_yield: { UAH: 16.
   xirr: { UAH: 12.35 }, realized: { ...summary.realized, USD: { gain: 7, gain_pct: 0.55, money_days: 20, min_days: 30 } } }));
 for (const want of ["ОВДП ₴ 16,7%", "ОВДП $ 4,4%", "XIRR ₴ i 12,35%", "Результат $ i 7,00 $"]) has("дві валюти", two, want);
 
+// Портфель у мінусі: плитка мовчала, а подробиці під таблицею на неї посилались.
+has("дохідність у мінусі", textOf(await positionsPage({ ...summary, blended_yield_pct: -0.4, blended_yield_real_pct: -0.6 })),
+  "Дохідність портфеля i -0,4%");
+
 // Порожній портфель: над «Тут ще порожньо» стояв ряд нулів.
 const none = await positionsPage({ capital_uah: 0, invested_uah: 0, nominal_uah_eq: 0, accrued_uah: 0 }, { positions: [], lots: [], sales: [], deposits: [] });
 if (tiles(none) || none.includes("yield-more")) bad.push("«Позиції» без жодного запису показують нулі");

@@ -40,13 +40,15 @@ export function yieldTilesHTML(ctx) {
     cost > 0 && tile("Вкладено в ОВДП і фонди", fmtUAH(cost),
       `${funds > 0 ? `<div class="sub">з них ${fmtUAH(funds)} у фондах</div>` : ""}
        <div class="sub-xs">без вкладів, НПФ і резерву</div>`),
-    s.blended_yield_pct > 0 && tile(`Дохідність портфеля ${infoBtn("yields")}`, pct(s.blended_yield_pct),
+    // Є з чого рахувати — є плитка, хоч би число було від'ємне: воно й так
+    // стоїть на «Сьогодні» й у списку ліворуч, а подробиці внизу на неї
+    // посилаються.
+    s.blended_yield_base_uah > 0 && tile(`Дохідність портфеля ${infoBtn("yields")}`, pct(s.blended_yield_pct || 0),
       // Скільки саме грошей число покриває, каже рядок під ним: без нього
       // складу не видно, і вклад без ставки чи ціль читались би як забуті. Хто
       // саме поза числом — у таблиці «З чого складається дохідність».
       `${yieldNote(s.blended_yield_real_pct, s.blended_yield_pct, afterDeval(s.blended_yield_basis))}
-       ${s.blended_yield_base_uah > 0
-    ? `<div class="sub-xs">по ${fmtUAH(s.blended_yield_base_uah)} з ${fmtUAH(s.capital_uah)} капіталу</div>` : ""}`),
+       <div class="sub-xs">по ${fmtUAH(s.blended_yield_base_uah)} з ${fmtUAH(s.capital_uah)} капіталу</div>`),
     totalTile(s.total_return),
   ].filter(Boolean);
   return tiles.length ? `<div class="tiles flush pairs">${tiles.join("")}</div>` : "";
