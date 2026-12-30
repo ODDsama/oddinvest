@@ -32,6 +32,16 @@ func TestHouseholdDelta(t *testing.T) {
 		if (d != nil) != (c.want != 0) || d != nil && d.DeltaUAH.Minor() != c.want*100 {
 			t.Errorf("%s: %+v, чекали %d", c.name, d, c.want)
 		}
+		// Внесено — теж сума: по десять із кожного, де приріст є.
+		put := int64(0)
+		for _, r := range c.rows {
+			if r.Delta != nil {
+				put += r.Delta.ContribUAH.Minor()
+			}
+		}
+		if d != nil && d.ContribUAH.Minor() != put {
+			t.Errorf("%s: внесено %v, а разом %d", c.name, d.ContribUAH, put)
+		}
 	}
 }
 

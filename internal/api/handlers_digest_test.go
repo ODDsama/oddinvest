@@ -327,7 +327,10 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 	from, mid, before := today.AddDays(-7), today.AddDays(-4), today.AddDays(-60)
 	for _, op := range []store.ReserveOp{
 		{Date: before, Amount: 110_000_00, Currency: "UAH"},
-		{Date: before, Amount: 1_000_00, Currency: "USD"},
+		// Частина доларів — того самого дня, з вечора якого лічать: вони вже в «було», і
+		// другий раз, як внесені всередині, курс на них не рахується.
+		{Date: before, Amount: 700_00, Currency: "USD"},
+		{Date: from, Amount: 300_00, Currency: "USD"},
 		{Date: before, Amount: 500_00, Currency: "EUR"},
 		{Date: mid, Amount: 200_00, Currency: "USD"},
 		{Date: mid, Amount: 100_00, Currency: "EUR"},

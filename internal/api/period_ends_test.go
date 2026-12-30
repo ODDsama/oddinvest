@@ -201,6 +201,11 @@ func TestPastEveIsTheDocumentOfThatDay(t *testing.T) {
 	ctx := t.Context()
 	then := halfYearAgo()
 	richPortfolio(t, srv.URL, st, then)
+	// Сертифікат у доларах валютною часткою не є: він лише в знаменнику.
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: domain.NewDate(then).AddDays(-30), Fund: "Доларовий",
+		Kind: domain.FundBuy, Qty: 10, Amount: 1_000_00, Currency: money.USD}); err != nil {
+		t.Fatal(err)
+	}
 	eng := engine.New(st, nil)
 	doc, err := eng.BuildState(ctx, then)
 	if err != nil {
