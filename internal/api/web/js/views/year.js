@@ -111,11 +111,11 @@ function monthsHTML(y) {
       // Нуль — теж відповідь: мета вже збиралась сама. Прочерк — не записано.
       { key: "need", label: "Треба", num: true, prio: 3,
         cell: (m) => (m.need_uah || m.known ? `${fmtUAH(m.need_uah || 0)}${star(m)}` : "—") },
-      { key: "income", label: "Дохід", num: true, prio: 3, cell: (m) => fmtUAH(m.income_uah) },
+      { key: "income", label: "Виплати", num: true, prio: 3, cell: (m) => fmtUAH(m.income_uah) },
       { key: "hit", label: "Вистачило на мету", cell: verdict },
     ],
     rows: y.months,
-    caption: "Місяці року: внесено, з них в інструменти, скільки було треба на мету, дохід, чи вистачило",
+    caption: "Місяці року: внесено, з них в інструменти, скільки було треба на мету, отримано виплат, чи вистачило",
   })}
     ${y.months.some((m) => m.gap_only) ? `<div class="sub-xs">* Тоді записувалось лише, скільки
       бракувало понад план, — треба було більше. Внесено менше й за це — «ні», більше — «невідомо».</div>` : ""}</div>`;

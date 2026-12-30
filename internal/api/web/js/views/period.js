@@ -97,7 +97,7 @@ function tilesHTML(p) {
     ${cap
     ? tile("Капітал на кінець", fmtUAH(cap.after), `<div class="sub">${signed(cap.delta)} за місяць</div>`)
     : tile("Капітал на кінець", "—", "<div class=\"sub\">знімків за цей місяць немає</div>")}
-    ${tile("Надійшло доходу", fmtUAH(p.money.income_uah), principal + idle)}
+    ${tile("Отримано виплат", fmtUAH(p.money.income_uah), principal + idle)}
     ${tile("Внесено своїх", fmtUAH(p.money.own_uah != null ? p.money.own_uah : p.money.contributed_uah),
     // Подушка й цілі — тим самим рядком, що на «Огляді»: без нього місяць,
     // у якому гроші пішли в матрац, а не в папери, читався б як зрив. І стоїть

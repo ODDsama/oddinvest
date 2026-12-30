@@ -123,7 +123,7 @@ function readHTML() {
         sub(p.grown_pct == null ? "від самого початку" : `${pct(p.grown_pct, 0)} усієї вартості`), { tone: p.grown < 0 ? "t-warn" : "" }))
     + (future
       ? tile("Приноситиме", `${uah0(p.income)}<span class="muted fine">/міс</span>`, sub("не проїдаючи тіла"))
-      : tile("Виплатив за місяць", p.income ? uah0(p.income) : "—", sub("купони, відсотки, дивіденди")))
+      : tile("Отримано виплат", p.income ? uah0(p.income) : "—", sub("за місяць: купони, відсотки, дивіденди")))
     + (p.high > 0 ? tile("Гірший … кращий ринок", `${compact(p.low)} … ${compact(p.high)} ${sym()}`,
       sub("той самий темп")) : "");
 }

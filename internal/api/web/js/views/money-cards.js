@@ -696,7 +696,7 @@ export function flowHTML(f) {
   const signed = (v, plus = "") => (v < 0 ? "−" : v > 0 ? plus : "") + fmtUAH(Math.abs(v || 0));
   const lines = [
     { label: "Куплено (мінус продажі)", uah: signed(f.purchased_uah) },
-    { label: "− надійшло доходу", uah: signed(-f.income_uah) },
+    { label: "− отримано виплат", uah: signed(-f.income_uah) },
     f.principal_uah ? { label: "− повернуто тіла", uah: signed(-f.principal_uah) } : null,
     f.moved_uah ? { label: "− переведено в резерв", uah: signed(-f.moved_uah) } : null,
     { label: "= внесено в інструменти", uah: signed(f.contributed_uah) },

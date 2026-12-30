@@ -129,7 +129,7 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	out.Causes = []digestCause{
 		{Key: "own", Label: "Свої гроші", UAH: sum.Money(sum.Own()), Measured: true,
 			Why: "гроші, вкладені в інструменти, мінус те, що з них повернулось, разом із резервом і цілями"},
-		{Key: "income", Label: "Отримані виплати", UAH: sum.Money(sum.Income), Measured: true,
+		{Key: "income", Label: "Отримано виплат", UAH: sum.Money(sum.Income), Measured: true,
 			Why: "купони, дивіденди й відсотки, що надійшли; тіло погашення сюди не входить — це повернення власних грошей, а не заробіток"},
 		{Key: "fx", Label: "Курс", UAH: fx, Measured: false, Why: fxWhy},
 		// Решта — ПІСЛЯ перекладу (нижче), а не тут: у доларовому вигляді
