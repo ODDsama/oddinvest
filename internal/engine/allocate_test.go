@@ -225,7 +225,7 @@ func TestAllocateWithoutKindTargets(t *testing.T) {
 	if len(got.Lines) != 0 {
 		t.Fatalf("цілей немає — рядків бути не може: %+v", got.Lines)
 	}
-	// Ціна є, тож «довідник порожній або без цін» поруч було б неправдою.
+	// Ціна є, тож «узяти нема чого» поруч було б неправдою.
 	if got.Note == "" || got.RestWhy != "" {
 		t.Errorf("пояснення %q, причина залишку %q — чекали лише пояснення про цілі", got.Note, got.RestWhy)
 	}

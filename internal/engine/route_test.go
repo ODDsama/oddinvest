@@ -739,12 +739,16 @@ func TestRouteStopsAdvisingWhatMatured(t *testing.T) {
 			if label != c.want[i] {
 				t.Errorf("%s, %s: радить %q, чекали %q", name, leg.Date, label, c.want[i])
 			}
+			// Довідник тут ні до чого: вклад погасили, а нового ще немає.
+			if label == "" && !strings.Contains(leg.RestWhy, "ні вкладу, який можна поповнити") {
+				t.Errorf("%s, %s: причина не каже про вклад: %q", name, leg.Date, leg.RestWhy)
+			}
 		}
 	}
 }
 
 // Обраний папір, якого до дня ноги вже не буде, — відмова з причиною. Мовчки
-// викинути його означало б ногу без ОВДП і «довідник порожній або без цін».
+// викинути його означало б ногу без ОВДП і причину, у якій його не названо.
 func TestRoutePickMaturedBeforeLeg(t *testing.T) {
 	sug := []suggestion{bondSug("UA0001", 1000, money.UAH)}
 	sug[0].Maturity = "2026-09-15"
