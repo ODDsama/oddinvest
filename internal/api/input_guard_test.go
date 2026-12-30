@@ -117,6 +117,9 @@ func TestImpossibleInputRejected(t *testing.T) {
 	for _, c := range []guardCase{
 		{"лот завтра", "POST", "lots", `{"isin":"UA4000227748","qty":1,"price_per_bond":"1000","buy_date":"@1"}`},
 		{"лот завтра, правка", "PUT", "lots/1", `{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":"@1"}`},
+		{"лот 0026 року", "POST", "lots", `{"isin":"UA4000227748","qty":1,"price_per_bond":"1000","buy_date":"0026-12-01"}`},
+		{"вклад 0026 року", "POST", "term-deposits", `{"principal":"1000","rate_pct":"15","open_date":"0026-12-01","maturity_date":"@300"}`},
+		{"резерв 0026 року", "POST", "reserve", `{"date":"0026-12-01","amount":"100"}`},
 		{"лот без ціни", "POST", "lots", `{"isin":"UA4000227748","qty":1,"price_per_bond":"0","buy_date":"@-9"}`},
 		{"лот із мінусом", "POST", "lots", `{"isin":"UA4000227748","qty":1,"price_per_bond":"-5","buy_date":"@-9"}`},
 		{"два зайві нулі", "POST", "lots", `{"isin":"UA4000227748","qty":1,"price_per_bond":"104300","buy_date":"@-9"}`},
@@ -221,6 +224,7 @@ func TestOrdinaryInputIsSilent(t *testing.T) {
 		{"весь резерв", "POST", "reserve", `{"date":"@0","amount":"-5000","loan":true}`},
 		{"уся ціль", "POST", "goal-ops", `{"goal_id":"1","date":"@0","amount":"-1000"}`},
 		{"внесок за новою ЧВОПА", "POST", "npf", `{"npf_id":1,"date":"@0","amount":"300","units":"100"}`},
+		{"історія ЧВОПА з першого року НПФ", "POST", "npf-nav", `{"npf_id":1,"points":[{"date":"2004-06-01","nav":"2,5"}]}`},
 		{"рівно залишок фонду", "POST", "funds", `{"date":"@0","fund":"Фонд","kind":"sell","qty":100,"amount":"1100","tax":"20","broker":"nord"}`},
 		{"ручна ціна", "POST", "quotes/manual", `{"isin":"UA4000227748","source":"nord","price":"1071,06"}`},
 	} {
@@ -363,16 +367,18 @@ func TestFundHoleStaysEditable(t *testing.T) {
 // не в сховищі, інакше давня помилка робила б копію невідновною.
 func TestRestoreKeepsOldMistakes(t *testing.T) {
 	srv, st := guardServer(t)
-	if _, err := st.AddLot(context.Background(), domain.Lot{ISIN: gFresh, Qty: 1,
-		PricePerBond: money.New(-500, money.UAH), BuyDate: domain.NewDate(time.Now()).AddDays(30)}); err != nil {
-		t.Fatal(err)
+	for _, on := range []domain.Date{domain.NewDate(time.Now()).AddDays(30), "0026-12-01"} {
+		if _, err := st.AddLot(context.Background(), domain.Lot{ISIN: gFresh, Qty: 1,
+			PricePerBond: money.New(-500, money.UAH), BuyDate: on}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_, dump := do(t, "GET", srv.URL+"/api/backup", "")
 	if resp, b := do(t, "POST", srv.URL+"/api/restore", dump); resp.StatusCode != http.StatusOK {
 		t.Fatalf("відновлення: %d %s", resp.StatusCode, b)
 	}
-	if lots, err := st.ListLots(context.Background()); err != nil || len(lots) != 2 {
-		t.Errorf("після відновлення лотів %d (%v), чекали 2", len(lots), err)
+	if lots, err := st.ListLots(context.Background()); err != nil || len(lots) != 3 {
+		t.Errorf("після відновлення лотів %d (%v), чекали 3", len(lots), err)
 	}
 }
 
@@ -393,6 +399,7 @@ func TestCheckLot(t *testing.T) {
 		{"далекий від номіналу", domain.Lot{ISIN: gUAH, PricePerBond: uah(140_000), BuyDate: "2026-01-10"}, b, 1, false},
 		{"у день погашення", domain.Lot{ISIN: gUAH, PricePerBond: uah(99_500), BuyDate: "2026-05-20"}, b, 0, true},
 		{"завтра", domain.Lot{ISIN: gFresh, PricePerBond: uah(99_500), BuyDate: "2026-06-02"}, nil, 0, true},
+		{"рік із двох цифр", domain.Lot{ISIN: gUAH, PricePerBond: uah(99_500), BuyDate: "0026-01-10"}, b, 0, true},
 		{"комісія з мінусом", domain.Lot{ISIN: gUAH, PricePerBond: uah(99_500), Fee: uah(-1), BuyDate: "2026-01-10"}, b, 0, true},
 		{"гривнева сума за доларовий папір", domain.Lot{ISIN: gUSD, PricePerBond: money.New(4_100_000, money.USD), BuyDate: "2026-01-10"},
 			&domain.Bond{ISIN: gUSD, Nominal: money.New(100_000, money.USD), Maturity: "2027-05-20"}, 0, true},

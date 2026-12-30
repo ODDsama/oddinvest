@@ -58,14 +58,20 @@ func (d doubts) ask(r *http.Request) error {
 // notFuture — запис про те, що вже сталось. Завтрашній рух ліг би в капітал
 // сьогодні, а завтрашня ціна перебивала б кожну справжню, доки її не знайдуть.
 // what — «дата …», тобто жіночий рід.
+//
+// Знизу теж є межа: «26», набране в полі року, браузер надсилає як 0026, і від
+// такої дати зникала дохідність, а стрічка малювалась за дві тисячі років.
 func notFuture(what string, d, today domain.Date) error {
 	if d.After(today) {
 		return engine.BadRequestf("%s ще не настала: %s", what, d)
 	}
+	if d.Before("2000-01-01") {
+		return engine.BadRequestf("%s: %s — перевір рік", what, d)
+	}
 	return nil
 }
 
-// pastDate — дата із запиту, не пізніша за сьогодні.
+// pastDate — дата із запиту, що проходить notFuture.
 func pastDate(what, s string) (domain.Date, error) {
 	d, err := domain.ParseDate(s)
 	if err != nil {
