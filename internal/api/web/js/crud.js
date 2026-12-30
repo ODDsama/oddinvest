@@ -131,6 +131,11 @@ export function wireCrud(ctx, main, spec) {
  *  календарі фокуса не знімає, тож на самому blur правка зберігалась би аж
  *  після кліку кудись повз.
  *
+ *  Відмова сервера лишає введене в полях, але збереженим його не вважає:
+ *  вихід із поля спробує ще раз, Esc повертає рядок таким, яким він був.
+ *  Стерти введене самим не можна — частина полів залежна (ЧВОПА й її дата),
+ *  і перше з пари сервер законно відхиляє, доки не вписано друге.
+ *
  *  extra(row) дописує в тіло те, чого в полях немає: бекенд часткового
  *  оновлення не знає, і надіслати саму кількість означало б обнулити ціну.
  *  guard(values) може заборонити запис — порожня назва в довіднику. */
@@ -141,8 +146,10 @@ export function inlineEdit(ctx, root, {
   root.querySelectorAll(rows).forEach((row) => {
     const els = [...row.querySelectorAll(fieldSel)];
     if (!els.length) return;
+    const init = els.map((f) => f.value);
     const key = () => els.map((f) => f.value.trim()).join("|");
-    row.dataset.was = key();
+    const saved = key();
+    row.dataset.was = saved;
     const commit = async () => {
       if (key() === row.dataset.was) return;
       const values = {};
@@ -158,16 +165,19 @@ export function inlineEdit(ctx, root, {
       // blur, який приходить одразу за Enter, відправив би те саме вдруге.
       // Не записалось чи людина передумала — знімаємо: введене ще на екрані, і
       // наступний Enter мусить спробувати знову.
-      const { was } = row.dataset;
       row.dataset.was = key();
-      if (!await apply(ctx, {
+      const ok = await apply(ctx, {
         method: "PUT", path: path(row), body: { ...values, ...(extra ? extra(row) : {}) },
-      }, msg)) row.dataset.was = was;
+      }, msg);
+      if (!ok) row.dataset.was = saved;
     };
     els.forEach((f) => {
       f.addEventListener("blur", commit);
       f.addEventListener("change", commit);
-      f.addEventListener("keydown", (e) => { if (e.key === "Enter") f.blur(); });
+      f.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") els.forEach((el, i) => { el.value = init[i]; });
+        if (e.key === "Enter") f.blur();
+      });
     });
   });
 }
