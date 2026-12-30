@@ -41,18 +41,12 @@ import (
 // мусить казати, ЩО зробити, а не лише що не вийшло.
 func pairLegQty(op domain.FundOp, ops []domain.FundOp, marks []domain.FundPrice) (int64, string) {
 	if op.Kind == domain.FundSell {
-		upTo := make([]domain.FundOp, 0, len(ops))
-		for _, o := range ops {
-			if !o.Date.After(op.Date) {
-				upTo = append(upTo, o)
-			}
-		}
-		p := domain.FundPositions(upTo, nil)[op.Fund]
-		if p == nil || p.Qty <= 0 {
+		qty := fundQtyOn(ops, op.Fund, op.Date)
+		if qty <= 0 {
 			return 0, fmt.Sprintf("конвертація %s: у журналі немає сертифікатів на %s — заведи історію фонду",
 				op.Fund, op.Date)
 		}
-		return p.Qty, ""
+		return qty, ""
 	}
 	var price int64
 	var on domain.Date

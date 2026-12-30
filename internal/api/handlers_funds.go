@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ func fundOpFromReq(req fundOpReq) (domain.FundOp, error) {
 	if strings.TrimSpace(req.Tax) != "" {
 		if tax, err = domain.ParseDecimalToMinor(req.Tax, cur); err != nil {
 			return out, fmt.Errorf("податок: %w", err)
+		}
+		if tax < 0 || tax > amount {
+			return out, errors.New("податок має бути від нуля до суми операції")
 		}
 	}
 	// Кількість обов'язкова для купівлі й продажу і безглузда для
@@ -119,11 +123,26 @@ func (s *Server) handleAddFundOp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	now := time.Now()
+	if op.Kind == domain.FundSell {
+		ops, err := s.st.ListFundOps(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		// Лише для нового запису: фонд із діркою в журналі показують навмисно
+		// (FundPosition.Short), і правка його рядка не мусить спершу її латати.
+		// І на сьогодні теж: проданого пізніше вдруге не продати.
+		if have := min(fundQtyOn(ops, op.Fund, op.Date), fundQtyOn(ops, op.Fund, domain.NewDate(now))); op.Qty > have {
+			writeErr(w, http.StatusBadRequest,
+				engine.BadRequestf("продаєш %d, а сертифікатів «%s» на %s лишалось %d", op.Qty, op.Fund, op.Date, have))
+			return
+		}
+	}
 	// Рішенням вважаємо лише КУПІВЛЮ: продаж і дивіденд помічник не
 	// радить, тож питання «чи послухався» до них не ставиться. Виписка
 	// сюди не заходить — вона пише через сховище (handlers_import.go), і
 	// саме тому пачка операцій заднім числом не засмічує журнал.
-	now := time.Now()
 	var snap engine.DecisionSnapshot
 	if op.Kind == domain.FundBuy {
 		snap = s.TakeDecisionSnapshot(r.Context(), now, store.BuyFund, op.Fund)
@@ -136,6 +155,15 @@ func (s *Server) handleAddFundOp(w http.ResponseWriter, r *http.Request) {
 	s.SaveDecision(r.Context(), snap, now, store.BuyFund, op.Fund,
 		money.New(op.Amount, op.Currency), id, op.Note)
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})
+}
+
+// fundQtyOn — скільки сертифікатів фонду було на дату, за журналом.
+func fundQtyOn(ops []domain.FundOp, fund string, on domain.Date) int64 {
+	upTo := slices.DeleteFunc(slices.Clone(ops), func(o domain.FundOp) bool { return o.Date.After(on) })
+	if p := domain.FundPositions(upTo, nil)[fund]; p != nil {
+		return p.Qty
+	}
+	return 0
 }
 
 // manualFundOpAllowed — чи можна записати операцію фонду РУКАМИ на цього

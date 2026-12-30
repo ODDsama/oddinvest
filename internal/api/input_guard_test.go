@@ -139,6 +139,10 @@ func TestImpossibleInputRejected(t *testing.T) {
 		{"ціль завтра", "POST", "goal-ops", `{"goal_id":"1","date":"@1","amount":"100"}`},
 		{"внесок завтра", "POST", "npf", `{"npf_id":1,"date":"@1","amount":"250","units":"100"}`},
 		{"фонд завтра", "POST", "funds", `{"date":"@1","fund":"Фонд","kind":"buy","qty":1,"amount":"10","broker":"nord"}`},
+		{"податок понад дивіденд", "POST", "funds", `{"date":"@-9","fund":"Фонд","kind":"dividend","amount":"60","tax":"600","broker":"nord"}`},
+		{"відʼємний податок", "POST", "funds", `{"date":"@-9","fund":"Фонд","kind":"dividend","amount":"60","tax":"-6","broker":"nord"}`},
+		{"продаж понад залишок фонду", "POST", "funds", `{"date":"@-9","fund":"Фонд","kind":"sell","qty":101,"amount":"900","broker":"nord"}`},
+		{"продаж фонду до купівлі", "POST", "funds", `{"date":"@-61","fund":"Фонд","kind":"sell","qty":1,"amount":"10","broker":"nord"}`},
 		// Позначка з майбутнього перебивала б кожну справжню ціну.
 		{"ціна фонду завтра", "POST", "fund-prices", `{"fund_id":1,"points":[{"date":"@1","price":"11"}]}`},
 		{"ціна фонду завтра, правка", "PUT", "fund-prices/1", `{"date":"@1","price":"11"}`},
@@ -211,6 +215,7 @@ func TestOrdinaryInputIsSilent(t *testing.T) {
 		{"весь резерв", "POST", "reserve", `{"date":"@0","amount":"-5000","loan":true}`},
 		{"уся ціль", "POST", "goal-ops", `{"goal_id":"1","date":"@0","amount":"-1000"}`},
 		{"внесок за новою ЧВОПА", "POST", "npf", `{"npf_id":1,"date":"@0","amount":"300","units":"100"}`},
+		{"рівно залишок фонду", "POST", "funds", `{"date":"@0","fund":"Фонд","kind":"sell","qty":100,"amount":"1100","tax":"20","broker":"nord"}`},
 		{"ручна ціна", "POST", "quotes/manual", `{"isin":"UA4000227748","source":"nord","price":"1071,06"}`},
 	} {
 		if code, text, _ := guardReply(t, srv.URL, c); code != http.StatusCreated && code != http.StatusNoContent {
@@ -289,6 +294,28 @@ func TestRedeemedBondIsNotSold(t *testing.T) {
 	if code, text, _ := guardReply(t, srv.URL, guardCase{"після", "PUT", "sales/2",
 		`{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-29"}`}); code != http.StatusBadRequest {
 		t.Errorf("продаж після погашення: %d %s", code, text)
+	}
+}
+
+// Дірка в журналі фонду лишається видною, але рядок у ній правиться: перевірка
+// залишку — лише для нового продажу. Продане пізніше вдруге не продати й
+// заднім числом.
+func TestFundHoleStaysEditable(t *testing.T) {
+	srv, st := guardServer(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	id, err := st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(-10), Fund: "Фонд", Kind: domain.FundSell,
+		Qty: 150, Amount: 150_000, Currency: money.UAH, Broker: "nord"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, text, _ := guardReply(t, srv.URL, guardCase{"нотатка", "PUT", "funds/" + strconv.FormatInt(id, 10),
+		`{"date":"@-10","fund":"Фонд","kind":"sell","qty":150,"amount":"1500","broker":"nord","note":"немає історії"}`}); code != http.StatusNoContent {
+		t.Errorf("нотатка в дірці: %d %s", code, text)
+	}
+	if code, text, _ := guardReply(t, srv.URL, guardCase{"заднім числом", "POST", "funds",
+		`{"date":"@-20","fund":"Фонд","kind":"sell","qty":1,"amount":"10","broker":"nord"}`}); code != http.StatusBadRequest {
+		t.Errorf("продаж уже проданого: %d %s", code, text)
 	}
 }
 
