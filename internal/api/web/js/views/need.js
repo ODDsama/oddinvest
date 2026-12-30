@@ -81,12 +81,14 @@ function takeCell(r) {
   return `<b class="need-sum">${uah0(r.take_uah)}</b>${qty}`;
 }
 
+/** Дві частини ціни; нульову не пишемо. */
+const halves = (d, sum, year) => [d.loss_uah && `зараз ${sum(d.loss_uah)}`, d.later_uah && `${year} ${sum(d.later_uah)}`]
+  .filter(Boolean).map((t) => `<span class="need-sum">${t}</span>`).join(", ");
+
 function costCell(r) {
   if (!r.take_uah) return "";
-  const cost = r.cost_uah || 0;
-  if (!cost) return "нічого";
-  return `<span class="need-sum">${uah2(cost)}</span><div class="muted fine-xs"><span class="need-sum">зараз ${uah2(r.loss_uah || 0)},</span>
-    <span class="need-sum">далі ${uah2(r.later_uah || 0)}</span></div>`;
+  if (!r.cost_uah) return "нічого";
+  return `<span class="need-sum">${uah2(r.cost_uah)}</span><div class="muted fine-xs">${halves(r, uah2, "за рік")}</div>`;
 }
 
 const table = (rows, caption) => opsGrid({
@@ -106,9 +108,8 @@ function tilesHTML() {
   const sub = (t) => `<div class="sub">${t}</div>`;
   const cost = d.short_uah
     ? tile("Не вистачить", uah0(d.short_uah), sub(`усього можна дістати ${uah0(d.max_uah)}`), { hero: true, tone: "t-danger" })
-    : tile("Коштуватиме", d.cost_uah ? uah0(d.cost_uah) : "нічого", sub(!d.cost_uah ? "портфель лишається цілим"
-      : d.cost_uah < 0 ? "продати вигідніше, ніж тримати"
-        : `зараз ${uah0(d.loss_uah)}, втрачене майбутнє ${uah0(d.later_uah)}`), { hero: true });
+    : tile("Коштуватиме", d.cost_uah ? uah0(d.cost_uah) : "нічого", sub(d.cost_uah
+      ? halves(d, uah0, "втрачений дохід за рік") : "портфель лишається цілим"), { hero: true });
   const months = d.reserve_left_months;
   const reserve = !d.reserve_was_uah ? "" : tile("Резерву лишиться", uah0(d.reserve_left_uah), sub(months == null
     ? `було ${uah0(d.reserve_was_uah)}`
@@ -116,7 +117,7 @@ function tilesHTML() {
       d.reserve_was_months.toLocaleString("uk", { maximumFractionDigits: 1 })}`),
   { tone: d.reserve_left_uah < d.reserve_was_uah ? "t-warn" : "" });
   // Чекати є сенс, лише коли зараз щось коштує або не вистачає.
-  const wait = !d.wait_by || !(d.cost_uah > 0 || d.short_uah) ? "" : tile(`Якщо почекати до ${dayMonth(d.wait_by)}`,
+  const wait = !d.wait_by || !(d.cost_uah || d.short_uah) ? "" : tile(`Якщо почекати до ${dayMonth(d.wait_by)}`,
     d.wait_short_uah ? "не вистачить" : d.wait_cost_uah ? uah0(d.wait_cost_uah) : "нічого",
     sub("ціна тієї самої суми, коли частина прийде сама"));
   return cost + reserve + wait;
@@ -132,8 +133,6 @@ function results() {
   const out = root.querySelector("[data-need-out]");
   const aside = [
     d.over_uah >= 1 && `Візьметься на ${uah0(d.over_uah)} більше: папери й вклади не діляться.`,
-    d.alt_label && `Майбутнє пораховано проти найкращого, що можна купити зараз: ${esc(d.alt_label)}, ${pct(d.alt_real_pct)} реальних.`,
-    !d.alt_label && "Втраченого майбутнього в ціні немає: зараз нема з чим порівняти.",
     (d.locked_uah || d.npf_uah) && `Поза чергою: ${[
       d.locked_uah && `безвідкличні вклади на ${uah0(d.locked_uah)}`,
       d.npf_uah && `НПФ на ${uah0(d.npf_uah)}`].filter(Boolean).join(", ")}.`,

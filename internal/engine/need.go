@@ -8,16 +8,21 @@
 // далі резерв і цілі, і лише потім портфель. Готівка резерву й папери без
 // спреду нічого не коштують: повернути їх можна за ті самі гроші.
 //
-// ЦІНА = втрачене зараз + втрачене майбутнє.
+// ЦІНА = втрачене зараз + дохід за рік (рішення власника, 2026-12-29).
 //
-//	зараз    — спред ОВДП, податок виходу з фонду, згорілі відсотки вкладу;
-//	майбутнє — теперішня вартість решти виплат за ставкою найкращого, що
-//	           зараз можна купити (SwitchAlternative), мінус сьогоднішня
-//	           вартість. Відʼємне законне: гроші лежать гірше, ніж могли б.
+//	зараз  — спред ОВДП, податок виходу з фонду, згорілі відсотки вкладу;
+//	за рік — скільки ці гроші принесли б, лишившись де лежать: їхня власна
+//	         дохідність після податку й мінус знецінення гривні.
 //
-// Горизонт вибирати не треба — довід у шапці domain/switch.go. Виняток —
-// безстроковий фонд: погашення в нього немає, тож для нього це РІК різниці
-// ставок.
+// Доти майбутнє міряли проти найкращого, що можна купити сьогодні, і ціна
+// бувала відʼємною: «продати вигідніше, ніж тримати». Але тут гроші
+// витрачають, а не перекладають, і таке порівняння відповідало на чуже
+// питання — на нього є domain/switch.go. Тепер жодна половина не менша за
+// нуль: знецінення, що зʼїло весь дохід, робить місце безплатним, а не
+// вигідним для продажу.
+//
+// Рік — спільна мірка, а не строк: папір, що погаситься за два місяці, і
+// вклад на три роки мусять стояти на одній шкалі.
 //
 // ПРИПУЩЕННЯ:
 //
@@ -65,6 +70,9 @@ const (
 	// needWaitMonths — з чим порівнюється обрана дата.
 	needWaitMonths = 3
 	needMaxMonths  = 36
+	// needShortDays — ближче до погашення дохідність із ціни вже не міряється:
+	// за два дні різниця в кілька гривень дає сотні відсотків річних.
+	needShortDays = 30
 	// needWholeMax — скільки вкладів перебирається всіма поєднаннями.
 	needWholeMax = 12
 )
@@ -94,8 +102,8 @@ type NeedRow struct {
 	TakeUAH state.Money `json:"take_uah"`
 	HaveQty int64       `json:"have_qty,omitempty"`
 	TakeQty int64       `json:"take_qty,omitempty"`
-	// LossUAH — втрачене зараз, LaterUAH — втрачене майбутнє, CostUAH — разом.
-	// Усе — за взяте.
+	// LossUAH — втрачене зараз, LaterUAH — дохід, який узяте принесло б за рік,
+	// CostUAH — разом.
 	LossUAH  state.Money `json:"loss_uah,omitzero"`
 	LaterUAH state.Money `json:"later_uah,omitzero"`
 	CostUAH  state.Money `json:"cost_uah,omitzero"`
@@ -146,11 +154,6 @@ type NeedDoc struct {
 	WaitCostUAH  state.Money `json:"wait_cost_uah,omitzero"`
 	WaitShortUAH state.Money `json:"wait_short_uah,omitzero"`
 
-	// AltLabel — з чим порівняне майбутнє; порожньо — нема з чим, і майбутнє
-	// в ціну не входить.
-	AltLabel   string  `json:"alt_label,omitempty"`
-	AltRealPct float64 `json:"alt_real_pct,omitempty"`
-
 	Rows []NeedRow `json:"rows"`
 
 	// Чого в черзі немає.
@@ -182,15 +185,11 @@ func (e *Engine) Need(ctx context.Context, now time.Time, q NeedQuery) (*NeedDoc
 	if err != nil {
 		return nil, err
 	}
-	alt, err := e.SwitchAlternative(ctx, now)
-	if err != nil {
-		return nil, err
-	}
 	market, err := e.needMarket(ctx, src, today, q.Bids)
 	if err != nil {
 		return nil, err
 	}
-	stages, err := needStages(src, market, alt, today, by)
+	stages, err := needStages(src, market, today, by)
 	if err != nil {
 		return nil, err
 	}
@@ -243,14 +242,11 @@ func (e *Engine) Need(ctx context.Context, now time.Time, q NeedQuery) (*NeedDoc
 		was, left := domain.Round2(reserve / *v), domain.Round2((reserve-reserveTaken) / *v)
 		out.ReserveWasMonths, out.ReserveLeftMonths = &was, &left
 	}
-	if alt != nil {
-		out.AltLabel, out.AltRealPct = alt.Label, alt.RealPct
-	}
 	locked, npf := lockedMoney(src, by, by.AddDays(1))
 	out.LockedUAH, out.NPFUAH = uah(locked), uah(npf)
 
 	if wait := today.AddMonths(needWaitMonths); by.Before(wait) {
-		ws, err := needStages(src, market, alt, today, wait)
+		ws, err := needStages(src, market, today, wait)
 		if err != nil {
 			return nil, err
 		}
@@ -282,9 +278,8 @@ func takeStages(need float64, stages [][]*NeedRow) float64 {
 // ЧОМУ НЕ ПРОСТО «ЗА ЦІНОЮ». Вклад рветься цілком: дешевий у відсотках, він
 // може коштувати більше за десяток дорожчих паперів, коли бракує дрібниці.
 // Тож вклади перебираються всіма поєднаннями, а решту кожне добирає
-// подільними місцями за ціною. Поєднання, у якому якийсь вклад зайвий,
-// відкидається: інакше відʼємна ціна радила б рвати вклад, якого сума не
-// потребує.
+// подільними місцями за ціною. Зайвого вкладу поєднання не нахапає: ціна
+// відʼємною не буває, а за рівної виграє перше, тобто менше.
 func takeCheapest(need float64, rows []*NeedRow) float64 {
 	slices.SortStableFunc(rows, func(a, b *NeedRow) int { return cmp.Compare(a.ratio(), b.ratio()) })
 	if need < 0.005 {
@@ -317,14 +312,11 @@ func takeCheapest(need float64, rows []*NeedRow) float64 {
 	}
 	best, bestCost, bestShort := 0, math.Inf(1), math.Inf(1)
 	for mask := range 1 << len(whole) {
-		sum, least, cost := 0.0, math.Inf(1), 0.0
+		sum, cost := 0.0, 0.0
 		for i, r := range whole {
 			if mask>>i&1 == 1 {
-				sum, least, cost = sum+r.net, math.Min(least, r.net), cost+r.loss+r.later
+				sum, cost = sum+r.net, cost+r.loss+r.later
 			}
-		}
-		if mask != 0 && sum-least >= need {
-			continue
 		}
 		c, short := fill(need-sum, false)
 		cost += c
@@ -457,9 +449,15 @@ func ownSpreads(src *sources, m needMarket) (map[string]float64, error) {
 	return out, nil
 }
 
+// yearIncome — дохід за рік із value під ставку rate (частка, після податку)
+// понад знецінення гривні; довід у шапці файла.
+func yearIncome(value, rate float64, cur string, deval float64) float64 {
+	return value * math.Max(0, RealYield(rate, cur, deval))
+}
+
 // needStages складає чергу на дату by: місця однієї сходинки змагаються
 // ціною, наступна починається, коли попередня вичерпана.
-func needStages(src *sources, m needMarket, alt *SwitchAlt, today, by domain.Date) ([][]*NeedRow, error) {
+func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow, error) {
 	arrivedNow := domain.Arrived(src.statuses, today)
 	// На дату by усе, що мало прийти до неї, вже прийшло.
 	arrived := func(isin string, d domain.Date) bool { return !d.After(by) || arrivedNow(isin, d) }
@@ -509,16 +507,7 @@ func needStages(src *sources, m needMarket, alt *SwitchAlt, today, by domain.Dat
 			Goal: goalName[d.GoalID], whole: true,
 			net:  runwayUAH(src.rates, d.BalanceAt(by), d.Currency),
 			loss: runwayUAH(src.rates, d.AccruedNet(by), d.Currency)}
-		if alt != nil {
-			rate := NominalYield(alt.RealPct/100, d.Currency, src.deval)
-			pv := 0.0
-			for _, cf := range domain.DepositSchedule(d, by) {
-				if !arrived(cf.ISIN, cf.Date) {
-					pv += float64(cf.Amount.Amount()) / math.Pow(1+rate, float64(domain.DaysBetween(by, cf.Date))/365)
-				}
-			}
-			r.later = runwayUAH(src.rates, int64(math.Round(pv)), d.Currency) - r.net - r.loss
-		}
+		r.later = yearIncome(r.net, d.EffectiveNetRate(), d.Currency, src.deval)
 		switch {
 		case d.IsReserve:
 			add(&reserveDeps, r)
@@ -531,7 +520,7 @@ func needStages(src *sources, m needMarket, alt *SwitchAlt, today, by domain.Dat
 
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
 		src.payoutDays(), by, arrived)
-	bondRows, err := needBonds(src, m, alt, hold, arrived, by)
+	bondRows, err := needBonds(src, m, hold, arrived, by)
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +528,7 @@ func needStages(src *sources, m needMarket, alt *SwitchAlt, today, by domain.Dat
 		add(&own, r)
 	}
 	for i := range hold.Funds {
-		add(&own, needFund(src, &hold.Funds[i].FundPosition, alt, by))
+		add(&own, needFund(src, &hold.Funds[i].FundPosition, today))
 	}
 	return append(stages, reserveDeps, goalDeps, own), nil
 }
@@ -588,7 +577,7 @@ func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by
 }
 
 // needBonds — папери портфеля: рядок на пару «папір × брокер».
-func needBonds(src *sources, m needMarket, alt *SwitchAlt, hold domain.Holdings,
+func needBonds(src *sources, m needMarket, hold domain.Holdings,
 	arrived func(string, domain.Date) bool, by domain.Date) ([]NeedRow, error) {
 	type held struct {
 		lot domain.LotHolding // найновіший: його ціна ближча до сьогоднішньої
@@ -649,15 +638,16 @@ func needBonds(src *sources, m needMarket, alt *SwitchAlt, hold domain.Holdings,
 		}
 		r.net = uah(bid)
 		r.unit = r.net / float64(g.qty)
-		r.loss = uah(ask) - r.net
-		if alt != nil {
-			pv, err := domain.SwitchPV(domain.SwitchInput{ISIN: l.ISIN, Payments: src.pays, Today: by,
-				AltRatePct: NominalYield(alt.RealPct/100, cur, src.deval) * 100})
-			// Без графіка виплат майбутнього не порахувати; решта ціни
-			// лишається правдивою.
-			if err == nil && pv.Currency().Code == cur {
-				r.later = uah(pv.Amount()) - uah(ask)
+		// Брокер дає більше за оцінку — утрати немає, а виграшем її не кличемо.
+		r.loss = math.Max(0, uah(ask)-r.net)
+		// Без графіка виплат дохідності не порахувати; решта ціни лишається
+		// правдивою.
+		y, err := domain.YTM(money.New(ask, cur), by, src.pays, l.ISIN)
+		if err == nil && g.lot.Bond.Nominal.Currency().Code == cur {
+			if d := domain.DaysBetween(by, g.lot.Bond.Maturity); d < needShortDays {
+				y = math.Pow(1+y, float64(d)/needShortDays) - 1
 			}
+			r.later = yearIncome(uah(ask), y, cur, src.deval)
 		}
 		out = append(out, r)
 	}
@@ -665,7 +655,10 @@ func needBonds(src *sources, m needMarket, alt *SwitchAlt, hold domain.Holdings,
 }
 
 // needFund — сертифікати фонду за останньою відомою ціною мінус податок.
-func needFund(src *sources, f *domain.FundPosition, alt *SwitchAlt, by domain.Date) NeedRow {
+//
+// Дохід за рік — та сама ставка, що в календарі виплат (fundPayoutRatePct), і
+// для накопичувального теж: рік його росту мінус податок із цього року.
+func needFund(src *sources, f *domain.FundPosition, today domain.Date) NeedRow {
 	ref := src.fundRefs[f.Fund]
 	cur := cmp.Or(f.Currency, money.UAH)
 	value := runwayUAH(src.rates, f.MarketValue(), cur)
@@ -676,28 +669,13 @@ func needFund(src *sources, f *domain.FundPosition, alt *SwitchAlt, by domain.Da
 	if f.Qty > 0 {
 		r.unit = r.net / float64(f.Qty)
 	}
-	measured, _ := domain.DividendYieldNet(src.fundOps, f, by)
-	rate, rateCur := fundOwnRatePct(ref, measured), cur
+	// Виміряна — за рік до СЬОГОДНІ: до далекої дати нових виплат у журналі ще
+	// немає, і фонд здавався б таким, що не платить.
+	measured, _ := domain.DividendYieldNet(src.fundOps, f, today)
+	rateCur := cur
 	if ref.ExpectedYieldBP > 0 {
 		rateCur = cmp.Or(ref.ExpectedYieldCur, cur)
 	}
-	if alt == nil || rate <= 0 {
-		return r
-	}
-	altReal := alt.RealPct / 100
-	tax := float64(ref.IncomeTaxBP) / 100
-	if m := accumCloseM(ref.CloseDate, by); m > 0 && ref.Kind == store.FundAccumulating {
-		// На закритті податок візьмуть і з того, що вже наросло. Тримаючи,
-		// його не уникнути, тож утримання варте рівно на нього менше.
-		years := float64(m) / 12
-		real := RealYield(rate/100, rateCur, src.deval)
-		grown := value * math.Pow(1+real, years)
-		r.later = domain.NetAfterExitTax(grown, cost, tax)/math.Pow(1+altReal, years) - value
-		return r
-	}
-	if ref.ExpectedYieldBP > 0 {
-		rate = domain.NetOfTax(rate, tax, 0) // виміряна вже після податку
-	}
-	r.later = value * ((1+RealYield(rate/100, rateCur, src.deval))/(1+altReal) - 1)
+	r.later = yearIncome(value, fundPayoutRatePct(ref, measured)/100, rateCur, src.deval)
 	return r
 }

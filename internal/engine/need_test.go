@@ -47,11 +47,11 @@ func TestTakeCheapestWhole(t *testing.T) {
 	}
 }
 
-// Відʼємна ціна не привід рвати вклад, якого сума не потребує.
+// Безплатний вклад не привід рвати ще один, якого сума не потребує.
 func TestTakeCheapestNoSpareDeposit(t *testing.T) {
-	a := &NeedRow{Kind: "deposit", net: 20_000, whole: true, later: -500}
-	b := &NeedRow{Kind: "deposit", net: 30_000, whole: true, later: -900}
-	if short := takeCheapest(15_000, []*NeedRow{a, b}); short != 0 || a.take != 0 || b.take != 30_000 {
+	a := &NeedRow{Kind: "deposit", net: 20_000, whole: true}
+	b := &NeedRow{Kind: "deposit", net: 30_000, whole: true}
+	if short := takeCheapest(15_000, []*NeedRow{a, b}); short != 0 || a.take+b.take != a.net {
 		t.Errorf("узято %.0f і %.0f, бракує %.0f", a.take, b.take, short)
 	}
 }
@@ -69,9 +69,8 @@ func TestTakeCheapestManyDeposits(t *testing.T) {
 }
 
 const (
-	needWeak       = "UA4000000001" // купон 10%
-	needStrong     = "UA4000000002" // купон 20%
-	needMarketBond = "UA4000000003" // 15% — найкраще, що можна купити
+	needWeak   = "UA4000000001" // купон 10%
+	needStrong = "UA4000000002" // купон 20%
 )
 
 func needFixture(t *testing.T) (*store.Store, *Engine, time.Time, int64) {
@@ -90,8 +89,7 @@ func needFixture(t *testing.T) (*store.Store, *Engine, time.Time, int64) {
 			Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)})
 		return s
 	}
-	if err := st.ReplaceDirectory(ctx, []nbu.Security{bond(needWeak, 5_000), bond(needStrong, 10_000),
-		bond(needMarketBond, 7_500)}, now); err != nil {
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{bond(needWeak, 5_000), bond(needStrong, 10_000)}, now); err != nil {
 		t.Fatal(err)
 	}
 	must := func(id int64, err error) int64 {
@@ -114,7 +112,6 @@ func needFixture(t *testing.T) (*store.Store, *Engine, time.Time, int64) {
 	must(0, st.SaveQuotes(ctx, []store.Quote{
 		{ISIN: needWeak, Source: "Inzhur", Date: "2026-12-16", PriceMinor: 97_000, Currency: money.UAH},
 		{ISIN: needStrong, Source: "Inzhur", Date: "2026-12-16", PriceMinor: 107_000, Currency: money.UAH},
-		{ISIN: needMarketBond, Source: "Inzhur", Date: "2026-12-16", PriceMinor: 100_000, Currency: money.UAH},
 	}))
 	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 1_000_000, Currency: money.UAH}))
 	goal := must(st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 50_000_000, Currency: money.UAH}))
@@ -168,13 +165,14 @@ func TestNeed(t *testing.T) {
 	if l := weak.LossUAH.Major(); l < 57 || l > 60 {
 		t.Errorf("втрачено зараз %.2f, чекали близько 58", l)
 	}
-	if d.AltLabel == "" || weak.CostUAH.Minor() != weak.LossUAH.Add(weak.LaterUAH).Minor() {
-		t.Errorf("ціна мусить бути сумою двох втрат: %+v (%s)", weak, d.AltLabel)
+	// А за рік шість паперів, що дають під 12 % річних, принесли б 5820 × 11,9 %
+	// мінус знецінення: близько 300 ₴.
+	if l := weak.LaterUAH.Major(); l < 200 || l > 400 || weak.CostUAH.Minor() != weak.LossUAH.Add(weak.LaterUAH).Minor() {
+		t.Errorf("ціна мусить бути втратою й доходом за рік: %+v", weak)
 	}
 	near(t, "зайве", d.OverUAH.Major(), 15_000+weak.TakeUAH.Major()-20_000)
 
-	// Майбутнє: за сильний папір дають менше, ніж він вартий за ринковою
-	// ставкою, і це більше за втрату слабкого.
+	// Дохідніший папір коштує дорожче, тож до нього черга доходить пізніше.
 	d = ask(5_500_000, "", nil)
 	weak, strong = needRow(t, d, "bond", needWeak), needRow(t, d, "bond", needStrong)
 	if weak.TakeQty != 20 || strong.TakeQty == 0 || strong.LaterUAH.Major()/float64(strong.TakeQty) <=
@@ -195,6 +193,78 @@ func TestNeed(t *testing.T) {
 	near(t, "типова сума", d.AmountUAH.Major(), math.Round(d.MaxUAH.Major()/4))
 	d = ask(100_000_000, "", nil)
 	near(t, "нестача", d.ShortUAH.Major(), 1_000_000-d.MaxUAH.Major())
+}
+
+// Ціна не буває відʼємною й не спадає, хоч скільки попроси; разом це завжди
+// втрата й дохід за рік. Доти сума, що чіпала портфель, могла «коштувати» мінус:
+// місця слабші за найкращу покупку вважались вигідними для продажу.
+func TestNeedCostNeverNegative(t *testing.T) {
+	ctx := context.Background()
+	st, e, now, _ := needFixture(t)
+	dep := func(cur string, principal, rate int64) {
+		t.Helper()
+		if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "Банк " + cur, Currency: cur, Principal: principal,
+			RateBP: rate, TaxBP: 2300, OpenDate: "2026-12-17", MaturityDate: "2027-12-17",
+			Payout: domain.PayoutEnd, Revocable: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dep(money.USD, 50_000, 200)
+	dep(money.UAH, 700_000, 500) // 5 % до податку: знецінення зʼїдає все
+	ask := func(amount int64, by domain.Date, bids map[string]string) *NeedDoc {
+		t.Helper()
+		d, err := e.Need(ctx, now, NeedQuery{Amount: amount, Currency: money.UAH, By: by, Bids: bids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
+	// 500 $ під 2 % мінус податок 23 % — 7,70 $ за рік.
+	d := ask(0, "", nil)
+	all := ask(d.MaxUAH.Minor(), "", nil)
+	near(t, "вклад у доларах за рік", needRow(t, all, "deposit", "Банк USD").LaterUAH.Major(), 7.70*44.1234)
+	near(t, "вклад, слабший за знецінення", needRow(t, all, "deposit", "Банк UAH").CostUAH.Major(), 0)
+	near(t, "разом", all.CostUAH.Major(), all.LossUAH.Major()+all.LaterUAH.Major())
+
+	for _, by := range []domain.Date{"", "2027-07-01"} {
+		// Друга ціна вища за оцінку: брокер дає більше, але втрата не стає
+		// виграшем.
+		for _, bids := range []map[string]string{nil, {NeedBidKey(needWeak, "Мій"): "1200.00"}} {
+			prev := 0.0
+			for amount := int64(0); amount <= d.MaxUAH.Minor()+500_000; amount += 100_000 {
+				got := ask(amount, by, bids)
+				cost := got.CostUAH.Major()
+				if cost < prev-0.01 || got.LossUAH.Minor() < 0 || got.LaterUAH.Minor() < 0 {
+					t.Fatalf("%s, %d: ціна %.2f (зараз %v, за рік %v) після %.2f", by, amount/100, cost,
+						got.LossUAH, got.LaterUAH, prev)
+				}
+				prev = cost
+			}
+			if prev == 0 {
+				t.Errorf("%s: усе забране, а ціна нуль", by)
+			}
+		}
+	}
+}
+
+// За кілька днів до погашення ціна брокера вже не каже про дохідність: 1 040 ₴
+// за папір, що за два дні віддасть 1 050, — це не 460 % річних.
+func TestNeedBondAboutToMature(t *testing.T) {
+	ctx := context.Background()
+	st, e, _, _ := needFixture(t)
+	if err := st.SaveQuotes(ctx, []store.Quote{{ISIN: needWeak, Source: "Inzhur", Date: "2028-12-15",
+		PriceMinor: 104_000, Currency: money.UAH}}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.Need(ctx, time.Date(2028, 12, 15, 12, 0, 0, 0, time.UTC), NeedQuery{Amount: 10_000_000, Currency: money.UAH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := needRow(t, d, "bond", needWeak)
+	if income := 20 * 10.0; r.LaterUAH.Major() > income*12 {
+		t.Errorf("за рік %v ₴, а папери віддадуть усього на %.0f більше за ціну", r.LaterUAH, income)
+	}
 }
 
 // До дати купони приходять самі, і другий раз у ціні паперу їх немає.
@@ -332,7 +402,7 @@ func TestNeedFundByHand(t *testing.T) {
 				r := needRow(t, d, "fund", "Фонд")
 				got := needFundAsk{need: a.need, qty: r.TakeQty, take: r.TakeUAH.Major(), over: d.OverUAH.Major(),
 					short: d.ShortUAH.Major(), loss: d.LossUAH.Major()}
-				// Купити тут нема чого, тож ціна — самий податок.
+				// Ставки фонду не знаємо, тож ціна — самий податок.
 				if got != a || d.CostUAH != d.LossUAH || r.HaveQty != f.qty {
 					t.Errorf("узято %+v (ціна %.2f, є %d),\nчекали %+v", got, d.CostUAH.Major(), r.HaveQty, a)
 				}
@@ -347,29 +417,28 @@ type needFundAsk struct {
 	take, over, short, loss float64
 }
 
-// Втрачене майбутнє фонду проти 5 % річних, порахований руками. Позиція та сама:
+// Дохід фонду за рік понад 5 % знецінення, порахований руками. Позиція та сама:
 // 1 200 ₴ проти заплачених 1 010.
 func TestNeedFundLaterByHand(t *testing.T) {
-	alt := &SwitchAlt{RealPct: 5}
 	pos := &domain.FundPosition{Fund: "Ф", Currency: money.UAH, Qty: 100, CostBasis: 101_000, LastPrice: 120_000}
 	for _, c := range []struct {
 		name  string
 		ref   store.Fund
 		later float64
 	}{
-		// Обіцяє 8 %, податок із виплат 25 % — на руки 6 %. За рік різниця
-		// 1 200 × (1,06/1,05 − 1).
+		// Обіцяє 8 %, податок із виплат 25 % — на руки 6 %: 1 200 × (1,06/1,05 − 1).
 		{"розподільний", store.Fund{ExpectedYieldBP: 800, IncomeTaxBP: 2500}, 11.43},
-		// 3 % — менше за альтернативу: продавши, виграють.
-		{"слабший за альтернативу", store.Fund{ExpectedYieldBP: 300}, -22.86},
-		// Два роки по 10 %: 1 200 × 1,21 = 1 452. На закритті 10 % з доходу 442 —
-		// 44,20, лишиться 1 407,80; сьогодні це 1 407,80 / 1,05² = 1 276,92.
+		// Ті самі 6 %, обіцяні в доларах, знецінення не зʼїдає: 1 200 × 6 %.
+		{"доларова обіцянка", store.Fund{ExpectedYieldBP: 800, IncomeTaxBP: 2500, ExpectedYieldCur: money.USD}, 72},
+		// 3 % — менше за знецінення. Дохід нуль, а не виграш від продажу.
+		{"слабший за знецінення", store.Fund{ExpectedYieldBP: 300}, 0},
+		// Рік росту 10 %, із нього 10 % податку — 9 %: 1 200 × (1,09/1,05 − 1).
 		{"накопичувальний", store.Fund{Kind: store.FundAccumulating, CloseDate: "2028-12-17",
-			ExpectedYieldBP: 1000, IncomeTaxBP: 1000}, 76.92},
+			ExpectedYieldBP: 1000, IncomeTaxBP: 1000}, 45.71},
 		{"ставки не знаємо", store.Fund{}, 0},
 	} {
 		c.ref.ExitTaxBP = 2300
-		r := needFund(&sources{fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, alt, "2026-12-17")
+		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17")
 		near(t, c.name+": на руки", r.net, 1_156.30)
 		near(t, c.name+": втрачено зараз", r.loss, 43.70)
 		near(t, c.name+": втрачено далі", r.later, c.later)
