@@ -234,9 +234,10 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		ISIN  string `json:"isin"`
 		Label string `json:"label,omitempty"`
 		Type  int    `json:"type"`
-		// Уся сума: стільки прийде в банк.
+		// Уся сума: стільки прийде в банк, а у фонду — стільки він заробив.
 		engine.PayoutPart
-		// KeptIn — у рядку є гроші резерву («reserve») чи цілі («goal»). Own —
+		// KeptIn — у рядку є гроші резерву («reserve») чи цілі («goal») або те, на
+		// що фонд сам докупив сертифікати («fund»). Own —
 		// решта, яку можна розкладати; немає поля — нема й решти.
 		KeptIn string             `json:"kept_in,omitempty"`
 		Own    *engine.PayoutPart `json:"own,omitempty"`

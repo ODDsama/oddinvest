@@ -57,11 +57,13 @@ func TestCalendarKeepsGrossWhileRouteTakesLeftover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calendar, account int64
-	for _, cf := range sch.Cashflow {
-		if domain.IsFundISIN(cf.ISIN) {
+	var calendar, account, month int64
+	for _, cf := range sch.Cashflow { // лише фонд: іншого в портфелі немає
+		if calendar == 0 {
 			calendar, account = cf.Amount.Amount(), cf.OnAccount().Amount()
-			break
+		}
+		if !cf.Date.After(today.AddDays(30)) {
+			month += cf.OnAccount().Amount()
 		}
 	}
 	if calendar == 0 {
@@ -82,6 +84,19 @@ func TestCalendarKeepsGrossWhileRouteTakesLeftover(t *testing.T) {
 	}
 	if account != route[0].Amount {
 		t.Errorf("на рахунок за календарем %d, за маршрутом %d — це та сама решта", account, route[0].Amount)
+	}
+	// «Отримано» в календарі відкриває розкладку на решту, а не на всю ренту.
+	items, err := srv.Calendar(ctx, today, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := items[0]; it.Amount.Amount() != calendar || it.Amount.Amount()-it.Kept != account || it.KeptIn != keptFund {
+		t.Errorf("рядок календаря: уся сума %d, з неї в сертифікати %d (%s), чекали %d і на рахунок %d",
+			it.Amount.Amount(), it.Kept, it.KeptIn, calendar, account)
+	}
+	// «Під рукою за 30 днів» — теж про рахунок.
+	if l := mustState(t, srv).Liquidity; l.In30UAH.Minor()-l.AvailableNowUAH.Minor() != month {
+		t.Errorf("за 30 днів під рукою стане %d, чекали %d", l.In30UAH.Minor()-l.AvailableNowUAH.Minor(), month)
 	}
 }
 

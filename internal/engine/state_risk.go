@@ -216,7 +216,7 @@ func buildRisk(in riskInput) riskPhase {
 		if cf.Date.After(d90) {
 			continue
 		}
-		u, cerr := fx.ToUAH(cf.Amount, rates)
+		u, cerr := fx.ToUAH(cf.OnAccount(), rates)
 		if cerr != nil {
 			continue
 		}

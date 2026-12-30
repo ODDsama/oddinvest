@@ -131,9 +131,12 @@ export function capitalChartHTML(ctx) {
 // архів.
 const CAL_KEY = "oddinvest.calRange";
 const UNCONFIRMED_DAYS = 90;
-// Гроші резерву чи цілі (kept_in): куди йдуть і де лишились. У розкладку їм не
-// можна — вони записались би туди вдруге.
-const KEPT = { reserve: ["у резерв", "у резерві"], goal: ["у ціль", "у цілі"] };
+// Гроші резерву чи цілі й те, на що фонд докупив сертифікати сам (kept_in): куди
+// йдуть і де лишились. У розкладку їм не можна — вони записались би туди вдруге.
+const KEPT = {
+  reserve: ["у резерв", "у резерві"], goal: ["у ціль", "у цілі"],
+  fund: ["в сертифікати", "у сертифікатах"],
+};
 const calRange = () => pref(CAL_KEY, ["ahead", "past"], "ahead");
 const calQuery = (mode) => {
   const now = today();
@@ -206,7 +209,8 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         + (c.principal && c.principal.amount !== c.amount.amount
           ? `<div class="sub-xs">з них тіло ${fmtMoney(c.principal)}</div>` : "")
         + (c.kept_in ? `<div class="sub-xs">${c.own
-          ? `з них у портфель ${fmtMoney(c.own.amount)}, решта ` : ""}${KEPT[c.kept_in][0]}</div>` : "") },
+          ? `${c.kept_in === "fund" ? "на рахунок" : "з них у портфель"} ${fmtMoney(c.own.amount)}, решта ` : ""}${
+          KEPT[c.kept_in][0]}</div>` : "") },
       // Старі бази можуть іще нести «reinvested» (міграція 0017 зводить
       // його до «received», але дамп, зроблений до неї, — ні), тож читаємо
       // обидва як одне: гроші надійшли.

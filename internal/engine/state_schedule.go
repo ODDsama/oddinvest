@@ -256,10 +256,12 @@ func summarizeIncome(sch schedule, rates fx.Rates, today domain.Date) incomeSumm
 	return out
 }
 
-// Чиї гроші виплати, коли вони не портфельні.
+// Чиї гроші виплати, коли вони не портфельні. keptFund — фонд докупив на них
+// сертифікати сам, і до рахунку вони не дійдуть.
 const (
 	keptReserve = "reserve"
 	keptGoal    = "goal"
+	keptFund    = "fund"
 )
 
 // CalendarItem — виплата розкладу разом із тим, чого сам потік не знає.
@@ -268,9 +270,10 @@ type CalendarItem struct {
 	// Label — назва там, де ключ людині нічого не каже; у паперу порожньо.
 	Label  string
 	Status string // позначка «Отримано»
-	// Kept — скільки з Amount належить резерву чи цілі, KeptIn — кому саме.
-	// Ці гроші там і лишаються (earmark_pool.go), тож розкладати можна лише
-	// решту: інакше вони записались би в резерв удруге.
+	// Kept — скільки з Amount належить резерву чи цілі або вже пішло в
+	// сертифікати, KeptIn — куди саме. Ці гроші там і лишаються (earmark_pool.go,
+	// domain.SplitFundDividend), тож розкладати можна лише решту: інакше вони
+	// записались би вдруге.
 	Kept   int64
 	KeptIn string
 }
@@ -332,6 +335,9 @@ func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]Calen
 	for _, cf := range sch.Cashflow {
 		it := CalendarItem{CashflowItem: cf, Label: state.PayLabel(cf.ISIN),
 			Status: src.statuses[cf.ISIN+"|"+string(cf.Date)]}
+		if spent := cf.Amount.Amount() - cf.OnAccount().Amount(); spent > 0 {
+			it.Kept, it.KeptIn = spent, keptFund
+		}
 		for _, r := range reserve {
 			if r.ISIN == cf.ISIN && r.Date == cf.Date && r.Type == cf.Type {
 				it.Kept, it.KeptIn = r.Amount.Amount(), keptReserve

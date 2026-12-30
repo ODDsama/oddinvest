@@ -2483,9 +2483,11 @@ type ProjectionRow struct {
 }
 
 type NextPayment struct {
-	Date     string `json:"date"` // ISO
-	ISIN     string `json:"isin"`
-	Type     string `json:"type"` // coupon | redemption | early
+	Date string `json:"date"` // ISO
+	ISIN string `json:"isin"`
+	Type string `json:"type"` // coupon | redemption | early
+	// Amount — скільки ляже на рахунок, як PaymentRow.NativeAmount, але у валюті
+	// звітності: «надійде виплата N» — це про рахунок, а не про дохід.
 	Amount   Money  `json:"amount"`
 	Currency string `json:"currency" money:"cur=amount"` // валюта Amount, і після перекладу теж
 	// Label — те саме, що в PaymentRow: див. коментар там.

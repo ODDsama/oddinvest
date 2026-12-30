@@ -243,7 +243,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 			Date:     string(cf.Date),
 			ISIN:     cf.ISIN,
 			Type:     payTypeStr(cf.Type),
-			Amount:   Of(cf.Amount),
+			Amount:   Of(cf.OnAccount()),
 			Currency: cf.Amount.Currency().Code,
 			Label:    PayLabel(cf.ISIN),
 		}

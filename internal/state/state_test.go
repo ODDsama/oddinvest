@@ -506,7 +506,8 @@ func TestDerivePaymentIsWhatReachesTheAccount(t *testing.T) {
 		doc.Calendar[1].NativeAmount.Minor() != 100_00 {
 		t.Errorf("виплати: %+v", doc.Calendar)
 	}
-	if len(doc.TopPayments) != 1 || doc.NextPayment == nil || doc.NextPayment.Date != "2026-08-20" {
+	if len(doc.TopPayments) != 1 || doc.NextPayment == nil || doc.NextPayment.Date != "2026-08-20" ||
+		doc.NextPayment.Amount.Minor() != 4_50 {
 		t.Errorf("найближчі: %+v, наступна %+v", doc.TopPayments, doc.NextPayment)
 	}
 	if doc.MonthIncomingUAH.Minor() != 60_00 {
