@@ -6,6 +6,10 @@
 // пів року?» лишались без відповіді, хоч модель уміє будь-який місяць.
 // Тепер термін вибирають повзунком, а крива показує дорогу до нього.
 //
+// «Кривої капіталу» поруч теж більше НЕМАЄ: до дедлайну її лінії збігались із
+// цими до цента, а відрізнялась вона коридором (навколо «Треба», а не темпу) і
+// тим, що ставила на графік мету й проміжні цілі. Вони тепер тут (marks).
+//
 // АРИФМЕТИКИ ТУТ НЕМАЄ. GET /api/outlook віддає відповідь на кожен місяць
 // тридцяти років, разом із «наросте» й коридором; повзунок лише вибирає
 // точку. Те саме з темпом: і стовпчики, і середнє приходять готовими.
@@ -15,7 +19,7 @@
 // того моменту локальні змінні розділу вже не існують.
 
 import {
-  esc, uah0, cur2, curSym, signedUAH, compact, humanMonths, monthYear, monthShort, pct, plural,
+  esc, uah0, cur2, curSym, signedUAH, compact, dayMonth, humanMonths, monthYear, monthShort, pct, plural,
   outsideUAH, TODAY_FX,
 } from "../format.js";
 import { KIND_GROUP } from "../constants.js";
@@ -46,16 +50,18 @@ const LABEL_STEP = { 12: 3, 24: 6, 36: 12, 60: 12, 120: 24, 180: 36, 240: 48, 36
 const C_ACTUAL = "var(--oi-series-invested)";
 const C_PLAN = "var(--oi-series-plan)";
 const C_PUT = "var(--oi-series-neutral)";
+const C_MARK = "var(--oi-text)";
 
 let data = null;   // відповідь /api/outlook
 let month = DEFAULT_MONTHS;
 let view = "total"; // розріз графіка капіталу: total | currency | kind | origin
 let rootEl = null; // розділ у DOM — щоб рух повзунка знав, що оновлювати
 let incomeGoal = 0; // цільовий місячний дохід (independence.target_uah) — лінія на графіку доходу
+let sums = [];     // мета й датовані проміжні цілі: [{month, date, label, value, goal}]
 
 const hasPace = () => !!data && !data.why;
 // Без темпу лінія плану стоїть на самих джерелах доходу, без внеску під мету:
-// інше число, ніж «за планом» на «Кривій капіталу» поруч, — тож і назва інша.
+// інше число, ніж «за планом» поруч із темпом, — тож і назва інша.
 const planName = () => (hasPace() ? "за планом" : "за планом доходу");
 const spanOf = (m) => SPANS.find((s) => s >= m) || SPANS[SPANS.length - 1];
 const maxMonth = () => data.points.length - 1;
@@ -156,11 +162,41 @@ function readoutHTML() {
   </div>`;
 }
 
+// ---------- мета й проміжні цілі ----------
+//
+// Точка «сума на дату»: лінія над нею — встигаєш. Суму міряють капіталом без
+// резерву й цілей накопичення, тож на «Усіх грошах» точок немає: там лінія
+// вища на відкладене й проходила б над метою раніше, ніж та збереться. У
+// розрізах смугами їм теж нема місця.
+
+/** Мета й проміжні цілі зі зведення. Без дати ставити точку нема куди — такі
+ *  показує картка «Проміжні цілі»; мета без дедлайну прогнозу не має зовсім. */
+function sumsOf(s) {
+  const f = s.forecast || {};
+  return [
+    f.goal_amount > 0 && f.months > 0
+      && { month: f.months, date: f.date, label: "Мета", value: f.goal_amount, goal: true },
+    ...(s.capital_milestones || []).filter((m) => m.months_left > 0 && m.amount_uah > 0).map((m) =>
+      ({ month: m.months_left, date: m.due_date, label: m.name || "Проміжна ціль", value: m.amount_uah })),
+  ].filter(Boolean);
+}
+
+/** Ті з них, що видно у вікні: мета за його краєм лише сплющила б лінію. */
+const marks = () => (view === "total" && data.scope !== "all"
+  ? sums.filter((m) => m.month <= windowEnd()) : []);
+
+function marksLabel() {
+  const goal = marks().some((m) => m.goal), rest = marks().some((m) => !m.goal);
+  return goal && rest ? "мета й проміжні цілі" : goal ? "мета" : rest ? "проміжні цілі" : "";
+}
+
+const windowEnd = () => Math.min(spanOf(month), maxMonth());
+
 /** Точки й підписи осі для вікна, що вміщує вибраний термін. Спільне для
  *  обох графіків: вони стоять один під одним на тому самому повзунку, і
  *  різні вікна читались би як різні терміни. */
 function windowPts() {
-  const n = Math.min(spanOf(month), maxMonth());
+  const n = windowEnd();
   const pts = data.points.slice(0, n + 1);
   const step = LABEL_STEP[spanOf(month)] || 60;
   return { pts, labels: pts.map((p) => (p.month > 0 && p.month % step === 0 ? span(p.month) : "")) };
@@ -181,7 +217,11 @@ function drawChart(w, h) {
     : [{ color: C_PLAN, values: pts.map((p) => p.plan) }];
   const bands = hasPace()
     ? { lo: pts.map((p) => p.low), hi: pts.map((p) => p.high) } : {};
-  return svgBandLine(labels, bands, lines, 0, { W: w, H: h, hits: true, mark: month });
+  const goal = (marks().find((m) => m.goal) || {}).value || 0;
+  return svgBandLine(labels, bands, lines, goal, {
+    W: w, H: h, hits: true, mark: month,
+    dots: marks().map((m) => ({ i: m.month, v: m.value, color: C_MARK })),
+  });
 }
 
 const tipRow = (color, label, v) =>
@@ -195,9 +235,13 @@ function tipHTML(i) {
     return head + bandsOf().map((b) => tipRow(bandLook(b).color, bandLook(b).label, b.values[i])).join("")
       + `<div class="r tot"><span>Разом</span><b>${uah0(hasPace() ? p.amount : p.plan)}</b></div>`;
   }
-  if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan);
+  // Точка ширша за свій місяць: на десяти роках місяць — три пікселі, і
+  // влучити рівно в нього пальцем не вийде.
+  const near = marks().filter((m) => Math.abs(m.month - i) <= windowEnd() / 60)
+    .map((m) => tipRow(C_MARK, `${m.label} · ${dayMonth(m.date)}`, m.value)).join("");
+  if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan) + near;
   return head + tipRow(C_ACTUAL, "за темпом", p.amount)
-    + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "старт і внески", p.contributed);
+    + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "старт і внески", p.contributed) + near;
 }
 
 function legendHTML() {
@@ -209,6 +253,7 @@ function legendHTML() {
     { color: C_PLAN, label: planName() },
     hasPace() && { color: C_PUT, label: "старт і внески" },
     hasPace() && { color: C_ACTUAL, label: "коридор ринку", faint: true },
+    marksLabel() && { color: C_MARK, label: marksLabel() },
   ]);
 }
 
@@ -351,6 +396,7 @@ function setMonth(m) {
   const put = (sel, html) => { const el = rootEl.querySelector(sel); if (el) el.innerHTML = html; };
   put("[data-outlook-read]", readoutHTML());
   put("[data-income-read]", incomeReadHTML());
+  if (redraw) put("[data-outlook-legend]", legendHTML()); // у новому вікні інші точки
   const sliders = rootEl.querySelectorAll('input[name="outlook_months"]');
   sliders.forEach((s) => { if (+s.value !== month) s.value = String(month); });
   sliders.forEach((s) => {
@@ -436,6 +482,7 @@ export function outlookHTML(ctx, d) {
   month = Math.max(1, Math.min(maxMonth(), Number(pref(KEY, null, "")) || DEFAULT_MONTHS));
   view = pref(VIEW_KEY, VIEWS.map((x) => x.v), "total");
   incomeGoal = Number(((ctx.summary || {}).independence || {}).target_uah) || 0;
+  sums = sumsOf(ctx.summary || {});
   const hasIncome = data.points.some((p) => p.income > 0 || p.income_plan > 0);
   return {
     forecast: forecastCardHTML(ctx),

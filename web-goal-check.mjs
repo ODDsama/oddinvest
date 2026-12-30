@@ -1,0 +1,57 @@
+// Чи каже сторінка мети те, що є, у кожному стані. Тільки для CI й `make ui`.
+//
+// Та сама лінія прогнозу стоїть то на темпі, то на плані доходу, то на внеску,
+// підібраному під саму мету, — і зветься щоразу інакше. Підписи, легенди й
+// посилання тут — звичайні рядки: синтаксису вони не ламають, а «План: 292 тис.»
+// при плані на девʼять відсотків потрібного прожив пів року.
+//
+// Дані вигадані. Файл лежить у корені репозиторію, а не поруч із модулями, з
+// тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається
+// в бінарник директивою `//go:embed web`.
+
+import { goal } from "./internal/api/web/js/views/plan-view.js";
+
+const row = (key, more) => ({ key, label: key, by_currency: [], amount: 300000, goal_pct: 30,
+  goal_months: 80, goal_date: "2033-08-15", required_total_monthly: 20000, ...more });
+
+// Мета мільйон за три роки: план дає 2 000 із потрібних 20 000, у папери йде 5 000.
+const summary = (more = {}) => ({
+  plan_provides_uah: 2000, actual_monthly_uah: 6000, actual_invest_monthly_uah: 5000, actual_months: 6,
+  forecast: { date: "2029-12-31", months: 36, goal_amount: 1000000, contrib_plan: 18000,
+    rows: [row("realistic"), row("actual", { contrib_monthly: 5000 })],
+    curve: { step_months: 3, points: [{ month: 0, plan: 100000, actual: 100000 }, { month: 36, plan: 1000000, actual: 300000 }] } },
+  capital_milestones: [{ id: 1, name: "Перша сходинка", amount_uah: 200000, amount_native: 200000, currency: "UAH",
+    due_date: "2027-12-31", months_left: 12, done_pct: 50, plan_months: 60, plan_date: "2031-12-31", actual_months: 20, actual_date: "2028-08-31" }],
+  income_12m: [{ month: "2027-02", amount: 900 }],
+  ...more,
+});
+
+const outlook = (more = {}) => ({
+  scope: "portfolio", start: 100000, sleeves: [], pace: { monthly: 6000, invest: 5000, aside: 1000, months: 6, bars: [] },
+  points: Array.from({ length: 361 }, (_, m) => ({ month: m, date: `${2026 + Math.floor((m + 11) / 12)}-${String((m + 11) % 12 + 1).padStart(2, "0")}-28`,
+    amount: 100000 + m * 5500, contributed: 100000 + m * 5000, gain: m * 500, low: 1, high: 2, plan: 100000 + m * 25000, income: m, income_plan: m * 4 })),
+  ...more,
+});
+
+/** Сторінка так, як її збирає goal(): HTML і видимий текст. */
+async function page(s, o) {
+  const main = { innerHTML: "", querySelectorAll: () => [] };
+  await goal({ summary: s, soft: async (path) => (path.startsWith("outlook") ? o
+    : path === "goal-shift" ? { now: { state: "date", month: "2033-08-01" }, rows: [] } : null) }, main);
+  return { html: main.innerHTML, text: main.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ") };
+}
+
+const bad = [];
+const has = (what, p, want) => { if (!p.text.includes(want)) bad.push(`${what}: немає «${want}»`); };
+const not = (what, p, no) => { if (p.text.includes(no)) bad.push(`${what}: є «${no}»`); };
+
+const full = await page(summary(), outlook());
+const order = ["План", "Чи зсувається дата мети", "Скільки треба вносити", "Проміжні цілі", "Прогноз капіталу", "Пасивний дохід"];
+const at = order.map((t) => full.html.search(new RegExp(`<h2[^>]*>\\s*(<span>)?${t}`)));
+if (at.some((x, i) => x < 0 || i && x < at[i - 1])) bad.push(`порядок карток: ${order.map((t, i) => `${t} ${at[i]}`).join(", ")}`);
+for (const gone of ["Крива капіталу", "Дохід по місяцях"]) not("сторінка мети", full, gone);
+has("прогноз", full, "мета й проміжні цілі");
+not("«Усі гроші»", await page(summary(), outlook({ scope: "all" })), "мета й проміжні цілі");
+
+if (bad.length) console.log(`СТОРІНКА МЕТИ:\n  ${bad.join("\n  ")}`);
+process.exit(bad.length ? 1 : 0);

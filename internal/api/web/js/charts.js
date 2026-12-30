@@ -295,7 +295,7 @@ export function svgLine(xlabels, series, {
  *  смуги влучання під підказку; mark — індекс вибраної точки: вертикаль і
  *  кружок на ПЕРШІЙ лінії. areas: [{color, values}] — складені смуги під
  *  лініями: розріз тієї самої загальної лінії (за валютами, за видами).
- *  Усе типово вимкнене, тож «Крива капіталу» малюється як малювалась.
+ *  Усе типово вимкнене.
  *
  *  Смуги тут БЕЗ tabindex, на відміну від svgLine, і це не недогляд: точок
  *  у прогнозі до 361, і стільки зупинок Tab зробили б сторінку
@@ -317,8 +317,7 @@ export function svgBandLine(xlabels, bands, lines, goal, {
   }
   // Ціль входить у масштаб: інакше лінія цілі вилітала б за полотно, і
   // «не дотягуємо» виглядало б як «дотягуємо».
-  // dots — окремі точки {i, v}; i дробове, бо дата точки не мусить збігтися
-  // з кроком кривої.
+  // dots — окремі точки {i, v, color}: «сума на дату», а не точка лінії.
   const all = lines.flatMap((s) => s.values)
     .concat(bands.hi || [], [goal || 0], areas.length ? base : [], dots.map((d) => d.v));
   const scale = niceScale(all, { zero: true, parts: axisParts(H) });
@@ -341,7 +340,8 @@ export function svgBandLine(xlabels, bands, lines, goal, {
   }
   if (goal > 0) {
     const y = Y(goal).toFixed(1);
-    out += `<line x1="${Pl}" y1="${y}" x2="${W - Pr}" y2="${y}" stroke="${GRID}"`
+    // Не GRID: лінію цілі підписано в легенді, а сіткою вона губилась.
+    out += `<line x1="${Pl}" y1="${y}" x2="${W - Pr}" y2="${y}" stroke="var(--oi-muted)"`
       + ` stroke-width="1" stroke-dasharray="2 4"/>`;
   }
   out += lines.map((s) =>
@@ -353,7 +353,7 @@ export function svgBandLine(xlabels, bands, lines, goal, {
     : "").join("");
 
   out += dots.map((d) => `<circle cx="${X(d.i).toFixed(1)}" cy="${Y(d.v).toFixed(1)}" r="4"`
-    + ` fill="var(--oi-accent)" stroke="var(--oi-surface)" stroke-width="1.5"/>`).join("");
+    + ` fill="${d.color || "var(--oi-accent)"}" stroke="var(--oi-surface)" stroke-width="1.5"/>`).join("");
 
   // split — межа між тим, що було, і прогнозом.
   if (split >= 0 && split < n) {

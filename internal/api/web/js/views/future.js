@@ -1,6 +1,5 @@
 // Картки «куди це йде»: календар майбутніх виплат зі статусами, пасивний
-// дохід, проєкції капіталу, крива й декумуляція. Спільне в них те, що
-// жодне число тут ще не сталось.
+// дохід і декумуляція. Спільне в них те, що жодне число тут ще не сталось.
 //
 // Окремої вкладки «Майбутнє» більше НЕМАЄ — розділ злився з «Планом»
 // (див. пояснення нижче, при calendarPlaceholderHTML). Файл лишається
@@ -10,11 +9,9 @@ import {
   esc, today, dayShift, dayMonth, humanMonths, monthYear, monthYearGen, plural,
   uah0, uah2 as fmtUAH, money as fmtMoney, TODAY_FX,
 } from "../format.js";
-import { eq } from "../currency.js";
 import { infoBtn } from "../info.js";
-import { needsSetting, legend } from "../components.js";
+import { needsSetting } from "../components.js";
 import { routeFor } from "../routes.js";
-import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS, PAY_NEAR_DAYS } from "../constants.js";
 import { opsGrid } from "../grid.js";
 import { failed, applyAll } from "../forms.js";
@@ -23,78 +20,14 @@ import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
 
-// Дохід по місяцях: коли саме надійдуть купони й погашення на рік наперед.
-export function income12mChartHTML(ctx) {
-  const inc = (ctx.summary || {}).income_12m || [];
-  if (!inc.some((m) => m.amount > 0)) return "";
-  return `<div class="card"><h4>Дохід по місяцях ${infoBtn("income12m")}</h4>
-    ${fluid((w, h) => svgBars(
-      inc.map((m) => ({ label: m.month.slice(5), value: m.amount, color: "var(--oi-series-nominal)" })),
-      { W: w, H: h }))}
-    <div class="sub">Купони + погашення на рік наперед (${eq()}).</div></div>`;
-}
-
-// Крива капіталу до дедлайну.
+// ---------- ДВА ГРАФІКИ, ЯКИХ ТУТ БІЛЬШЕ НЕМАЄ ----------
 //
-// Доти тут була лінія по чотирьох точках (1/3/5/10 років) — тих самих, що
-// в таблиці нижче. Вона казала, ЧИМ усе скінчиться, і мовчала про те, коли
-// саме траєкторія розходиться з планом. А розходиться вона не рівномірно:
-// перші роки будуються з фактичного календаря виплат, тож мають форму,
-// якої в сухому складному відсотку немає.
-//
-// Тепер помісячна крива з бекенда: коридор між песимістичним і
-// оптимістичним, план посередині, пунктиром — фактичний темп, і
-// горизонтальна лінія цілі. Розрив між планом і фактом тут видно як
-// відстань, а не як два числа в різних рядках.
-//
-// Запасний варіант лишається: старі бекенди кривої не надсилають, і
-// картка не мусить показувати порожньо.
-export function capitalChartHTML(ctx) {
-  const s = ctx.summary || {};
-  const curve = (s.forecast || {}).curve;
-  if (curve && (curve.points || []).length > 1) {
-    const pts = curve.points;
-    const has = (k) => pts.some((p) => (p[k] || 0) > 0);
-    // Мітки лише на роках: 14 підписів на 320 пікселів злипаються в
-    // сіру смугу, а рік — та одиниця, у якій читають горизонт.
-    const labels = pts.map((p) => p.month % 12 === 0 ? `${p.month / 12}р` : "");
-    const lines = [{ color: "var(--oi-series-invested)", values: pts.map((p) => p.plan) }];
-    if (has("actual")) {
-      lines.push({ color: "var(--oi-series-neutral)", values: pts.map((p) => p.actual), dash: "5 3" });
-    }
-    const bands = has("optimistic") && has("pessimistic")
-      ? { lo: pts.map((p) => p.pessimistic), hi: pts.map((p) => p.optimistic) } : {};
-    // Проміжні цілі — точками «сума на дату»: крива над точкою означає
-    // «встигаєш». Лише датовані й у межах горизонту кривої — решту нема де
-    // поставити; їх показує картка «Проміжні цілі».
-    const last = pts[pts.length - 1].month;
-    const dots = (s.capital_milestones || [])
-      .filter((m) => m.months_left > 0 && m.months_left <= last && m.amount_uah > 0)
-      .map((m) => ({ i: m.months_left / curve.step_months, v: m.amount_uah }));
-    return `<div class="card"><h4>Крива капіталу ${infoBtn("capitalCurve")}</h4>
-      ${fluid((w, h) => svgBandLine(labels, bands, lines, curve.goal_uah || 0, { W: w, H: h, dots }))}
-      ${legend([
-        { color: "var(--oi-series-invested)", label: "за планом" },
-        has("actual") && { color: "var(--oi-series-neutral)", label: "за фактом" },
-        bands.lo && { color: "var(--oi-series-invested)", label: "коридор ринку", faint: true },
-        curve.goal_uah > 0 && { color: "var(--oi-muted)", label: "мета" },
-        dots.length > 0 && { color: "var(--oi-accent)", label: "проміжні цілі" },
-      ])}
-      <div class="sub-xs">Суми ${TODAY_FX}, до дедлайну мети. Крок ${curve.step_months} міс.</div></div>`;
-  }
-  // Запасний вигляд для старого бекенда: ті самі чотири точки.
-  const proj = s.projection || [];
-  if (!proj.length) return "";
-  return `<div class="card"><h4>Крива капіталу ${infoBtn("capitalCurve")}</h4>
-    ${fluid((w, h) => svgLine(proj.map((p) => p.years + "р"), [
-      { color: "var(--oi-series-neutral)", values: proj.map((p) => p.contributed) },
-      { color: "var(--oi-series-invested)", values: proj.map((p) => p.with_reinvest) },
-    ], { W: w, H: h, zero: true, label: "Крива капіталу" }))}
-    ${legend([
-      { color: "var(--oi-series-neutral)", label: "внесено" },
-      { color: "var(--oi-series-invested)", label: "з реінвестом" },
-    ])}</div>`;
-}
+// «Крива капіталу» — до дедлайну ті самі лінії, що на «Прогнозі капіталу»
+// (views/outlook.js), лише рідшими точками; мета й проміжні цілі тепер стоять
+// там. «Дохід по місяцях» — виплати на рік наперед, які показують «Зарплата з
+// портфеля» й «Календар виплат»; тут вони ще й рахували поверненням для
+// реінвесту тіло вкладу резерву. Поля forecast.curve та income_12m у документі
+// стану лишились: перше читають важелі під метою, обидва — контракт.
 
 // ---------- ПРОЄКЦІЇ ----------
 //
@@ -105,8 +38,7 @@ export function capitalChartHTML(ctx) {
 // ті самі серії, та сама модель, і на роках старої таблиці ті самі числа
 // (engine/outlook_test.go це тримає).
 //
-// Поле projection у документі стану лишилось: його читають картка доходу
-// нижче й запасний вигляд «Кривої капіталу» вище.
+// Поле projection у документі стану лишилось: його читає картка доходу нижче.
 
 // ---------- КАЛЕНДАР ----------
 

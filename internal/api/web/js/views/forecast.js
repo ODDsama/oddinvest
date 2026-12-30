@@ -200,9 +200,14 @@ export function goalsHTML(ctx) {
       f.glide_years > 0 ? ` → сповзають до довгострокових за ${humanMonths(Math.round(f.glide_years * 12))}` : ""}</div>` : ""}
     <div class="sub-xs">Суми — ${TODAY_FX}: знецінення гривні вже враховане всередині
       моделі, тож із сьогоднішніми витратами їх можна порівнювати прямо.</div>`;
+  // Самі важелі стоять у «Політиці», поруч із припущеннями, які вони крутять;
+  // питання ж виникає тут.
+  const levers = ((s.sensitivity || {}).rows || []).length
+    ? `<div class="sub-xs mt-sm"><a class="lnk" href="${routeFor("policy/assumptions/main/levers")}">Що
+      зрушить мету</a> — внесок, ставка, курс і дедлайн по одному.</div>` : "";
   return `<div class="card" id="fcCard"><h2 class="h-row">
     <span>${asPayment ? "Скільки треба вносити" : "Скільки буде на дедлайн"} ${infoBtn("forecast")}</span></h2>
-    ${head}${range}${marketRows}${holdBlock}${planBlock}${actualBlock}</div>`;
+    ${head}${range}${marketRows}${holdBlock}${planBlock}${actualBlock}${levers}</div>`;
 }
 
 // ---------- «Що як»: який важіль наскільки зрушує ціль ----------
@@ -303,7 +308,7 @@ export function sensitivityHTML(ctx) {
       ${items}</div>`;
   }).join("");
 
-  return `<div class="card"><h2 class="h-row"><span>Що зрушить мету ${infoBtn("sensitivity")}</span></h2>
+  return `<div class="card"><h2 class="h-row" id="levers"><span>Що зрушить мету ${infoBtn("sensitivity")}</span></h2>
     <div class="sub">Один вхід за раз, ${esc(baseFrom)} ${uah0(s.base_contrib_uah)}/міс.
       Зараз мета ${esc(baseWhen)} — ${(s.base_goal_pct || 0).toFixed(0)}% на дедлайн.</div>
     <div class="sub-xs mb">Це наслідки припущень, а не поради: рядки не

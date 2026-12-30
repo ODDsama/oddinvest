@@ -34,8 +34,7 @@ import { infoBtn } from "../info.js";
 import { wireDisclosures } from "../disclosure.js";
 import { sym } from "../currency.js";
 import {
-  income12mChartHTML, capitalChartHTML, incomeHTML, drawdownHTML,
-  renderCalendar, calendarPlaceholderHTML,
+  incomeHTML, drawdownHTML, renderCalendar, calendarPlaceholderHTML,
 } from "./future.js";
 import { goalsHTML } from "./forecast.js";
 import { goalShiftHTML } from "./goal-shift.js";
@@ -111,19 +110,16 @@ export async function goal(ctx, main) {
     ctx.soft("plan", null), ctx.soft(`outlook?scope=${outlookScope()}`, null),
     ctx.soft("goal-shift", null),
   ]);
-  // «Пасивний дохід» стоїть одразу під прогнозом капіталу, а не над
-  // графіками, як доти: обидва ходять за одним повзунком терміну, і між
-  // ними не має бути чужих карток.
+  // Порядок — від «чи виводить план на мету» й «коли» до «що для цього треба»;
+  // далі, яким шляхом це йде. «Пасивний дохід» стоїть одразу під прогнозом
+  // капіталу: обидва ходять за одним повзунком терміну, і між ними не має бути
+  // чужих карток.
   const o = outlookHTML(ctx, outlook);
   main.innerHTML = `
     ${planVerdictHTML(ctx, timeline)}
-    ${goalsHTML(ctx)}
     ${goalShiftHTML(shift)}
+    ${goalsHTML(ctx)}
     ${milestonesHTML(ctx, shift)}
-    <div class="chart-grid">
-      ${income12mChartHTML(ctx)}
-      ${capitalChartHTML(ctx)}
-    </div>
     ${o.forecast}
     ${incomeHTML(ctx, o.income)}
     ${o.pace}

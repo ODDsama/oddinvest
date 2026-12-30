@@ -70,6 +70,7 @@ ui:
 	node web-money-check.mjs
 	node web-records-check.mjs
 	node web-forms-check.mjs
+	node web-goal-check.mjs
 	@$(MAKE) --no-print-directory ui-kit-boundary
 	@$(MAKE) --no-print-directory date-defaults
 
