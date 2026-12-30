@@ -38,9 +38,7 @@ type HouseholdRow struct {
 	NetWorthUAH state.Money `json:"net_worth_uah"`
 	USDSharePct float64     `json:"usd_share_pct"`
 	EURSharePct float64     `json:"eur_share_pct"`
-	// Delta — рух за 30 днів. У підсумку — лише коли він є в кожного
-	// непорожнього портфеля й від ОДНІЄЇ дати: інакше приріст складався б
-	// із вікон різної довжини.
+	// Delta — рух за 30 днів; порожньо — записів у портфелі ще немає.
 	Delta *state.CapitalDelta `json:"delta,omitempty"`
 }
 
@@ -151,18 +149,13 @@ func householdTotal(rows []HouseholdRow, total int64) HouseholdRow {
 	uah := func(v int64) state.Money { return state.Minor(v, money.UAH) }
 	var net, from, contrib int64
 	var usd, eur float64
-	since, comparable := "", true
+	since := ""
 	for _, r := range rows {
 		net += r.NetWorthUAH.Minor()
 		usd += r.USDSharePct * float64(r.CapitalUAH.Minor())
 		eur += r.EURSharePct * float64(r.CapitalUAH.Minor())
-		switch d := r.Delta; {
-		case d == nil:
-			// Порожній портфель порівнянню не заважає: руху в ньому нема.
-			comparable = comparable && r.CapitalUAH.IsZero()
-		case since != "" && since != d.FromDate:
-			comparable = false
-		default:
+		if d := r.Delta; d != nil {
+			// Початок в усіх той самий: рівно 30 днів тому (state_delta.go).
 			since = d.FromDate
 			from += d.FromUAH.Minor()
 			contrib += d.ContribUAH.Minor()
@@ -173,7 +166,7 @@ func householdTotal(rows []HouseholdRow, total int64) HouseholdRow {
 		out.USDSharePct = domain.Round2(usd / float64(total))
 		out.EURSharePct = domain.Round2(eur / float64(total))
 	}
-	if comparable && since != "" {
+	if since != "" {
 		out.Delta = &state.CapitalDelta{FromDate: since, FromUAH: uah(from),
 			DeltaUAH: uah(total - from), ContribUAH: uah(contrib)}
 		if from > 0 {
