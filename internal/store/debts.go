@@ -94,17 +94,18 @@ func (s *Store) UpdateDebt(ctx context.Context, d domain.Debt) error {
 // Погашений борг видаляється НЕ ЦИМ шляхом: у нього є closed_date, і
 // закрити борг — не те саме, що стерти, ніби його не було.
 func (s *Store) DeleteDebt(ctx context.Context, id int64) error {
-	for _, c := range []struct{ q, what string }{
-		{`SELECT COUNT(*) FROM debt_ops WHERE debt_id=? AND portfolio_id=?`, "рухів"},
-		{`SELECT COUNT(*) FROM debt_marks WHERE debt_id=? AND portfolio_id=?`, "звірок"},
-		{`SELECT COUNT(*) FROM debts WHERE card_id=? AND portfolio_id=?`, "прив'язаних розстрочок"},
+	for _, c := range []struct{ q, one, few, many, it string }{
+		{`SELECT COUNT(*) FROM debt_ops WHERE debt_id=? AND portfolio_id=?`, "рух", "рухи", "рухів", "його"},
+		{`SELECT COUNT(*) FROM debt_marks WHERE debt_id=? AND portfolio_id=?`, "звірка", "звірки", "звірок", "її"},
+		{`SELECT COUNT(*) FROM debts WHERE card_id=? AND portfolio_id=?`,
+			"привʼязана розстрочка", "привʼязані розстрочки", "привʼязаних розстрочок", "її"},
 	} {
 		var used int
 		if err := s.db.QueryRowContext(ctx, c.q, id, s.pid).Scan(&used); err != nil {
 			return err
 		}
 		if used > 0 {
-			return fmt.Errorf("під боргом %d %s — спершу видали їх або познач борг погашеним", used, c.what)
+			return fmt.Errorf("під боргом %s або познач борг погашеним", blocked(used, c.one, c.few, c.many, c.it))
 		}
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM debts WHERE id=? AND portfolio_id=?`, id, s.pid)
@@ -241,7 +242,7 @@ func (s *Store) UpdateDebtMark(ctx context.Context, m domain.DebtMark) error {
 		date=?, balance=?, statement_due=?, non_grace=?, note=? WHERE id=? AND portfolio_id=?`,
 		string(m.Date), m.Balance, m.StatementDue, m.NonGrace, m.Note, m.ID, s.pid)
 	if err != nil {
-		return err
+		return taken(err, fmt.Sprintf("звірка на %s уже є", m.Date))
 	}
 	return affectedOne(res, "звірка боргу")
 }

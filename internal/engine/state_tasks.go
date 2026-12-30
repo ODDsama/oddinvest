@@ -334,7 +334,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		if r.FillNowUAH.Cmp(r.GapUAH) >= 0 {
 			why = fmt.Sprintf("Це все, чого бракує до цілі — %s, тобто %d %s витрат.",
 				mt.uah(r.TargetUAH.Major()), int(r.TargetMonths),
-				Plural(int(r.TargetMonths), "місяць", "місяці", "місяців"))
+				domain.Plural(int(r.TargetMonths), "місяць", "місяці", "місяців"))
 		}
 		// У ЯКІЙ ФОРМІ — те, чого задачі бракувало. Стеля каже, СКІЛЬКИ
 		// відкласти; драбина доступу додає, у що саме, і порядок тут не
@@ -360,7 +360,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				"потрібно ≈%d %s. Якщо банк такого строку не дає, бери довший — "+
 				"тоді ближчий місяць лишиться на готівці, а драбина зсунеться.",
 				int(r.NextRungMonths),
-				Plural(int(r.NextRungMonths), "місяць", "місяці", "місяців"))
+				domain.Plural(int(r.NextRungMonths), "місяць", "місяці", "місяців"))
 		}
 		add(state.Task{
 			ID: "reserve-fill", Sev: sevNow, Rank: 10, Kind: "reserve",
@@ -591,7 +591,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		add(state.Task{
 			ID: "fund-price-stale:" + f.Fund, Sev: sevWatch, Rank: 25, Kind: "fund",
 			Title: fmt.Sprintf("%s: ціну не позначали %d %s", f.Fund, days,
-				Plural(days, "день", "дні", "днів")),
+				domain.Plural(days, "день", "дні", "днів")),
 			Why: "Вартість позиції й її дохідність рахуються за цією ціною. " +
 				"Доки її не оновити, зростання фонду лишається невидимим.",
 			When: dayMonth(domain.Date(f.LastPriceDate)),
@@ -635,7 +635,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	if over := overLimits(doc); len(over) > 0 {
 		add(state.Task{
 			ID: "conc", Sev: sevWatch, Rank: 10,
-			Title: fmt.Sprintf("%d %s", len(over), Plural(len(over),
+			Title: fmt.Sprintf("%d %s", len(over), domain.Plural(len(over),
 				"ліміт перевищено", "ліміти перевищено", "лімітів перевищено")),
 			// Спостереження, а не заборона — рівно як каже коментар до
 			// ConcentrationRow: ліміт може бути порушений із причин, яких
@@ -656,7 +656,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		add(state.Task{
 			ID: "nbu", Sev: sevWatch, Rank: 20,
 			Title: fmt.Sprintf("Довідник НБУ не оновлювався %d %s", d,
-				Plural(d, "день", "дні", "днів")),
+				domain.Plural(d, "день", "дні", "днів")),
 			Why: "Ставки й графіки виплат можуть бути несвіжі.",
 			// Дії немає: кнопка оновлення стоїть у шапці вебу й видима з
 			// будь-якої сторінки, а в Home Assistant її натискає розклад.
@@ -672,7 +672,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		add(state.Task{
 			ID: "nbu-skip", Sev: sevWatch, Rank: 21,
 			Title: fmt.Sprintf("Довідник НБУ: %d %s не розібрано", n,
-				Plural(n, "запис", "записи", "записів")),
+				domain.Plural(n, "запис", "записи", "записів")),
 			Why: "Ці папери з останнього оновлення довідника пропущено — їхніх ставок і " +
 				"графіків виплат немає. Решта довідника оновилась. " + src.nbuSkipped,
 		})
@@ -688,7 +688,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			add(state.Task{
 				ID: "fx-stale", Sev: sevWatch, Rank: 19,
 				Title: fmt.Sprintf("Курс НБУ не оновлювався %d %s", d,
-					Plural(d, "день", "дні", "днів")),
+					domain.Plural(d, "день", "дні", "днів")),
 				Why: fmt.Sprintf("Усі гривневі еквіваленти рахуються за курсом від %s.",
 					src.ratesAsOf),
 			})
@@ -757,7 +757,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		if d := daysBetween(src.backupAt, today); d >= backupStaleDays {
 			add(state.Task{
 				ID: "backup-stale", Sev: sevWatch, Rank: 18,
-				Title: fmt.Sprintf("Бекап не записувався %d %s", d, Plural(d, "день", "дні", "днів")),
+				Title: fmt.Sprintf("Бекап не записувався %d %s", d, domain.Plural(d, "день", "дні", "днів")),
 				Why: fmt.Sprintf("Останній дамп — %s. Добовий прогін його не записав: "+
 					"причина в журналі сервісу (journalctl -u oddinvestd).", src.backupAt),
 			})
@@ -1001,7 +1001,7 @@ func unconfirmedTask(src *sources, today domain.Date) (state.Task, bool) {
 	return state.Task{
 		ID: "pay-confirm", Sev: sevNow, Rank: 40,
 		Title: fmt.Sprintf("%d %s без відмітки", n,
-			Plural(n, "виплата", "виплати", "виплат")),
+			domain.Plural(n, "виплата", "виплати", "виплат")),
 		// Не «помічник не бачить цих грошей»: минула дата зараховується
 		// отриманою сама (domain.Arrived). Відмітка тут — звірка з
 		// випискою, і саме про неї задача.
@@ -1144,7 +1144,7 @@ func maturingDepositTask(src *sources, today domain.Date) (state.Task, bool) {
 		Title: fmt.Sprintf("Вклад %s гаситься", best.Bank),
 		Why:   "Тіло повернеться на рахунок — варто вирішити наперед, куди воно піде.",
 		When: fmt.Sprintf("%s · %d %s", dayMonth(best.MaturityDate), bestDays,
-			Plural(bestDays, "день", "дні", "днів")),
+			domain.Plural(bestDays, "день", "дні", "днів")),
 		Action: actReviewDeposit,
 		Ref:    best.SyntheticISIN(),
 	}, true
@@ -1181,7 +1181,7 @@ func fundWindowTask(src *sources, today domain.Date) (state.Task, bool) {
 		Title: fmt.Sprintf("%s: вікно купівлі закривається", name),
 		Why:   "Після цієї дати фонд перестане з'являтись у порадах.",
 		When: fmt.Sprintf("%s · %d %s", dayMonth(until), bestDays,
-			Plural(bestDays, "день", "дні", "днів")),
+			domain.Plural(bestDays, "день", "дні", "днів")),
 		Action: actSeeSuggest,
 	}, true
 }
@@ -1422,7 +1422,8 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 		if st.MarkAgeDays > cardMarkStaleDays {
 			out = append(out, state.Task{
 				ID: "card-mark-stale-" + d.Name, Sev: sevWatch, Rank: 20, Kind: "debt",
-				Title: fmt.Sprintf("Звірити «%s»: числам %d днів", d.Name, st.MarkAgeDays),
+				Title: fmt.Sprintf("Звірити «%s»: числам %d %s", d.Name, st.MarkAgeDays,
+					domain.Plural(int(st.MarkAgeDays), "день", "дні", "днів")),
 				Why: "Баланс кредитки рухається щодня. Пороги, «вільно» і черга погашення " +
 					"стоять на цій звірці, тож місячної давнини число — це вже спогад.",
 				Action: actPayCard,

@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
 )
 
 // refName — рядок довідника для пошуку за назвою.
@@ -299,7 +301,8 @@ func (s *Store) DeleteBroker(ctx context.Context, id int64) error {
 		return err
 	}
 	if used > 0 {
-		return fmt.Errorf("брокера використано в %d записах — спершу перенеси їх", used)
+		return fmt.Errorf("брокера використано в %d %s — спершу перенеси все на іншого", used,
+			domain.Plural(used, "записі", "записах", "записах"))
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM brokers WHERE id=? AND portfolio_id=?`, id, s.pid)
 	if err != nil {
@@ -523,7 +526,7 @@ func (s *Store) DeleteFund(ctx context.Context, id int64) error {
 		return err
 	}
 	if used > 0 {
-		return fmt.Errorf("у фонді %d операцій — спершу видали їх", used)
+		return fmt.Errorf("у фонді %s", blocked(used, "операція", "операції", "операцій", "її"))
 	}
 	// Позначки ціни (0034) — так само перешкода, і відмова тут навмисна
 	// замість каскаду. У НПФ історія ЧВОПА йде слідом за ОСТАННІМ рахунком
@@ -538,7 +541,7 @@ func (s *Store) DeleteFund(ctx context.Context, id int64) error {
 		return err
 	}
 	if marked > 0 {
-		return fmt.Errorf("у фонді %d позначок ціни — спершу видали їх", marked)
+		return fmt.Errorf("у фонді %s", blocked(marked, "позначка ціни", "позначки ціни", "позначок ціни", "її"))
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM funds WHERE id=?`, id)
 	if err != nil {

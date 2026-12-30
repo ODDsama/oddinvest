@@ -25,12 +25,7 @@ func (s *Store) offerRef(ctx context.Context, o BuybackOffer) (broker any, isin 
 	return broker, strings.ToUpper(strings.TrimSpace(o.ISIN)), nil
 }
 
-func offerConflict(err error) error {
-	if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-		return fmt.Errorf("цей папір у цього брокера вже відмічено: %w", ErrConflict)
-	}
-	return err
-}
+const offerTaken = "цей папір у цього брокера вже відмічено"
 
 func (s *Store) AddBuybackOffer(ctx context.Context, o BuybackOffer) (int64, error) {
 	broker, isin, err := s.offerRef(ctx, o)
@@ -40,7 +35,7 @@ func (s *Store) AddBuybackOffer(ctx context.Context, o BuybackOffer) (int64, err
 	res, err := s.db.ExecContext(ctx, `INSERT INTO buyback_offers (portfolio_id, broker_id, isin)
 		VALUES (?,?,?)`, s.pid, broker, isin)
 	if err != nil {
-		return 0, offerConflict(err)
+		return 0, taken(err, offerTaken)
 	}
 	return res.LastInsertId()
 }
@@ -53,7 +48,7 @@ func (s *Store) UpdateBuybackOffer(ctx context.Context, o BuybackOffer) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE buyback_offers SET broker_id=?, isin=?
 		WHERE id=? AND portfolio_id=?`, broker, isin, o.ID, s.pid)
 	if err != nil {
-		return offerConflict(err)
+		return taken(err, offerTaken)
 	}
 	return affectedOne(res, "папір без спреду")
 }

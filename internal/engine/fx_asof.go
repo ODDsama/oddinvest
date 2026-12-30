@@ -248,5 +248,5 @@ func (a *asOfRates) Note() string {
 		return ""
 	}
 	return fmt.Sprintf("%d %s без курсу на свою дату — не враховано",
-		a.missing, Plural(a.missing, "рух", "рухи", "рухів"))
+		a.missing, domain.Plural(a.missing, "рух", "рухи", "рухів"))
 }

@@ -171,7 +171,7 @@ func (e *Engine) DevaluationReport(ctx context.Context, now time.Time) (devalRep
 			continue
 		}
 		out.Windows = append(out.Windows, devalWindow{
-			Label: fmt.Sprintf("за %d %s", y, Plural(y, "рік", "роки", "років")),
+			Label: fmt.Sprintf("за %d %s", y, domain.Plural(y, "рік", "роки", "років")),
 			Years: y, Pct: domain.Round2(pct),
 			From: string(oldest.Date), To: string(newest.Date),
 		})

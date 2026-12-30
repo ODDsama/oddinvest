@@ -216,6 +216,31 @@ var ErrIntegrity = errors.New("цілісність БД порушена")
 // сторінку». Гендлер перекладає його в 409.
 var ErrConflict = errors.New("уже існує")
 
+// conflict — ErrConflict одним реченням: із текстом сентинела в кінці
+// «позначка на … уже є: уже існує» казало те саме двічі.
+type conflict string
+
+func (c conflict) Error() string        { return string(c) }
+func (c conflict) Is(target error) bool { return target == ErrConflict }
+
+// taken перекладає порушення UNIQUE на речення what; решту помилок лишає.
+// Рядком, а не типом драйвера, — щоб не тягнути go-sqlite3 у сигнатури заради
+// однієї перевірки: текст SQLite для UNIQUE стабільний десятиліттями.
+func taken(err error, what string) error {
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		return conflict(what)
+	}
+	return err
+}
+
+// blocked — чому запис не видалити: «1 рух — спершу видали його».
+func blocked(n int, one, few, many, it string) string {
+	if n > 1 {
+		it = "їх"
+	}
+	return fmt.Sprintf("%d %s — спершу видали %s", n, domain.Plural(n, one, few, many), it)
+}
+
 // affectedOne перетворює «оновлено 0 рядків» на помилку: без цього PUT чи
 // DELETE за неіснуючим id тихо повертав би успіх. Двокрапка — щоб рід слова не
 // важив: «проміжна ціль не знайдено» читалось як збій.

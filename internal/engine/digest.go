@@ -78,7 +78,7 @@ func (l CashLog) DigestFX(from, today domain.Date, was state.Money, usdThen, eur
 	}
 	if len(moves) > 0 {
 		why = strings.Join(moves, "; ") + ". Пораховано на тому, що лежало " +
-			Plural(len(moves), "в цій валюті", "в цих валютах", "в цих валютах") +
+			domain.Plural(len(moves), "в цій валюті", "в цих валютах", "в цих валютах") +
 			" на початку проміжку; внесене всередині — від дня внеску" + note
 	}
 	return state.Minor(int64(math.Round(total)), report), why

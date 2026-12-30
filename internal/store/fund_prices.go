@@ -122,7 +122,7 @@ func (s *Store) UpdateFundPricePoint(ctx context.Context, p domain.FundPrice) er
 		return err
 	}
 	if busy > 0 {
-		return fmt.Errorf("позначка на %s уже є: %w", d, ErrConflict)
+		return conflict(fmt.Sprintf("позначка на %s уже є", d))
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE fund_prices SET date=?, price_e4=? WHERE id=?`, d, p.Price, p.ID)

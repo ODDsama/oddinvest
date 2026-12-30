@@ -99,7 +99,7 @@ func TestDeleteGoalRefusesWhileOpsExist(t *testing.T) {
 	if err == nil {
 		t.Fatal("ціль із рухом видалилась — журнал пропав би мовчки")
 	}
-	if !strings.Contains(err.Error(), "рухів") {
+	if !strings.Contains(err.Error(), "1 рух ") {
 		t.Errorf("відмова не називає причини: %v", err)
 	}
 	if err := s.DeleteGoalOp(ctx, opID); err != nil {

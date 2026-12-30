@@ -230,7 +230,7 @@ func TestDeleteFundRefusesWithPrices(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.DeleteFund(ctx, id)
-	if err == nil || !strings.Contains(err.Error(), "позначок ціни") {
+	if err == nil || !strings.Contains(err.Error(), "1 позначка ціни") {
 		t.Fatalf("очікували відмову з поясненням, маємо %v", err)
 	}
 }

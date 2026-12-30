@@ -79,7 +79,7 @@ func (s *Server) handleInflation(w http.ResponseWriter, r *http.Request) {
 		out.Note = fmt.Sprintf(
 			"у ряду бракує %d %s (перший — %s): ланцюжок на ньому занижував би інфляцію, "+
 				"тож числа мовчать, поки джоба не долатає дірки",
-			len(gaps), engine.Plural(len(gaps), "місяць", "місяці", "місяців"), gaps[0])
+			len(gaps), domain.Plural(len(gaps), "місяць", "місяці", "місяців"), gaps[0])
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -112,7 +112,7 @@ func (s *Server) handleInflation(w http.ResponseWriter, r *http.Request) {
 		from := engine.FirstAtOrAfter(levels, want)
 		if pct, ok := domain.CPIAnnualPct(levels, from, last.Period); ok && from != "" {
 			out.Windows = append(out.Windows, window{
-				Label: fmt.Sprintf("за %d %s", y, engine.Plural(y, "рік", "роки", "років")),
+				Label: fmt.Sprintf("за %d %s", y, domain.Plural(y, "рік", "роки", "років")),
 				Years: y, Pct: domain.Round2(pct), From: from, To: last.Period,
 			})
 		}

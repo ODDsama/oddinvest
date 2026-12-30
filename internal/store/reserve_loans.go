@@ -32,7 +32,7 @@ func (s *Store) AddReserveLoan(ctx context.Context, l ReserveLoan) (int64, error
 	res, err := s.db.ExecContext(ctx, `INSERT INTO reserve_loans (portfolio_id, op_id, rate_bp, due_date, note)
 		VALUES (?,?,?,?,?)`, s.pid, l.OpID, l.RateBP, l.DueDate, l.Note)
 	if err != nil {
-		return 0, err
+		return 0, taken(err, "це зняття вже позика")
 	}
 	return res.LastInsertId()
 }

@@ -83,7 +83,7 @@ func TestDebtsCRUD(t *testing.T) {
 	// Картку з привʼязаною розстрочкою видалити не можна: разом із нею
 	// пішов би журнал, якого немає більше ніде.
 	err = s.DeleteDebt(ctx, card)
-	if err == nil || !strings.Contains(err.Error(), "розстрочок") {
+	if err == nil || !strings.Contains(err.Error(), "1 привʼязана розстрочка") {
 		t.Fatalf("видалення картки з розстрочкою: %v", err)
 	}
 	if err := s.DeleteDebt(ctx, inCard); err != nil {
@@ -139,7 +139,7 @@ func TestDebtOpsCRUD(t *testing.T) {
 
 	// Борг із рухами не видаляється.
 	if err := s.DeleteDebt(ctx, card); err == nil ||
-		!strings.Contains(err.Error(), "рухів") {
+		!strings.Contains(err.Error(), "3 рухи") {
 		t.Fatalf("видалення боргу з рухами: %v", err)
 	}
 	for _, op := range ops {
@@ -193,7 +193,7 @@ func TestDebtMarkSameDayOverwrites(t *testing.T) {
 	}
 
 	if err := s.DeleteDebt(ctx, card); err == nil ||
-		!strings.Contains(err.Error(), "звірок") {
+		!strings.Contains(err.Error(), "1 звірка") {
 		t.Fatalf("видалення боргу зі звірками: %v", err)
 	}
 	if err := s.DeleteDebtMark(ctx, marks[0].ID); err != nil {

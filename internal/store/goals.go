@@ -105,7 +105,7 @@ func (s *Store) DeleteGoal(ctx context.Context, id int64) error {
 		return err
 	}
 	if used > 0 {
-		return fmt.Errorf("під ціллю %d рухів — спершу видали їх або познач ціль досягнутою", used)
+		return fmt.Errorf("під ціллю %s або познач ціль досягнутою", blocked(used, "рух", "рухи", "рухів", "його"))
 	}
 	// Те саме про вклади (0062), і з того самого доводу: сирий FK сказав
 	// би правду незрозуміло. Тут вихід ще й інший — вклад не видаляють, з
@@ -116,7 +116,8 @@ func (s *Store) DeleteGoal(ctx context.Context, id int64) error {
 		return err
 	}
 	if deps > 0 {
-		return fmt.Errorf("на цілі %d вкладів — спершу зніми з них ціль", deps)
+		return fmt.Errorf("на цілі %d %s — спершу зніми ціль у правці вкладу", deps,
+			domain.Plural(deps, "вклад", "вклади", "вкладів"))
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM goals WHERE id=? AND portfolio_id=?`, id, s.pid)
 	if err != nil {

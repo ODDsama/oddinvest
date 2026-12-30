@@ -95,10 +95,7 @@ func (s *Store) AddPortfolio(ctx context.Context, slug, name string) (int64, err
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO portfolios(slug, name) VALUES(?,?)`, slug, name)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
-			return 0, fmt.Errorf("портфель %q уже є: %w", slug, ErrConflict)
-		}
-		return 0, err
+		return 0, taken(err, fmt.Sprintf("портфель «%s» уже є", slug))
 	}
 	return res.LastInsertId()
 }

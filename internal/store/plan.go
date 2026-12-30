@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -359,16 +358,7 @@ func (s *Store) DeletePlanAction(ctx context.Context, id int64) error {
 // і питання «яким він був у травні» має відповідь лише в журналі. Факт же
 // або записаний правильно, або виправлений; історії в нього немає.
 
-// planReceiptConflict перекладає порушення часткового UNIQUE-індексу в
-// сентинел. Рядком, а не типом драйвера, — щоб internal/store не тягнув
-// go-sqlite3 у сигнатури заради однієї перевірки; текст SQLite для UNIQUE
-// стабільний десятиліттями.
-func planReceiptConflict(err error) error {
-	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed") {
-		return fmt.Errorf("надходження за цей місяць уже відмічено: %w", ErrConflict)
-	}
-	return err
-}
+const receiptTaken = "надходження за цей місяць уже відмічено"
 
 // Приналежність flow_id тут НЕ перевіряється, на відміну від goal_ops і
 // debt_ops: ключа на plan_flows немає навмисно (0027), відмітка мусить
@@ -387,7 +377,7 @@ func (s *Store) AddPlanReceipt(ctx context.Context, r PlanReceipt) (int64, error
 		s.pid, r.FlowID, r.Month, r.Name, r.Amount, r.Currency, r.InvestBP, r.Uses, r.Note,
 		markedAtText(r.MarkedAt))
 	if err != nil {
-		return 0, planReceiptConflict(err)
+		return 0, taken(err, receiptTaken)
 	}
 	return res.LastInsertId()
 }
@@ -404,7 +394,7 @@ func (s *Store) UpdatePlanReceipt(ctx context.Context, r PlanReceipt) error {
 		WHERE id=? AND portfolio_id=?`,
 		r.FlowID, r.Month, r.Name, r.Amount, r.Currency, r.InvestBP, r.Uses, r.Note, r.ID, s.pid)
 	if err != nil {
-		return planReceiptConflict(err)
+		return taken(err, receiptTaken)
 	}
 	return affectedOne(res, "відмітка надходження")
 }

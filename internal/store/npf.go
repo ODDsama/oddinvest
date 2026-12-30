@@ -222,7 +222,7 @@ func (s *Store) AddNPFAccount(ctx context.Context, a domain.NPFAccount) (int64, 
 		return 0, err
 	}
 	if busy > 0 {
-		return 0, fmt.Errorf("рахунок у фонді %q уже є: %w", a.Name, ErrConflict)
+		return 0, conflict(fmt.Sprintf("рахунок у фонді «%s» уже є", a.Name))
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO npf_accounts
 		(portfolio_id, fund_id, access_date, income_tax_bp,
@@ -269,7 +269,7 @@ func (s *Store) UpdateNPFAccount(ctx context.Context, a domain.NPFAccount) error
 		return err
 	}
 	if busy > 0 {
-		return fmt.Errorf("фонд із назвою %q уже є, а обʼєднання фондів немає: %w", a.Name, ErrConflict)
+		return conflict(fmt.Sprintf("фонд із назвою «%s» уже є, а обʼєднати два фонди не можна", a.Name))
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE npf_funds SET
 		name=?, administrator=?, currency=?, nav_e6=?, nav_date=?,
@@ -592,7 +592,7 @@ func (s *Store) UpdateNPFNavPoint(ctx context.Context, n domain.NPFNav) error {
 		return err
 	}
 	if busy > 0 {
-		return fmt.Errorf("точка на %s уже є: %w", n.Date, ErrConflict)
+		return conflict(fmt.Sprintf("точка на %s уже є", n.Date))
 	}
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE npf_fund_nav SET date=?, nav_e6=? WHERE id=? AND `+npfNavMine, string(n.Date), n.Nav, n.ID, s.pid)

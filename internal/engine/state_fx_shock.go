@@ -121,8 +121,9 @@ func BuildFXShock(hist map[string][]domain.FXPoint, rates fx.Rates, window int) 
 	worst, ok := domain.WorstFXMove(anchorHist, window)
 	if !ok {
 		out.Why = fmt.Sprintf(
-			"на місячній сітці %s набралось %d місяців — вікон на %d міс. замало, "+
-				"щоб «найгірше» щось означало", fxShockAnchor, len(anchorHist), window)
+			"на місячній сітці %s набралось %d %s — вікон на %d міс. замало, "+
+				"щоб «найгірше» щось означало", fxShockAnchor, len(anchorHist),
+			domain.Plural(len(anchorHist), "місяць", "місяці", "місяців"), window)
 		return out, nil
 	}
 	if rates[fxShockAnchor] <= 0 {

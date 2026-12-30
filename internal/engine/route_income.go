@@ -108,7 +108,7 @@ func reinvestFlowWhy(mt moneyText, s domain.FundReinvestSplit, cur string) strin
 	}
 	return fmt.Sprintf("фонд утримав виплату %s і докупив %d %s на %s — на рахунок іде лише решта",
 		mt.cur(float64(s.Gross)/100, cur), s.Units,
-		Plural(int(s.Units), "сертифікат", "сертифікати", "сертифікатів"),
+		domain.Plural(int(s.Units), "сертифікат", "сертифікати", "сертифікатів"),
 		mt.cur(float64(s.Spent)/100, cur))
 }
 

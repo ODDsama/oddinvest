@@ -66,7 +66,7 @@ func TestDebtsAPICRUD(t *testing.T) {
 	// Картку з привʼязаною розстрочкою видалити не можна — і це 400 з
 	// причиною, а не 500.
 	if resp, out = do(t, "DELETE", srv.URL+"/api/debts/"+did(card), ""); resp.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(out, "розстрочок") {
+		!strings.Contains(out, "1 привʼязана розстрочка") {
 		t.Fatalf("DELETE картки з розстрочкою: %d %s", resp.StatusCode, out)
 	}
 	if resp, out = do(t, "DELETE", srv.URL+"/api/debts/"+did(inCard), ""); resp.StatusCode != http.StatusNoContent {

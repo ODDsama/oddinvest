@@ -233,7 +233,8 @@ func lotKeepsSales(lot, saved domain.Lot, sales []domain.Sale) error {
 		}
 	}
 	if lot.Qty < sold {
-		return fmt.Errorf("з лота вже продано %d паперів — кількість не може бути меншою", sold)
+		return fmt.Errorf("з лота вже продано %d %s — кількість не може бути меншою", sold,
+			domain.Plural(int(sold), "папір", "папери", "паперів"))
 	}
 	if sold > 0 && (lot.PricePerBond.Currency().Code != saved.PricePerBond.Currency().Code ||
 		domain.BondUnit(lot.ISIN) != domain.BondUnit(saved.ISIN)) {
