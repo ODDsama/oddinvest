@@ -221,12 +221,13 @@ func TestSchemaMatchesNestedTypes(t *testing.T) {
 func TestSchemaAllowsEveryNextPayment(t *testing.T) {
 	isin := nested(t, schemaProps(t), "next_payment")["isin"].(map[string]any)
 	pattern := regexp.MustCompile(isin["pattern"].(string))
-	for _, c := range []struct{ name, key string }{
-		{"ОВДП", "UA4000227748"},
-		{"ОЗДП", "XS2895055981"},
-		{"вклад", domain.Deposit{ID: 1}.SyntheticISIN()},
-		{"фонд", domain.FundISINPrefix + "Inzhur REIT"},
-		{"пенсійна виплата", domain.NPFPlanDest(1)},
+	// label — підпис, коли ключ сам нічого не каже; у паперу назва — ISIN.
+	for _, c := range []struct{ name, key, label string }{
+		{"ОВДП", "UA4000227748", ""},
+		{"ОЗДП", "XS2895055981", ""},
+		{"вклад", domain.Deposit{ID: 1}.SyntheticISIN(), "вклад"},
+		{"фонд", domain.FundISINPrefix + "Inzhur REIT", "Inzhur REIT"},
+		{"пенсійна виплата", domain.NPFPlanDest(1), "пенсійна виплата"},
 	} {
 		doc := &Doc{}
 		if err := Derive(doc, DeriveInput{
@@ -239,6 +240,10 @@ func TestSchemaAllowsEveryNextPayment(t *testing.T) {
 		}
 		if got := doc.NextPayment.ISIN; !pattern.MatchString(got) {
 			t.Errorf("%s: сервер пише next_payment.isin %q, а схема дозволяє лише %s", c.name, got, pattern)
+		}
+		if doc.NextPayment.Label != c.label || doc.Calendar[0].Label != c.label {
+			t.Errorf("%s: підпис %q у next_payment і %q у календарі, чекали %q",
+				c.name, doc.NextPayment.Label, doc.Calendar[0].Label, c.label)
 		}
 	}
 	if pattern.MatchString("Inzhur REIT") {

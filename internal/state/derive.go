@@ -278,12 +278,14 @@ func Derive(doc *Doc, in DeriveInput) error {
 	}
 	for i, cf := range in.Cashflow {
 		row := PaymentRow{
-			Date:     string(cf.Date),
-			ISIN:     cf.ISIN,
-			Type:     payTypeStr(cf.Type),
-			Amount:   Of(cf.Amount),
-			Currency: cf.Amount.Currency().Code,
-			Label:    payLabel(cf.ISIN),
+			Date:           string(cf.Date),
+			ISIN:           cf.ISIN,
+			Type:           payTypeStr(cf.Type),
+			Amount:         Of(cf.Amount),
+			Currency:       cf.Amount.Currency().Code,
+			Label:          payLabel(cf.ISIN),
+			NativeAmount:   Of(cf.Amount),
+			NativeCurrency: cf.Amount.Currency().Code,
 		}
 		doc.Calendar = append(doc.Calendar, row)
 		if i < topN {
@@ -315,6 +317,10 @@ func payLabel(isin string) string {
 	// перекладати id назад у назву означало б тягнути сюди довідник.
 	if domain.IsNPFISIN(isin) {
 		return "пенсійна виплата"
+	}
+	// У фонду ключ і є назвою, лише з префіксом.
+	if domain.IsFundISIN(isin) {
+		return strings.TrimPrefix(isin, domain.FundISINPrefix)
 	}
 	return ""
 }

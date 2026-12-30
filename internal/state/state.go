@@ -2720,6 +2720,11 @@ type PaymentRow struct {
 	//
 	// Порожньо для облігації навмисно: її ISIN і є назвою.
 	Label string `json:"label,omitempty"`
+	// NativeAmount — скільки справді прийде на рахунок, у валюті самої
+	// виплати. Amount перекладено у валюту звітності, і звірити його з
+	// рядком у банку не можна: купон у 200 ₴ читався там як «5 USD».
+	NativeAmount   Money  `json:"native_amount" money:"native"`
+	NativeCurrency string `json:"native_currency"`
 }
 
 func payTypeStr(t domain.PayType) string {

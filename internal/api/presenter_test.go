@@ -37,6 +37,7 @@ type summaryView struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`
 	} `json:"tasks"`
+	Calendar []state.PaymentRow `json:"calendar"`
 }
 
 // taskTitle — заголовок задачі за id; порожньо, коли її немає.
@@ -129,6 +130,12 @@ func TestSummaryInReportCurrency(t *testing.T) {
 	}
 	if usd.Settings.ReportCurrency != "USD" {
 		t.Errorf("налаштування в документі: %+v", usd.Settings)
+	}
+	// Виплата несе обидві суми: у валюті звітності й ту, що прийде в банк
+	// (5 × 82,75 ₴), — саме її людина звіряє з випискою.
+	if p := usd.Calendar[0]; p.Amount.Minor() != 938 || p.Currency != "USD" ||
+		p.NativeAmount.Minor() != 41375 || p.NativeCurrency != "UAH" {
+		t.Errorf("купон 413,75 ₴ у доларовому документі: %+v", p)
 	}
 	// Проза задач — теж у валюті звітності: рядок презентер не бачить, тож
 	// текст пишеться одразу тим самим курсом (moneyText). «Дохід чекає:

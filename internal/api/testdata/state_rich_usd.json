@@ -571,14 +571,19 @@
       "type": "coupon",
       "amount": 28.79,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1270.36,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-08-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-08-16",
@@ -586,14 +591,19 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-13",
@@ -601,7 +611,9 @@
       "type": "coupon",
       "amount": 13.5,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 595.48,
+      "native_currency": "UAH"
     }
   ],
   "calendar": [
@@ -611,14 +623,19 @@
       "type": "coupon",
       "amount": 28.79,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1270.36,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-08-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-08-16",
@@ -626,14 +643,19 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-13",
@@ -641,7 +663,9 @@
       "type": "coupon",
       "amount": 13.5,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 595.48,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-13",
@@ -649,7 +673,9 @@
       "type": "redemption",
       "amount": 453.27,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 20000,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-09-16",
@@ -657,14 +683,19 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-10-12",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-10-16",
@@ -672,7 +703,9 @@
       "type": "coupon",
       "amount": 28.79,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1270.36,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-10-28",
@@ -680,7 +713,9 @@
       "type": "redemption",
       "amount": 339.96,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 15000,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-10-28",
@@ -688,14 +723,19 @@
       "type": "coupon",
       "amount": 13.95,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 615.33,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-11-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-11-16",
@@ -703,21 +743,28 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-12-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-12-12",
       "isin": "UA4000227748",
       "type": "coupon",
       "amount": 22.51,
-      "currency": "USD"
+      "currency": "USD",
+      "native_amount": 993,
+      "native_currency": "UAH"
     },
     {
       "date": "2026-12-16",
@@ -725,14 +772,19 @@
       "type": "coupon",
       "amount": 28.79,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1270.36,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-01-11",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-01-16",
@@ -740,21 +792,28 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-01-31",
       "isin": "UA4000230114",
       "type": "coupon",
       "amount": 63.75,
-      "currency": "USD"
+      "currency": "USD",
+      "native_amount": 63.75,
+      "native_currency": "USD"
     },
     {
       "date": "2027-02-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-02-16",
@@ -762,14 +821,19 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-03-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-03-16",
@@ -777,14 +841,19 @@
       "type": "coupon",
       "amount": 26.87,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1185.67,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-04-12",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-04-16",
@@ -792,7 +861,9 @@
       "type": "redemption",
       "amount": 2719.65,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 120000,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-04-16",
@@ -800,28 +871,38 @@
       "type": "coupon",
       "amount": 29.75,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 1312.7,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-05-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-05-11",
       "isin": "UA4000239065",
       "type": "coupon",
       "amount": 30,
-      "currency": "EUR"
+      "currency": "EUR",
+      "native_amount": 30,
+      "native_currency": "EUR"
     },
     {
       "date": "2027-06-10",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-06-25",
@@ -829,7 +910,9 @@
       "type": "coupon",
       "amount": 148.33,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 6545,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-06-25",
@@ -837,35 +920,46 @@
       "type": "redemption",
       "amount": 1133.19,
       "currency": "USD",
-      "label": "вклад"
+      "label": "вклад",
+      "native_amount": 50000,
+      "native_currency": "UAH"
     },
     {
       "date": "2027-07-12",
       "isin": "fund:Inzhur REIT",
       "type": "coupon",
       "amount": 0.9,
-      "currency": "USD"
+      "currency": "USD",
+      "label": "Inzhur REIT",
+      "native_amount": 39.58,
+      "native_currency": "UAH"
     },
     {
       "date": "2028-03-06",
       "isin": "UA4000227748",
       "type": "redemption",
       "amount": 271.96,
-      "currency": "USD"
+      "currency": "USD",
+      "native_amount": 12000,
+      "native_currency": "UAH"
     },
     {
       "date": "2028-09-22",
       "isin": "UA4000230114",
       "type": "redemption",
       "amount": 3000,
-      "currency": "USD"
+      "currency": "USD",
+      "native_amount": 3000,
+      "native_currency": "USD"
     },
     {
       "date": "2028-12-31",
       "isin": "UA4000239065",
       "type": "redemption",
       "amount": 2000,
-      "currency": "EUR"
+      "currency": "EUR",
+      "native_amount": 2000,
+      "native_currency": "EUR"
     }
   ],
   "xirr": {
