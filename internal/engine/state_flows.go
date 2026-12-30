@@ -58,7 +58,7 @@ type instrFlow struct {
 	// мусить це розрізняти, інакше вихід лота з портфеля зменшує «куплено».
 	Moved bool
 	// FromReserve — оплачено готівкою резерву (reserve_spend.go): поруч у його
-	// журналі стоїть рівне зняття.
+	// журналі стоїть рівне зняття. Є й у ніг переведення такого лота в резерв.
 	FromReserve bool
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
@@ -173,6 +173,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 				// Переведений лот нових грошей не взяв: поруч стоїть рівний
 				// йому вихід із портфеля.
 				f.New, f.Moved, f.Label, f.Origin = 0, true, "переведено в резерв "+l.ISIN, origin(-l.ID, l.Qty)
+				f.FromReserve = in.lotSpent(l.ID)
 			}
 			add(f)
 		}
@@ -191,7 +192,8 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			label, from = "переведено в резерв ", origin(sl.LotID, sl.Qty)
 		}
 		add(instrFlow{Instr: "bond", Date: sl.SaleDate, Amount: proceeds.Amount(), Currency: proceeds.Currency().Code,
-			Kind: flowExit, Moved: moved, Origin: from, Label: label + lotISIN[sl.LotID]})
+			Kind: flowExit, Moved: moved, Origin: from, FromReserve: moved && in.lotSpent(sl.LotID),
+			Label: label + lotISIN[sl.LotID]})
 	}
 
 	// Фонди. Купівля — повна сума: ноги конвертації йдуть покупкою з

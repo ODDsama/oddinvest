@@ -8,6 +8,8 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -134,6 +136,103 @@ func TestReserveSwapKeepsReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("папір видалено", start, start, map[string]int64{"nord": 23_000_00, "ПРУТ": 100_000_00})
+}
+
+// Папір, вклад і поповнення портфеля за готівку резерву — разовий перехід:
+// місяць показує, скільки зайшло в інструменти й вийшло з резерву, а темп, від
+// якого рахується дата мети, не зрушується зовсім — ні сумою, ні знаменником.
+func TestReserveSwapIsNotPace(t *testing.T) {
+	ctx := context.Background()
+	const isin = "UA4000777777"
+	type fact struct {
+		total, invest, goal state.Money
+		months              int
+	}
+	// Внесків лише два, і обидва свіжі: перехід, давніший за них, розтягнув би
+	// вікно й темп упав би втричі, хоч його власна сума — нуль.
+	build := func(t *testing.T) (*store.Store, *Engine, domain.Date, int64) {
+		st, today := testStore(t), domain.NewDate(time.Now())
+		if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+			Bond:     domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(360)},
+			Payments: []domain.Payment{{ISIN: isin, PayDate: today.AddDays(360), Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)}},
+		}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, days := range []int{-30, -1} {
+			if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(days), Fund: "Тест",
+				Kind: domain.FundBuy, Qty: 10, Amount: 10_000_00, Currency: money.UAH}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-300), Amount: 90_000_00, Currency: money.UAH, Place: "сейф"}); err != nil {
+			t.Fatal(err)
+		}
+		goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 900_000_00, Currency: money.UAH})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddGoalOp(ctx, store.GoalOp{GoalID: goal, Date: today.AddDays(-2), Amount: 3_000_00, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+		return st, New(st, testLogger()), today, goal
+	}
+	read := func(t *testing.T, e *Engine) fact {
+		t.Helper()
+		doc := mustState(t, e)
+		return fact{doc.ActualMonthlyUAH, doc.ActualInvestMonthlyUAH, doc.Goals[0].ActualUAH, doc.ActualMonths}
+	}
+	for _, c := range []struct {
+		name string
+		buy  func(st *store.Store, today domain.Date, goal int64) error
+	}{
+		{"лот", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := domain.Lot{ISIN: isin, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), Fee: money.New(50_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
+			_, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_050_00, "", "сейф"))
+			return err
+		}},
+		{"лот, пізніше переведений у резерв", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := domain.Lot{ISIN: isin, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150),
+				Channel: "nord", IsReserve: true, ReserveSince: today.AddDays(-10)}
+			_, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_000_00, "", "сейф"))
+			return err
+		}},
+		{"вклад і поповнення", func(st *store.Store, today domain.Date, _ int64) error {
+			dep := reserveDeposit("nord", 40_000_00, today.AddDays(-150), today.AddDays(200))
+			dep.IsReserve = false
+			id, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "", "сейф"))
+			if err != nil {
+				return err
+			}
+			top := domain.DepositTopup{DepositID: id, Date: today.AddDays(-100), Amount: 10_000_00}
+			_, err = st.AddDepositTopupFrom(ctx, top, fromSpot(top.Date, top.Amount, "", "сейф"))
+			return err
+		}},
+		{"вклад під ціль", func(st *store.Store, today domain.Date, goal int64) error {
+			dep := reserveDeposit("nord", 40_000_00, today.AddDays(-150), today.AddDays(200))
+			dep.IsReserve, dep.GoalID = false, goal
+			_, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "", "сейф"))
+			return err
+		}},
+		{"вклад резерву", func(st *store.Store, today domain.Date, _ int64) error {
+			dep := reserveDeposit("nord", 40_000_00, today.AddDays(-150), today.AddDays(200))
+			_, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "", "сейф"))
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st, e, today, goal := build(t)
+			was := read(t, e)
+			if was.invest.IsZero() || was.goal.IsZero() || was.months != 2 {
+				t.Fatalf("темпу немає — тест нічого не перевіряє: %+v", was)
+			}
+			if err := c.buy(st, today, goal); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, e); got != was {
+				t.Errorf("темп %+v, а було %+v", got, was)
+			}
+		})
+	}
 }
 
 // Купівля портфеля за готівку резерву сьогодні: «Цей місяць», «Рух грошей»,

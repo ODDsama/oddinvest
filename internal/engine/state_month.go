@@ -260,10 +260,15 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 // записував.
 //
 // Продаж частини лота до переведення — звичайний вихід, як у будь-якого лота.
+//
+// КУПЛЕНОГО ЗА ГОТІВКУ РЕЗЕРВУ ТУТ НЕМАЄ, обох ніг. Нових грошей воно не
+// принесло, а в папери зайшло раз: порахуване внеском, воно пів року
+// обіцяло б стільки ж щомісяця. Далі такий папір живе, як куплений давно, —
+// погашення, яке не перевклали, є звичайним виходом.
 func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first domain.Date) {
 	first = today
 	for _, m := range moves {
-		if m.Date.After(today) {
+		if m.Swap || m.Date.After(today) {
 			continue
 		}
 		if o := m.Origin; o.Date != "" {

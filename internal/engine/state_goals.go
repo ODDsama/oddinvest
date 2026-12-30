@@ -104,9 +104,10 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 		per[g.ID] = &acc{byCur: map[string]state.Money{}, places: map[string]state.Money{}}
 	}
 
-	put := func(a *acc, on domain.Date, v float64) {
-		// Темп — за тим самим вікном, що й темп поповнень портфеля.
-		if n := domain.DaysBetween(on, today); n >= 0 && n <= actualWindowDays {
+	put := func(a *acc, on domain.Date, v float64, swap bool) {
+		// Темп — за тим самим вікном і без разових переходів із резерву, як і
+		// темп поповнень портфеля (paceMoves).
+		if n := domain.DaysBetween(on, today); !swap && n >= 0 && n <= actualWindowDays {
 			a.windowUAH += v
 			if !a.hasWindow || on.Before(a.windowFrom) {
 				a.windowFrom, a.hasWindow = on, true
@@ -144,7 +145,7 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 		if string(op.Date) > a.lastMove {
 			a.lastMove = string(op.Date)
 		}
-		put(a, op.Date, v)
+		put(a, op.Date, v, false)
 	}
 	// Лише рух: саме тіло вкладу в «зібрано» додається нижче, з deps.
 	for _, f := range flows {
@@ -153,7 +154,7 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 			continue
 		}
 		if u, err := fx.ToUAH(money.New(-f.Amount, f.Currency), rates); err == nil {
-			put(a, f.Date, float64(u.Amount())/100)
+			put(a, f.Date, float64(u.Amount())/100, f.FromReserve)
 		}
 	}
 
