@@ -4,13 +4,22 @@
 // давно погашеного лота й далі міняє податки, рік і дохідність. Доти такі
 // записи не були видні ніде: сервер правку приймав, а кнопки ✎ не малював
 // жоден екран — і жодна інша перевірка цього не бачила, бо нічого не ламалось.
+// Друга половина того самого питання — куди веде «Журнал»: посилання, за яким
+// запису не видно, так само ні на що не скаржиться.
 //
 // Дані вигадані. Файл лежить у корені репозиторію, а не поруч із модулями, з
 // тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком
 // вшивається в бінарник директивою `//go:embed web`.
 
+import { readFileSync } from "node:fs";
+import { today } from "./internal/api/web/js/format.js";
 import { setFundOps } from "./internal/api/web/js/fund-ops.js";
 import { portfolioRows } from "./internal/api/web/js/master.js";
+import { npfDetailHTML, setNPF } from "./internal/api/web/js/npf.js";
+import { parseRoute } from "./internal/api/web/js/routes.js";
+import { goalJournalHTML } from "./internal/api/web/js/views/goals.js";
+import { hrefOf } from "./internal/api/web/js/views/journal.js";
+import { reserveJournalHTML } from "./internal/api/web/js/views/money-cards.js";
 import { positionsTableHTML, goneHTML } from "./internal/api/web/js/views/positions.js";
 
 const uah = (amount) => ({ amount, currency: "UAH" });
@@ -34,8 +43,12 @@ setFundOps([op(11, LIVE_FUND, "buy", "2026-01-05"), op(12, LIVE_FUND, "dividend"
   op(13, SOLD_FUND, "buy", "2026-01-05"), op(14, SOLD_FUND, "dividend", "2026-02-05"),
   op(15, SOLD_FUND, "sell", "2026-05-06"), op(16, SHORT_FUND, "sell", "2026-02-05")]);
 const fund = (name, more) => ({ fund: name, currency: "UAH", market_value: 0, cost_basis: 0, dividends_net: 0, ...more });
+const npf = { name: "НПФ А", currency: "UAH" };
+setNPF({ accounts: [{ id: 1, name: npf.name }], ops: [{ id: 21, npf_id: 1, date: "2026-02-06", amount: uah("100.00") }] });
+const move = (id, more) => ({ id, date: "2026-02-07", amount: uah("100.00"), ...more });
 const ctx = { summary: { funds: [fund(LIVE_FUND, { qty: 5 }), fund(SOLD_FUND, { qty: 0 }),
-  fund(SHORT_FUND, { qty: 0, short: 5 })] } };
+  fund(SHORT_FUND, { qty: 0, short: 5 })], npf: [npf], goals: [{ id: 1, name: "Ціль" }] },
+brokerList: () => [], npfAccounts: [] };
 
 const bad = [];
 const shows = (html, res, id) => new RegExp(`data-res="${res}" data-(edit|del)="${id}"`).test(html);
@@ -62,8 +75,45 @@ for (const want of [`${REDEEMED} погашено 1 червня`, `${SOLD} пр
 // Сторінка розпроданого фонду є (рядок зліва), тож операції мусять бути й на ній.
 const page = positionsTableHTML(ctx, positions, lots, sales, deposits, { only: `fund:${SOLD_FUND}` });
 for (const id of [13, 14, 15]) if (!shows(page, "funds", id)) bad.push(`сторінка розпроданого фонду: немає операції ${id}`);
-const rows = portfolioRows(ctx, { positions, lots, sales, deposits }).map((r) => r.id).filter((id) => !id.startsWith("fund:"));
-if (rows.join() !== `all,bond:${HELD},deposit:1`) bad.push(`список зліва показує не лише те, що є: ${rows}`);
+const known = new Set(portfolioRows(ctx, { positions, lots, sales, deposits }).map((r) => r.id));
+for (const id of [SOLD, REDEEMED]) if (known.has("bond:" + id)) bad.push(`список зліва показує папір, якого вже немає: ${id}`);
+for (const id of [2, 3]) if (known.has("deposit:" + id)) bad.push(`список зліва показує вклад, якого вже немає: ${id}`);
+
+// Журнал: за посиланням запис видно — не за кареткою й не на сусідній панелі.
+const PAGES = {
+  "portfolio/all/positions": (r) => (gone.split(`data-fold="${r.anchor}"`)[1] || "").split("data-fold=")[0],
+  "portfolio/reserve/have": () => reserveJournalHTML([move(31)]),
+};
+const PANES = {
+  have: (r) => (r.item.startsWith("goal:") ? goalJournalHTML([move(41, { goal_id: 1 })], 1)
+    // Без деталей в НПФ — як у instrument-view.js: внески там біля форми.
+    : positionsTableHTML(ctx, positions, lots, sales, deposits, { only: r.item, rowDetail: !r.item.startsWith("npf:") })),
+  record: (r) => (r.item.startsWith("npf:") ? npfDetailHTML(ctx, npf) : ""),
+};
+for (const [what, kind, item, res, id] of [
+  ["лот", "bond", `bond:${HELD}`, "lots", 1], ["лот погашеного", "bond", `bond:${REDEEMED}`, "lots", 3],
+  ["продаж усього паперу", "bond", `bond:${SOLD}`, "sales", 7],
+  ["вклад", "deposit", "deposit:1", "term-deposits", 1], ["погашений вклад", "deposit", "deposit:2", "term-deposits", 2],
+  ["поповнення розірваного вкладу", "deposit", "deposit:3", "topups:3", 9],
+  ["дивіденд", "fund", `fund:${LIVE_FUND}`, "funds", 12], ["вихід із фонду", "fund", `fund:${SOLD_FUND}`, "funds", 15],
+  ["внесок НПФ", "npf", `npf:${npf.name}`, "npf:1", 21], ["рух цілі", "goal", "goal:1", "goal-ops", 41],
+  ["рух резерву", "reserve", "reserve", "reserve", 31],
+]) {
+  const href = hrefOf({ kind, item, date: "2026-02-07" }, known);
+  const r = parseRoute(href);
+  const html = (PAGES[`${r.tab}/${r.item}/${r.pane}`] || PANES[r.pane])(r);
+  if (!shows(html, res, id)) bad.push(`журнал: ${what} — на ${href} цього запису немає`);
+  if (/data-detail="[^"]*" hidden/.test(html)) bad.push(`журнал: ${what} — на ${href} запис сховано за кареткою`);
+}
+for (const [date, want] of [["2026-02-07", "past"], [today(), "ahead"]]) {
+  const r = parseRoute(hrefOf({ kind: "bond", item: `bond:${SOLD}`, scheduled: true, date }, known));
+  if (`${r.tab}/${r.item}/${r.anchor}` !== `plan/payouts/${want}`) bad.push(`журнал: виплата ${want} веде на ${r.tab}/${r.item}/${r.anchor}`);
+}
+const debt = parseRoute(hrefOf({ kind: "debt", item: "debts", date: "2026-02-07" }, known));
+if (`${debt.item}/${debt.pane}` !== "debts/journal"
+  || !readFileSync("internal/api/web/js/views/debts.js", "utf8").includes(`disclosure("${debt.anchor}"`)) {
+  bad.push(`журнал: рух боргу веде на ${debt.item}/${debt.pane}/${debt.anchor}, а такої секції там немає`);
+}
 if (goneHTML({}, positions, [lots[0]], [], [deposits[0]])) bad.push("«Продані й погашені» є, хоч нічого не продано");
 
 if (bad.length) console.log(`ЗАПИС ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);

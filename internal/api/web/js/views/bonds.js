@@ -129,8 +129,8 @@ export const saleBody = (f) => ({
 
 export function bondSaleFormHTML(ctx, lots) {
   return formHTML({ id: "saleForm", fields: saleFields(ctx, null, lots), submit: "Записати" })
-    + `<div class="sub mt">Записані продажі видно в рядку того паперу, якого вони
-        стосуються — розкрий позицію стрілкою.</div>`;
+    + `<div class="sub mt">Записані продажі — у «Що маю» самого паперу, а проданого
+        цілком — у «Проданих і погашених» під «Позиціями».</div>`;
 }
 
 

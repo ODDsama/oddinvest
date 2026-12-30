@@ -395,10 +395,11 @@ export class OddInvestApp extends HTMLElement {
   _markEntry() { window.history.replaceState({ entry: this._entry }, ""); }
 
   // Розкрити ланцюг згорнутих секцій, довести до форми й поставити курсор
-  // у перше поле. Наслідок маршруту, а не окремий шлях виконання.
+  // у перше поле. Якір без форми — ключ самої секції: «Журнал» веде так до
+  // проданого паперу. Наслідок маршруту, а не окремий шлях виконання.
   _reveal(anchor) {
-    const sel = ANCHORS[anchor];
-    const el = sel && this.shadowRoot.querySelector(sel);
+    const el = ANCHORS[anchor] ? this.shadowRoot.querySelector(ANCHORS[anchor])
+      : [...this.shadowRoot.querySelectorAll("[data-fold]")].find((d) => d.dataset.fold === anchor);
     if (!el) return;
     // Циклом, а не одним closest: секція може лежати в секції, і
     // відкрити треба весь ланцюг, інакше зовнішня лишить внутрішню
@@ -408,7 +409,9 @@ export class OddInvestApp extends HTMLElement {
       d.open = true;
     }
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    // Розкрита секція буває вища за екран, і її середина сховала б заголовок.
+    (el.matches("details") ? el.firstElementChild : el)
+      .scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
     // Курсор у поле — ЛИШЕ коли ціль і є формою: тоді якір вів саме до
     // запису, і людина продовжує з першого поля.
     const form = el.matches("form") ? el : el.closest("form");
@@ -1443,6 +1446,7 @@ export class OddInvestApp extends HTMLElement {
     //
     // Без зведення рядків немає зовсім, і «немає в портфелі» було б
     // неправдою: про справжню причину скаже смуга нижче.
+    const asked = this._item;
     if (!broken && this._resolveItem(this._allRows, warm)) {
       const panes = panesFor(this._tab, this._item) || [];
       if (!panes.some((p) => p.key === this._pane)) this._pane = panes[0].key;
@@ -1516,6 +1520,9 @@ export class OddInvestApp extends HTMLElement {
         this._restoreFocus(focusKey);
       });
     }
+    // Продане й погашене лежить на тих самих «Позиціях» згорнутим: одразу
+    // показуємо, де воно тепер.
+    if (asked !== this._item) this._reveal(asked);
     // page лишається для читача: він каже, що трійка статична. Панелі з
     // даних його не мають, і саме тому заголовок береться з рядка.
     void page;

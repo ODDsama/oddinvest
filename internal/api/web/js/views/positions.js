@@ -400,6 +400,8 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
  *  в інспекторі. Ключ рядка й id рядка майстер-списку — те саме («bond:»
  *  плюс ISIN), і це не збіг: обидва називають ту саму сутність, і два
  *  різні імені для неї розійшлися б при першому ж перейменуванні.
+ *  Деталі тоді розкриті, і каретки немає: по них сюди й прийшли, а ховати
+ *  за нею єдиний рядок сторінки нема від кого.
  *
  *  Та сама таблиця, а не окрема «картка позиції», навмисно: колонки
  *  означають те саме, розкриття показує ті самі лоти, а форми в ньому
@@ -448,11 +450,11 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
   // Пріоритет 1 — те, без чого рядок не має сенсу; 3 — те, що і так
   // повторюється в рядку деталей.
   const rows = items.map((it) => {
-    const open = isOpen(OPEN_SCOPE, it.key);
+    const open = !!only || isOpen(OPEN_SCOPE, it.key);
     const detailId = `pos-d-${it.key}`.replace(/[^\w-]/g, "-");
     // Без розкриття каретки немає ВЗАГАЛІ, а не «є, але нічого не робить»:
     // кнопка, яка нікуди не веде, — гірше за її відсутність.
-    const caret = rowDetail
+    const caret = rowDetail && !only
       ? `<button class="caret${open ? " open" : ""}" data-exp="${it.key}"
             aria-expanded="${open}" aria-controls="${detailId}"
             title="Показати, звідки взялася позиція">▸</button>`
@@ -477,7 +479,7 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
   const hints = [
     items.some((it) => it.rateParts)
       && "Натисни на дохідність паперу чи вкладу — побачиш, з чого вона складається.",
-    rowDetail && "Стрілка розкриває лоти, продажі й поповнення.",
+    rowDetail && !only && "Стрілка розкриває лоти, продажі й поповнення.",
   ].filter(Boolean).join(" ");
   return `<div class="card"><h2 class="h-row">${esc(title)} ${infoBtn("positions")}</h2>
     ${bar}

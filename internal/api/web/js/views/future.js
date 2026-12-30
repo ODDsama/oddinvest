@@ -17,7 +17,7 @@ import { routeFor } from "../routes.js";
 import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS } from "../constants.js";
 import { opsGrid } from "../grid.js";
-import { pref, wirePrefs } from "../uistate.js";
+import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
 
@@ -151,6 +151,9 @@ function place(main, html) {
 }
 
 export async function renderCalendar(ctx, main, { append = false } = {}) {
+  // «…/main/past» з «Журналу» — те саме, що клік по «архів»: виплата, по яку
+  // прийшли, стоїть лише там.
+  if (ctx.anchor === "past" || ctx.anchor === "ahead") setPref(CAL_KEY, ctx.anchor);
   const mode = calRange();
   let cal;
   try {

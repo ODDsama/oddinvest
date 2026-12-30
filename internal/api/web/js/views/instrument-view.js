@@ -195,8 +195,7 @@ function nextForPositionHTML(ctx, kind, row) {
   if (kind === "deposit" && row.maturity_date) {
     return `<div class="card"><h2>Коли закінчується</h2>
       ${line(row.maturity_date, esc(PAYOUT_LABEL[row.payout] || ""))}
-      <div class="sub">Поповнення й дострокове закриття — у розкритті рядка
-        на панелі «Що маю».</div></div>`;
+      <div class="sub">Поповнення й дострокове закриття — на панелі «Що маю».</div></div>`;
   }
   if (kind === "fund" && row.next_payout) {
     // Фонд платить того дня в обох випадках — різниця в тому, КУДИ. Мовчати

@@ -8,7 +8,7 @@
 // друга форма на ту саму сутність розійшлася б із першою (той самий довід,
 // що при record() у portfolio-view.js).
 
-import { esc, money, dayMonth, plural } from "../format.js";
+import { esc, money, dayMonth, plural, today } from "../format.js";
 import { text, date, check, selectOf, formHTML } from "../fields.js";
 import { empty, kindPill } from "../components.js";
 import { opsGrid } from "../grid.js";
@@ -51,21 +51,23 @@ function filterHTML(f, d) {
   });
 }
 
-/** Куди веде запис, або "" коли його сторінки немає.
+/** Куди веде запис: туди, де його ВИДНО, а не просто до його позиції.
  *
- *  Проданий і погашений папір рядка в «Портфелі» вже не має, і посилання на
- *  нього закінчувалось би тостом «більше немає в списку». Вклад, якого немає
- *  в списку (розірваний чи резервний), показують «Позиції». */
-function hrefOf(item, known) {
-  if (item === "debts") return routeFor("plan/debts/journal");
-  if (item === "reserve") return routeFor("portfolio/reserve/have");
-  if (known.has(item)) return `#/portfolio/${seg(item)}/have`;
-  return item.startsWith("deposit:") ? routeFor("portfolio/all/positions") : "";
+ *  Останній сегмент — згорнута секція, яку треба розкрити (app.js, _reveal):
+ *  продане й погашене рядка в «Портфелі» вже не має і лежить під «Позиціями».
+ *  Внески НПФ стоять біля своєї форми, а не в «Що маю». Виплати за графіком
+ *  ніхто не записував — вони в календарі, і ті, що вже минули, в архіві. */
+export function hrefOf(r, known) {
+  if (r.scheduled) return `${routeFor("plan/payouts/main")}/${r.date < today() ? "past" : "ahead"}`;
+  if (r.item === "debts") return `${routeFor("plan/debts/journal")}/debt-journal`;
+  if (r.item === "reserve") return routeFor("portfolio/reserve/have");
+  if (!known.has(r.item)) return `${routeFor("portfolio/all/positions")}/${seg(r.item)}`;
+  return `#/portfolio/${seg(r.item)}/${r.kind === "npf" ? "record" : "have"}`;
 }
 
 function what(r, known) {
   const name = `${esc(r.what)}${r.name ? ` · ${esc(r.name)}` : ""}`;
-  const href = hrefOf(r.item, known);
+
   const sub = [
     r.qty ? `${r.qty} шт` : "",
     r.note ? esc(r.note) : "",
@@ -73,7 +75,7 @@ function what(r, known) {
     r.scheduled ? "пораховано за графіком" : "",
     r.repeat ? `<span class="t-warn">є такий самий запис</span>` : "",
   ].filter(Boolean).join(" · ");
-  return `${r.kind === "bond" ? kindPill("bond", bondLabel(r.name)) : kindPill(r.kind)} ${href ? `<a class="lnk" href="${href}">${name}</a>` : name}
+  return `${r.kind === "bond" ? kindPill("bond", bondLabel(r.name)) : kindPill(r.kind)} <a class="lnk" href="${hrefOf(r, known)}">${name}</a>
     ${sub ? `<div class="sub-xs">${sub}</div>` : ""}`;
 }
 
