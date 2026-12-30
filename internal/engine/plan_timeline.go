@@ -1114,7 +1114,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 
 	out.Milestones = append(out.Milestones, timelineMilestone{Date: string(today), Label: "сьогодні"})
 	if doc.Forecast != nil && doc.Forecast.Date != "" {
-		out.Milestones = append(out.Milestones, timelineMilestone{Date: doc.Forecast.Date, Label: "дедлайн цілі"})
+		out.Milestones = append(out.Milestones, timelineMilestone{Date: doc.Forecast.Date, Label: "дедлайн мети"})
 	}
 	if doc.Independence != nil && doc.Independence.PlanDate != "" {
 		out.Milestones = append(out.Milestones,

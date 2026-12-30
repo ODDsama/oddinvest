@@ -447,8 +447,8 @@ func TestPlanTimelineDoc(t *testing.T) {
 	for _, m := range got.Milestones {
 		labels[m.Label] = true
 	}
-	if !labels["сьогодні"] || !labels["дедлайн цілі"] {
-		t.Errorf("віхи «сьогодні» й «дедлайн цілі» мали бути присутні: %+v", got.Milestones)
+	if !labels["сьогодні"] || !labels["дедлайн мети"] {
+		t.Errorf("віхи «сьогодні» й «дедлайн мети» мали бути присутні: %+v", got.Milestones)
 	}
 
 	if len(got.Curve) < 2 {

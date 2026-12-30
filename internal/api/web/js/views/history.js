@@ -1,4 +1,4 @@
-// Добові знімки: факт проти плану й таблиця-архів. Стоять під кривою
+// Добові знімки: внесене проти нестачі й таблиця-архів. Стоять під кривою
 // «Як росте» (growth.js), і знімки в них спільні.
 
 import { esc, curSym, plural, pct, uah2 as fmtUAH, cur2 as fmtCur } from "../format.js";
@@ -110,10 +110,10 @@ function tooShortHTML(title, key, n) {
       портфеля не рахуються.`)}</div>`;
 }
 
-// ---------- картка 2: чи встигаю за планом ----------
+// ---------- картка 2: внесено і скільки бракувало ----------
 
 // Обидві лінії рахуються ВІД ПОЧАТКУ ВІКНА, а не від нуля історії. Доти
-// план накопичувався від першого знімка, а факт показував увесь портфель —
+// нестача накопичувалась від першого знімка, а факт показував увесь портфель —
 // величини різної природи в одних осях, тож пунктир неминуче відривався й
 // тиснув масштаб. Тепер обидві відповідають на одне питання: скільки
 // додано з початку періоду.
@@ -125,7 +125,7 @@ function planCardHTML(ctx, allSnaps) {
   // читався із заперечення — і в розмітці, і читачем екрана.
   const btn = (v, t) => `<button data-pref="${RANGE_KEY}" value="${v}" aria-pressed="${mode === v}">${t}</button>`;
   const head = `<h2 class="card-head">
-    <span>Факт vs план ${infoBtn("plan")}</span>
+    <span>Внесено і скільки бракувало ${infoBtn("plan")}</span>
     <span class="seg">${btn("month", "місяць")}${btn("all", "уся історія")}</span></h2>`;
 
   if (snaps.length < 2) {
@@ -133,13 +133,13 @@ function planCardHTML(ctx, allSnaps) {
       `Для цього періоду ще замало знімків — наразі ${snaps.length}. Зʼявляться протягом місяця.`)}</div>`;
   }
   const dates = snaps.map((s) => s.date);
-  // План: кожен день додає ціль ТОГО дня ÷ днів у місяці. Зміна цілі
-  // впливає лише вперед — минула частина лінії лишається такою, якою план
-  // був тоді, тож стрибок нахилу означає, що ціль змінили.
-  let acc = 0, anyTarget = false;
-  const plan = snaps.map((s) => {
+  // Нестача: кожен день додає суму ТОГО дня ÷ днів у місяці. Зміна мети чи
+  // плану впливає лише вперед — минула частина лінії лишається тодішньою, тож
+  // злам нахилу означає, що їх змінили.
+  let acc = 0, anyGap = false;
+  const gap = snaps.map((s) => {
     const t = s.month_target_uah || 0;
-    if (t > 0) anyTarget = true;
+    if (t > 0) anyGap = true;
     acc += t / daysInMonth(s.date);
     return acc;
   });
@@ -161,30 +161,28 @@ function planCardHTML(ctx, allSnaps) {
   const fact = snaps.map((s) => (ext(s) == null || base == null ? null : ext(s) - base));
 
   const series = [{ name: "Внесено", color: "var(--oi-series-invested)", values: fact }];
-  // Підпис навмисно не «План»: у знімках лежить month_target_uah — те, що
-  // застосунок вважав місячною ціллю ТОГО дня, тобто нестача понад план
-  // за тодішніми даними. Перерахувати минуле не можна (знімок несе десять
-  // колонок і не знає ні плану, ні цілі), тож чесніше назвати рядок так,
-  // як він рахувався, ніж підписати його одним із трьох нових слів.
-  if (anyTarget) {
+  // Підпис — «Бракує», а не «План» і не «Треба»: month_target_uah — це нестача
+  // понад план за даними ТОГО дня. «Треба» знімки несуть лише з 0081, і лінія,
+  // що посередині міняла б величину, показала б стрибок, якого не було.
+  if (anyGap) {
     series.push({
-      name: "Місячна ціль (як була тоді)",
-      color: "var(--oi-series-plan)", values: plan, dash: true,
+      name: "Бракує до мети, на місяць (як було тоді)",
+      color: "var(--oi-series-plan)", values: gap, dash: true,
     });
   }
   planTip = { dates, series, live: snaps.map((s) => !!s.live) };
   const frame = fluid(
-    (w, h) => seriesChart(dates, series, { width: w, height: h, label: "Внесено проти плану" }).svg,
+    (w, h) => seriesChart(dates, series, { width: w, height: h, label: "Внесено і скільки бракувало" }).svg,
     { cls: "tall", onMount: (box) => wireChartTips(box.closest(".chart-wrap"), planTipHTML) });
   const legend = seriesLegend(series);
 
-  const last = fact[fact.length - 1], target = plan[plan.length - 1];
-  const verdict = !anyTarget ? `Мета капіталу не задана — пунктира немає. Задається в
-      <a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>.`
+  const last = fact[fact.length - 1], lack = gap[gap.length - 1];
+  const verdict = !anyGap ? `Пунктира немає: план сам виводив на мету, або її не задано
+      (<a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>).`
     : last == null ? `Внесене за період порахувати нема з чого.`
-    : last >= target
-      ? `Випереджаєш план на <b>${fmtUAH(last - target)}</b>.`
-      : `Відстаєш від плану на <b>${fmtUAH(target - last)}</b>.`;
+    : last >= lack
+      ? `Це на <b>${fmtUAH(last - lack)}</b> більше, ніж бракувало понад план.`
+      : `Це на <b>${fmtUAH(lack - last)}</b> менше, ніж бракувало понад план.`;
   const scope = mode === "month" ? "цього місяця" : "за всю історію знімків";
   return `<div class="card">${head}
     <div class="chart-wrap">${frame}<div class="chart-tip" data-tip="plan"></div></div>
@@ -193,9 +191,8 @@ function planCardHTML(ctx, allSnaps) {
       Внесено ${scope}: <b>${last == null ? "—" : fmtUAH(last)}</b>. ${verdict}</div>
     <div class="sub-xs">Внесено — гроші, що зайшли в інструменти, резерв і цілі, нето: покупка — плюс,
       отримана виплата чи погашення — мінус, зняття з резерву — мінус.</div>
-    ${anyTarget ? `<div class="sub-xs">Пунктир — місячна ціль у тому сенсі, який застосунок
-      мав на той день; знімок несе саме її й не знає ні плану, ні потрібної суми, тож
-      перерахувати старі точки під теперішні «треба / план / факт» нема з чого.</div>` : ""}</div>`;
+    ${anyGap ? `<div class="sub-xs">Пунктир — скільки за даними того дня бракувало до мети
+      понад план доходу. Це не вся потрібна сума: її з внесеним порівнюють «Місяць» і «Рік».</div>` : ""}</div>`;
 }
 
 // Блок історії — угорі «Портфеля», одразу під плитками дохідностей:
@@ -212,7 +209,7 @@ export function chartBlockHTML(ctx, snaps) {
   // перечитується сама.
   snapsCache = snaps;
   planTip = null;
-  if (snaps.length < 2) return tooShortHTML("Факт vs план", "plan", snaps.length);
+  if (snaps.length < 2) return tooShortHTML("Внесено і скільки бракувало", "plan", snaps.length);
 
   const sum = ctx.summary || {};
   const x = sum.xirr || {}, rz = sum.realized || {};

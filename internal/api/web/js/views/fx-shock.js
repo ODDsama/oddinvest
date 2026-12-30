@@ -44,6 +44,7 @@ import { currency, BOOK, ALT } from "../currency.js";
 import { empty } from "../components.js";
 import { infoBtn } from "../info.js";
 import { delta, dateDelta, targetTail } from "./impact.js";
+import { contribTriad } from "../contrib.js";
 import { pref, wirePrefs } from "../uistate.js";
 
 const WIN_KEY = "oi.shock.window";
@@ -151,7 +152,8 @@ function consequences(ctx, after) {
         : `Гривневий борг у ${currency() === ALT ? "доларах" : "євро"} меншає разом із гривнею: у гривнях він той самий.`}</div>`
     : ""}
     ${indA.date || indB.date ? dateDelta("Точка незалежності", indA.date, indB.date) : ""}
-    ${delta("Місячна ціль", before.month_target_uah, after.month_target_uah, fmtUAH)}`;
+    ${contribTriad(ctx).gap == null ? "" // без мети бракувати нема до чого
+    : delta("Бракує до мети, на місяць", before.month_target_uah, after.month_target_uah, fmtUAH)}`;
 }
 
 /** Про що шок мовчить — просто на екрані, а не лише в «як читати».
