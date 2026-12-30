@@ -1007,7 +1007,8 @@
               "properties": {
                 "bank": { "type": "string", "description": "Установа; відсутня = у вкладу її не було" },
                 "currency": { "type": "string" },
-                "amount": { "type": "number", "description": "Нативно" }
+                "amount": { "type": "number", "description": "Нативно" },
+                "since": { "type": "string", "description": "День останнього надходження (ISO): запис, датований раніше, бере лише те, що вже лежало тоді" }
               }
             }
           },
@@ -1116,7 +1117,8 @@
             "properties": {
               "bank": { "type": "string", "description": "Установа; відсутня = у вкладу її не було" },
               "currency": { "type": "string" },
-              "amount": { "type": "number", "description": "Нативно" }
+              "amount": { "type": "number", "description": "Нативно" },
+              "since": { "type": "string", "description": "День останнього надходження (ISO): запис, датований раніше, бере лише те, що вже лежало тоді" }
             }
           }
         },

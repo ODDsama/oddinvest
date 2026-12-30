@@ -2752,6 +2752,9 @@ type RepaidCash struct {
 	Bank     string `json:"bank,omitempty"`
 	Currency string `json:"currency"`
 	Amount   Money  `json:"amount" money:"native"`
+	// Since — день останнього надходження: запис, датований раніше, усієї суми
+	// взяти не може.
+	Since string `json:"since"`
 }
 
 // ReserveHolding — готівка резерву в одному місці й одній валюті. Bank і

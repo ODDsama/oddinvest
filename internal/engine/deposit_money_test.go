@@ -437,7 +437,8 @@ func TestPoolIgnoresNeighbours(t *testing.T) {
 
 // Скільки погашеного лежить в установі, каже документ — і рівно стільки новий
 // вклад бере раніше за нові гроші. Звичайна готівка журналу сюди не входить: її
-// запис сам не бере.
+// запис сам не бере. Поруч — день останнього надходження: датований раніше запис
+// усієї суми не візьме.
 func TestRepaidIsWhatTheNextDepositTakes(t *testing.T) {
 	ctx := context.Background()
 	st, e, today := reserveBondStore(t)
@@ -462,13 +463,13 @@ func TestRepaidIsWhatTheNextDepositTakes(t *testing.T) {
 	check := func(when string, reserve, goals, total int64) {
 		t.Helper()
 		doc := mustState(t, e)
-		at := func(minor int64) []state.RepaidCash {
+		at := func(minor int64, since domain.Date) []state.RepaidCash {
 			if minor == 0 {
 				return nil
 			}
-			return []state.RepaidCash{{Bank: "nord", Currency: money.UAH, Amount: state.Minor(minor, money.UAH)}}
+			return []state.RepaidCash{{Bank: "nord", Currency: money.UAH, Amount: state.Minor(minor, money.UAH), Since: string(since)}}
 		}
-		if !slices.Equal(doc.Reserve.Repaid, at(reserve)) || !slices.Equal(doc.Goals[0].Repaid, at(goals)) {
+		if !slices.Equal(doc.Reserve.Repaid, at(reserve, today.AddDays(-20))) || !slices.Equal(doc.Goals[0].Repaid, at(goals, today.AddDays(-15))) {
 			t.Errorf("%s: погашене резерву %+v, цілі %+v — чекали %d і %d", when, doc.Reserve.Repaid, doc.Goals[0].Repaid, reserve, goals)
 		}
 		if got := doc.ReserveUAH.Minor(); got != total {
@@ -477,9 +478,10 @@ func TestRepaidIsWhatTheNextDepositTakes(t *testing.T) {
 	}
 	cash(1_000_00)
 	check("самий журнал", 0, 0, 1_000_00)
-	deposit(0, 10_000_00, today.AddDays(-100), today.AddDays(-20))
-	deposit(goal, 6_000_00, today.AddDays(-100), today.AddDays(-20))
-	check("два погашені", 10_000_00, 6_000_00, 11_000_00)
+	deposit(0, 6_000_00, today.AddDays(-100), today.AddDays(-20))
+	deposit(0, 4_000_00, today.AddDays(-100), today.AddDays(-30))
+	deposit(goal, 6_000_00, today.AddDays(-100), today.AddDays(-15))
+	check("погашені", 10_000_00, 6_000_00, 11_000_00)
 	cash(-4_000_00) // з журналу 1 000, решта 3 000 — з погашеного
 	check("частину забрано", 7_000_00, 6_000_00, 7_000_00)
 	deposit(0, 5_000_00, today, today.AddDays(200))
