@@ -4,7 +4,7 @@
 // дивиться назад на ЗАКРИТИЙ період як на ціле, і нічого тут не
 // рахується вдруге. Гроші — SummarizeCash, «було → стало» —
 // periodStructureOf, рішення — periodDecisionsOf, місяці — та сама
-// смужка серії (BuildStreak, engine/streak.go). Рік лише складає їх
+// смужка (BuildStreak, engine/streak.go). Рік лише складає їх
 // поруч і додає те, чого місяць не має:
 //
 //   - хітмап днів (Days) — кожен день року з рухом грошей і рівень
@@ -39,7 +39,7 @@ type yearMonth struct {
 	OwnUAH     state.Money `json:"own_uah"`
 	ContribUAH state.Money `json:"contributed_uah"`
 	IncomeUAH  state.Money `json:"income_uah"`
-	// Решта — зі смужки серії (engine.streakMark): «Треба» ТОГО місяця зі
+	// Решта — зі смужки (engine.streakMark): «Треба» ТОГО місяця зі
 	// знімка, і Known:false означає «сказати не можна», а не «не вистачило».
 	NeedUAH    state.Money `json:"need_uah,omitzero"`
 	GapOnly    bool        `json:"gap_only,omitempty"`
@@ -184,10 +184,10 @@ func buildYear(year int, from, to, today domain.Date, log engine.CashLog,
 
 	out.Decisions = periodDecisionsOf(list, from, to, "рік")
 
-	// Місяці — зі смужки серії. Поточного місяця вона не містить (він ще
+	// Місяці — зі смужки. Поточного місяця вона не містить (він ще
 	// триває), і тут його теж немає — за тим самим доводом.
 	prefix := fmt.Sprintf("%04d-", year)
-	for _, mk := range engine.BuildStreak(snaps, log, today).Marks {
+	for _, mk := range engine.BuildStreak(snaps, log, today) {
 		if len(mk.Month) < 4 || mk.Month[:5] != prefix {
 			continue
 		}

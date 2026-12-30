@@ -305,7 +305,7 @@ func (s *Server) routes() http.Handler {
 	// заради питання «чи працює те, що радить /api/reinvest».
 	mux.HandleFunc("GET /api/decisions", s.handleDecisions)
 	// /api/progress (віхи «Шляху») прибрано разом із вкладкою — ревізія
-	// 2026-10-03. Серію внесків, якою користується рік, рахує
+	// 2026-10-03. Смужку місяців, якою користується рік, рахує
 	// engine.BuildStreak (engine/streak.go).
 	mux.HandleFunc("GET /api/switch", s.handleSwitch)
 	mux.HandleFunc("POST /api/switch", s.handleSwitchVerdict)

@@ -1,9 +1,10 @@
-// Серія внесків: місяці поспіль, у яких внесеного вистачало на мету.
+// Смужка місяців: у яких внесеного вистачало на мету. Читає її «Рік у
+// цифрах» (/api/year).
 //
-// Жила у state_progress.go разом із віхами «Шляху». Вкладку прибрано
-// (ревізія 2026-10-03), а серію читає «Рік у цифрах» (/api/year) —
-// смужку місяців «вистачило / ні», тож вона переїхала сюди й лишилась
-// єдиним споживачем того, що колись було гейміфікацією.
+// Жила у state_progress.go разом із віхами «Шляху», і тоді з неї ще рахували
+// серію: скільки місяців поспіль, найдовшу, де обірвалась. Вкладку прибрано
+// (ревізія 2026-10-03), а чисел серії після того не читав ніхто, крім тестів, —
+// тож їх теж немає.
 
 package engine
 
@@ -67,51 +68,23 @@ func (m MonthMeasure) Judge(got int64) (known, hit bool) {
 	return !m.PlanEnough, false
 }
 
-// streakDoc — місяці поспіль, у яких внесеного вистачило на мету.
-type streakDoc struct {
-	Months int `json:"months"`
-	Best   int `json:"best"`
-	// BrokenOn — місяць, у якому серія почалась заново. Факт, і більше
-	// нічого: жодного поля, яке б його оцінювало, тут немає навмисно.
-	BrokenOn string `json:"broken_on,omitempty"`
-
-	// KnownFrom / UnknownBefore — З ЯКОГО МІСЯЦЯ ВЗАГАЛІ Є ЩО СУДИТИ.
-	//
-	// Місяць зараховується, коли внесено не менше, ніж ТОДІ було треба, а
-	// відомо це лише зі знімка, зробленого тоді.
-	// До першого знімка судити нічим — і мовчазний нуль читався б як
-	// «ти зривався», хоч насправді це «застосунок тоді ще не дивився».
-	KnownFrom      string `json:"known_from,omitempty"`
-	UnknownBefore  bool   `json:"unknown_before,omitempty"`
-	MonthsMeasured int    `json:"months_measured"`
-
-	// Marks — та сама серія, розкладена помісячно.
-	//
-	// Months рахується з неї самої, тим самим проходом, — саме тому вони не
-	// можуть розійтись.
-	Marks []streakMark `json:"marks,omitempty"`
-}
-
 // streakMark — один місяць смужки.
 //
 // Known і Hit — РІЗНІ ПИТАННЯ, і саме тому їх двоє. Known:false означає
 // «судити нічим» (MonthMeasure.Judge або знімка немає зовсім), а Hit:false —
 // «внеску не вистачило». Один прапорець змусив би малювати власну сліпоту як
-// зрив — рівно те, проти чого стоїть уся шапка цього файлу.
+// зрив.
 type streakMark struct {
-	Month string `json:"month"`
-	Known bool   `json:"known"`
-	Hit   bool   `json:"hit"`
+	Month      string
+	Known, Hit bool
 
 	// NeedUAH з ознаками є, лише коли їх знає знімок; ContribUAH — завжди: внесок
 	// береться з подій руху грошей і від знімків не залежить зовсім.
-	NeedUAH    state.Money `json:"need_uah,omitzero"`
-	GapOnly    bool        `json:"gap_only,omitempty"`
-	PlanEnough bool        `json:"plan_enough,omitempty"`
-	ContribUAH state.Money `json:"contrib_uah,omitzero"`
+	NeedUAH, ContribUAH state.Money
+	GapOnly, PlanEnough bool
 }
 
-// BuildStreak — місяці поспіль, у яких внесено не менше, ніж тоді було треба.
+// BuildStreak — чи внесено кожного місяця не менше, ніж тоді було треба.
 //
 // ВНЕСЕНО береться з подій руху грошей (cashflow.go), а не зі знімків:
 // це той самий журнал на межі інструмента, з якого рахується й «внесено»
@@ -120,7 +93,7 @@ type streakMark struct {
 // ТРЕБА береться зі ЗНІМКА того місяця (MeasureByMonth), а не з сьогоднішніх
 // налаштувань: інакше ми переписували б минуле щоразу, коли мету змінюють, —
 // підняв удвічі й заднім числом «зривався» пів року.
-func BuildStreak(snaps []store.Snapshot, log CashLog, today domain.Date) streakDoc {
+func BuildStreak(snaps []store.Snapshot, log CashLog, today domain.Date) []streakMark {
 	// Внесено В ІНСТРУМЕНТИ, те саме означення, що CashSummary.Contrib:
 	// покупки мінус виплати й виходи (знак події — з боку власника, тож мінус).
 	// Папір, куплений на купон, що щойно прийшов, внеском не є: вони гасять одне
@@ -133,12 +106,10 @@ func BuildStreak(snaps []store.Snapshot, log CashLog, today domain.Date) streakD
 	}
 	measures, cur := log.MeasureByMonth(snaps), log.day.currency()
 	if len(measures) == 0 {
-		return streakDoc{UnknownBefore: len(snaps) == 0}
+		return nil
 	}
-	first := slices.Min(slices.Collect(maps.Keys(measures)))
-	out := streakDoc{KnownFrom: first, MonthsMeasured: len(measures)}
-
-	// Смужка: СУЦІЛЬНИЙ ряд від першого відомого місяця до попереднього.
+	var out []streakMark
+	// СУЦІЛЬНИЙ ряд від першого відомого місяця до попереднього.
 	//
 	// Суцільний, а не «лише виміряні»: діра в знімках дає клітинку
 	// known:false, і саме вона показує розрив ЗНАННЯ. Стиснувши ряд до
@@ -149,26 +120,15 @@ func BuildStreak(snaps []store.Snapshot, log CashLog, today domain.Date) streakD
 	// обрізана виглядають однаково, а означають різне.
 	//
 	// Поточного місяця в ній немає: він ще не закінчився, і зарахувати його
-	// означало б святкувати наперед, а не зарахувати — обірвати серію першого ж
+	// означало б святкувати наперед, а не зарахувати — назвати невдалим першого ж
 	// числа.
-	for m := first; m != "" && m < monthOf(today); m = domain.ShiftMonth(m, 1) {
+	for m := slices.Min(slices.Collect(maps.Keys(measures))); m != "" && m < monthOf(today); m = domain.ShiftMonth(m, 1) {
 		mk := streakMark{Month: m, ContribUAH: state.Minor(got[m], cur)}
 		if ms, ok := measures[m]; ok {
 			mk.Known, mk.Hit = ms.Judge(got[m])
 			mk.NeedUAH, mk.GapOnly, mk.PlanEnough = state.Minor(ms.Amount, cur), ms.GapOnly, ms.PlanEnough
 		}
-		out.Marks = append(out.Marks, mk)
-		if mk.Hit {
-			out.Months++
-			out.Best = max(out.Best, out.Months)
-			continue
-		}
-		// Невідомий місяць обриває серію, але зривом не є: обрив знання — не
-		// пропущений внесок.
-		if mk.Known && out.Months > 0 {
-			out.BrokenOn = m
-		}
-		out.Months = 0
+		out = append(out, mk)
 	}
 	return out
 }
