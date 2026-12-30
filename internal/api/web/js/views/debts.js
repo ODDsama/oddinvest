@@ -32,7 +32,7 @@
 // переїхали в INFO.cardExit / INFO.card — туди, де решта застосунку тримає
 // своє «як це читати».
 
-import { esc, uah2 as fmtUAH, money as fmtMoney, pct, plural, monthYear, REAL_FX } from "../format.js";
+import { esc, uah2 as fmtUAH, money as fmtMoney, pct, plural, dayMonth, monthYear, REAL_FX } from "../format.js";
 import { infoBtn } from "../info.js";
 import { empty, tile } from "../components.js";
 import { yieldCell } from "../yield.js";
@@ -41,7 +41,7 @@ import {
   money as moneyField, text as textField, date as dateField, note as noteField,
   num as numField, pct as pctField, selectOf, formHTML, whenKind, wireKind,
 } from "../fields.js";
-import { refSelect, refValue, wireRefs } from "../refs.js";
+import { refSelect, refValue, wireRefs, debtName } from "../refs.js";
 import { routeFor } from "../routes.js";
 import { wireCrud } from "../crud.js";
 import { wireDisclosures, disclosure } from "../disclosure.js";
@@ -706,7 +706,7 @@ const opBody = (f) => ({
 function journalHTML(ops, debts) {
   const name = (id) => {
     const d = (debts || []).find((x) => String(x.id) === String(id));
-    return d ? d.name : "—";
+    return d ? debtName(d) : "—";
   };
   const kind = { payment: "Унесено", draw: "Покупка", cash: "Готівка" };
   return disclosure("debt-journal", "Рухи між звірками", opsGrid({
@@ -716,7 +716,7 @@ function journalHTML(ops, debts) {
       { key: "kind", label: "Рух", cell: (o) => kind[o.kind] || o.kind },
       { key: "amount", label: "Сума", num: true, cell: (o) => fmtMoney(o.amount) },
       { key: "note", label: "Нотатка", cell: (o) => esc(o.note || "") },
-      actionsCol("debt-ops", { label: (o) => "рух від " + o.date }),
+      actionsCol("debt-ops", { label: (o) => `рух від ${dayMonth(o.date)}, ${fmtMoney(o.amount)}` }),
     ],
     rows: (ops || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
     caption: "Рухи під боргами між звірками",
@@ -737,7 +737,7 @@ function marksHTML(marks, debts) {
       { key: "balance", label: "Баланс", num: true, cell: (m) => fmtMoney(m.balance) },
       { key: "due", label: "До сплати", num: true, cell: (m) => fmtMoney(m.statement_due) },
       { key: "ng", label: "Поза пільговим", num: true, cell: (m) => fmtMoney(m.non_grace) },
-      actionsCol("debt-marks", { label: (m) => "звірку від " + m.date }),
+      actionsCol("debt-marks", { label: (m) => `звірку від ${dayMonth(m.date)}, ${fmtMoney(m.balance)}` }),
     ],
     rows: (marks || []).slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
     caption: "Звірки балансу картки з додатком банку",
@@ -842,11 +842,11 @@ export async function debts(ctx, main) {
 function listHTML(list) {
   return disclosure("debt-list", "Заведені борги", opsGrid({
     cols: [
-      { key: "name", label: "Назва", cell: (d) => esc(d.name) },
+      { key: "name", label: "Назва", cell: (d) => esc(debtName(d)) },
       { key: "kind", label: "Вид", cell: (d) => KIND_LABEL[d.kind] || d.kind },
       { key: "terms", label: "Умови", cell: (d) => esc(termsOf(d)) },
       { key: "closed", label: "Погашено", cell: (d) => esc(d.closed_date || "—") },
-      actionsCol("debts", { label: (d) => "борг «" + d.name + "»" }),
+      actionsCol("debts", { label: (d) => "борг «" + debtName(d) + "»" }),
     ],
     rows: list || [],
     caption: "Заведені борги та їхні умови",

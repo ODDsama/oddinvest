@@ -22,7 +22,7 @@ import { isOpen, remember } from "../uistate.js";
 import { wireDisclosures } from "../disclosure.js";
 import { wireBonds } from "./bonds.js";
 import { setQuotes, quotesBarHTML, quotesTableHTML, wireQuotes } from "../quotes.js";
-import { wireDeposits, topupFormHTML, closeFormHTML } from "./deposits.js";
+import { wireDeposits, topupFormHTML, closeFormHTML, depositName } from "./deposits.js";
 
 
 const POS_COLS = 7;
@@ -87,7 +87,8 @@ function bondDetailHTML(p, lots, sales) {
         l.from_reserve ? "за гроші резерву: " + esc(l.from_reserve) : "",
         esc(l.note || ""),
       ].filter(Boolean).join(" · ") },
-      actionsCol("lots", { label: (l) => "лот #" + l.id + " " + l.isin }),
+      actionsCol("lots", { label: (l) => `лот ${l.isin} від ${dayMonth(l.buy_date)}, ${l.qty} шт. по ${
+        fmtMoney(l.price_per_bond)}` }),
     ],
     rows: myLots,
     caption: `Лоти ${esc(p.isin)}: кількість, залишок, ціна, комісія, дата, брокер`,
@@ -112,7 +113,8 @@ function bondDetailHTML(p, lots, sales) {
       { key: "accrued", label: "Накопичений купон", num: true,
         cell: (v) => saleF("accrued", "Накопичений купон", `inputmode="decimal" value="${esc(v.accrued.amount)}"`) },
       { key: "result", label: "Результат", num: true, cell: (v) => fmtMoney(v.realized_result) },
-      actionsCol("sales", { edit: false, label: (v) => "продаж від " + v.sale_date }),
+      actionsCol("sales", { edit: false, label: (v) => `продаж від ${dayMonth(v.sale_date)}, ${v.qty} шт. по ${
+        fmtMoney(v.clean_per_bond)}` }),
     ],
     rows: mySales,
     caption: `Продажі ${esc(p.isin)}: дата, кількість, чиста ціна, накопичений купон, результат`,
@@ -182,7 +184,7 @@ function depositDetailHTML(d) {
     cols: [
       { key: "date", label: "Дата", cls: "muted", cell: (t) => esc(t.date) },
       { key: "amount", label: "Сума", num: true, cell: (t) => fmtMoney(t.amount) },
-      actionsCol("topups:" + d.id, { label: (t) => "поповнення від " + t.date }),
+      actionsCol("topups:" + d.id, { label: (t) => `поповнення від ${dayMonth(t.date)}, ${fmtMoney(t.amount)}` }),
     ],
     rows: topups,
     caption: `Поповнення вкладу #${d.id}: дата, сума`,
@@ -287,7 +289,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
         checked: !!d.replenishable, labelCls: "sub-xs row-h inline",
         title: "Чи приймає цей вклад поповнення — від цього залежить, чи радить його помічник",
         attrs: { "data-repl": d.id },
-      }) + rowActions("term-deposits", d.id, { label: `вклад ${d.bank || ""} #${d.id}` }),
+      }) + rowActions("term-deposits", d.id, { label: depositName(d) }),
       sortBy: Number(d.principal.amount), detail: depositDetailHTML(d),
     };
   });

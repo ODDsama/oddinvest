@@ -158,7 +158,7 @@ export function planExpensesListHTML(exps) {
         title="Позначити сплаченою сьогодні"
         aria-label="Позначити «${esc(e.name)}» сплаченою">₴</button>`)
       + actionsCol("plan-expenses", {
-        label: (r) => "планову витрату «" + r.name + "»",
+        label: (r) => `планову витрату «${r.name}», ${fmtMoney(r.amount)}`,
       }).cell(e) },
   ];
   return opsGrid({

@@ -150,7 +150,7 @@ function reserveLoansHTML(r) {
       + `<span>${fmtUAH(l.owed_uah)} · ${l.days} ${
         plural(l.days, "день", "дні", "днів")} під ${pct(l.rate_pct)} → ${
         fmtUAH(l.interest_uah)} ${rowActions("reserve-loans", l.id,
-        { label: "позику від " + l.date })}</span></div>`;
+        { label: `позику від ${dayMonth(l.date)}, ${taken}` })}</span></div>`;
   }).join("");
   return `<div class="note">
     <b${overdue ? ' class="t-danger"' : ""}>Винен резерву ${fmtUAH(owed)}</b> —
@@ -441,7 +441,7 @@ export function reserveJournalHTML(ops) {
         + (o.spent_on || o.note ? ` <span class="muted">${esc(o.spent_on || o.note)}</span>` : "") },
       // Зняття на купівлю правиться разом із нею, тож ✎ у нього немає.
       { ...actionsCol("reserve"), cell: (o) => rowActions("reserve", o.id,
-        { edit: !o.spent_on, label: "рух резерву від " + o.date }) },
+        { edit: !o.spent_on, label: `рух резерву від ${dayMonth(o.date)}, ${fmtMoney(o.amount)}` }) },
     ],
     rows: list,
     caption: "Рухи резерву: дата, напрям, сума, місце",

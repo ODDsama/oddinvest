@@ -30,13 +30,18 @@
 // мають: у них немає назви, за якою бекенд міг би завести запис, — у
 // пенсійного рахунку дванадцять полів, і вигадати їх за людину не можна.
 
-import { esc, attrs, pct, dayMonth } from "./format.js";
+import { esc, attrs, pct, dayMonth, money as fmtMoney } from "./format.js";
 import { CURRENCIES } from "./constants.js";
 
 /** Значення опції «завести нове». Не порожній рядок і не "other": порожній
  *  уже означає «не вказано», а «інший» читалося б як «ще один із тих
  *  самих», тоді як насправді вибір цієї опції СТВОРЮЄ запис. */
 export const NEW = "__new__";
+
+/** Чим борг названий у списках і питаннях. Розстрочок з однією назвою буває
+ *  кілька нараз, і різнять їх лише сума й дата першого платежу. */
+export const debtName = (d) => d.name + (d.kind === "installment" && d.principal
+  ? " · " + fmtMoney(d.principal) + " від " + dayMonth(d.first_payment_date) : "");
 
 // Довідник видів посилань. list(ctx, items) повертає трійки
 // [значення, підпис, атрибути?] — третій елемент потрібен лоту, чия опція
@@ -97,11 +102,20 @@ const REFS = {
   },
   lot: {
     label: "Лот", blank: "— лот —", allowNew: false,
-    list: (ctx, items) => (items || []).map((l) => [
-      String(l.id),
-      "#" + l.id + " · " + l.isin + " · зал. " + l.remaining,
-      { "data-cur": (l.price_per_bond || {}).currency || "" },
-    ]),
+    // Лот упізнають за тим, коли й почім його куплено, а не за номером
+    // запису. ISIN — лише коли паперів у списку кілька: на сторінці паперу
+    // він той самий у кожному рядку. Залишок стоїть перед ціною, бо на
+    // вузькому екрані випадайка обрізає рядок з кінця.
+    list: (ctx, items) => {
+      const lots = items || [];
+      const mixed = lots.some((l) => l.isin !== lots[0].isin);
+      return lots.map((l) => [
+        String(l.id),
+        [mixed && l.isin, dayMonth(l.buy_date), "лишилось " + l.remaining,
+          fmtMoney(l.price_per_bond), l.channel].filter(Boolean).join(" · "),
+        { "data-cur": (l.price_per_bond || {}).currency || "" },
+      ]);
+    },
   },
   deposit: {
     label: "Вклад", blank: "— вклад —", allowNew: false,
@@ -119,7 +133,7 @@ const REFS = {
   debt: {
     label: "Борг", blank: "— борг —", allowNew: false,
     list: (ctx, items) => (items || []).map((d) => [
-      String(d.id), d.name, { "data-cur": d.currency || "" },
+      String(d.id), debtName(d), { "data-cur": d.currency || "" },
     ]),
   },
   "debt-card": {

@@ -25,7 +25,7 @@
 // без пояснення це читається як помилка застосунку, а насправді це те, що
 // з доларовою ціллю й гривневими заощадженнями відбувається насправді.
 
-import { esc, curSym, plural, pct, uah2 as fmtUAH, cur2 as fmtCur, money as fmtMoney } from "../format.js";
+import { esc, curSym, dayMonth, plural, pct, uah2 as fmtUAH, cur2 as fmtCur, money as fmtMoney } from "../format.js";
 import { infoBtn } from "../info.js";
 import { empty } from "../components.js";
 import { opsGrid, actionsCol } from "../grid.js";
@@ -229,7 +229,7 @@ export function goalJournalHTML(ops, goalID) {
       { key: "amount", label: "Сума", num: true, cell: (o) => fmtMoney(o.amount) },
       { key: "place", label: "Місце", cell: (o) => placeCell(o)
         + (o.note ? ` <span class="muted">${esc(o.note)}</span>` : "") },
-      actionsCol("goal-ops", { label: (o) => "рух цілі від " + o.date }),
+      actionsCol("goal-ops", { label: (o) => `рух цілі від ${dayMonth(o.date)}, ${fmtMoney(o.amount)}` }),
     ],
     rows: list,
     caption: "Рухи цілі: дата, напрям, сума, місце",

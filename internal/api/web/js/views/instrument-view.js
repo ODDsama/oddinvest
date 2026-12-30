@@ -428,7 +428,7 @@ export async function reservePane(ctx, main) {
     resource: "reserve-loans", path: (id) => "reserve/loans/" + id,
     title: "Позика", rows: ((ctx.summary || {}).reserve || {}).loans || [],
     fields: reserveLoanEditFields, body: reserveLoanBody,
-    confirm: (l) => `Зняти з руху від ${l.date} статус позики? Сам рух лишиться в журналі, `
+    confirm: (l) => `Зняти з руху від ${dayMonth(l.date)} статус позики? Сам рух лишиться в журналі, `
       + "а ціль резерву перестане рости на її відсоток.",
     msg: { edit: "Позику виправлено", del: "Позику знято" },
   });

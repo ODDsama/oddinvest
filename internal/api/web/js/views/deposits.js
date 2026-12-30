@@ -3,7 +3,7 @@
 // «Установа», а не «Банк»: сюди ж лягає роздрібна корпоративна облігація
 // (NovaPay), і емітент у неї не банк. Довід — у шапці domain/deposit.go.
 
-import { esc, plural, money as fmtMoney } from "../format.js";
+import { esc, plural, dayMonth, money as fmtMoney } from "../format.js";
 import { onSubmit } from "../forms.js";
 import {
   money as moneyField, pct as pctField, date as dateField,
@@ -127,13 +127,16 @@ function bodyFromRow(d, patch) {
 // Питання перед видаленням вкладу називає, що зникне разом із ним:
 // сервер стирає й поповнення (DeleteTermDeposit), а типове «Видалити
 // вклад?» про це мовчало.
-function depositDeleteQuestion(row) {
+function depositDeleteQuestion(row, question) {
   const n = (row.topups || []).length;
-  const tail = n
-    ? ` Разом із ним зникне поповнень: ${n}.`
-    : "";
-  return `Видалити вклад «${row.bank || "#" + row.id}»?${tail}${reserveCashGone(row, ...(row.topups || []))}`;
+  return question + (n ? ` Разом із ним зникне поповнень: ${n}.` : "")
+    + reserveCashGone(row, ...(row.topups || []));
 }
+
+/** Чим вклад названий у підписах кнопок і питаннях. Самої установи мало: в
+ *  одному банку вкладів буває кілька. */
+export const depositName = (d) => `вклад${d.bank ? ` «${d.bank}»` : ""} від ${
+  dayMonth(d.open_date)}, ${fmtMoney(d.principal)}`;
 
 export function depositFormHTML(ctx) {
   return formHTML({ id: "termDepForm", fields: depositFields(ctx), submit: "Додати" });
@@ -199,7 +202,7 @@ export function closedDepositsHTML(ctx, deposits) {
       // (дата й отримана сума), а не повна форма вкладу. Доти правки не
       // було зовсім, і одруківку в отриманій сумі виправляли лише
       // видаленням вкладу разом з усією його історією.
-      actionsCol("closed-deposits", { label: (d) => "закритий вклад #" + d.id }),
+      actionsCol("closed-deposits", { label: (d) => "закритий " + depositName(d) }),
     ],
     rows: closed,
     caption: "Закриті достроково вклади: банк, тіло, дата розірвання, отримано",

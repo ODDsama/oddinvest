@@ -19,7 +19,7 @@
 // вона вимагала річного ПДФО, щорічного ліміту й декларації, нікуди не
 // входила, і власник нею не користується.
 
-import { esc, curSym, pct, money as fmtMoney } from "./format.js";
+import { esc, curSym, pct, dayMonth, money as fmtMoney } from "./format.js";
 import { onSubmit } from "./forms.js";
 import {
   money as moneyField, date as dateField, note as noteField, textarea, formHTML,
@@ -142,7 +142,7 @@ function opsTableHTML(npfID, currency) {
         cell: (o) => (o.nav || 0).toFixed(6) + " " + curSym(currency) },
       { key: "broker", label: "З рахунку", cell: (o) => esc(o.broker || "") },
       { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (o) => esc(o.note || "") },
-      actionsCol("npf:" + npfID, { label: (o) => "внесок від " + o.date }),
+      actionsCol("npf:" + npfID, { label: (o) => "внесок від " + dayMonth(o.date) + ", " + fmtMoney(o.amount) }),
     ],
     rows,
     caption: "Внески: дата, сума, одиниці, ЧВОПА, рахунок",
@@ -253,7 +253,7 @@ function navBulkListHTML(npfID, currency) {
       { key: "date", label: "Дата", cls: "muted", cell: (p) => esc(p.date) },
       { key: "nav", label: "ЧВОПА", num: true,
         cell: (p) => (p.nav || 0).toFixed(6) + " " + curSym(currency) },
-      actionsCol("npf-nav", { label: (p) => "точку ЧВОПА за " + p.date }),
+      actionsCol("npf-nav", { label: (p) => "точку ЧВОПА за " + dayMonth(p.date) }),
     ],
     rows: pts,
     caption: "Вклеєні руками точки ЧВОПА: дата й значення",
@@ -302,7 +302,7 @@ export function wireNPF(ctx, main) {
   // Сама історія — фонду й спільна для портфелів; сервер віддає її вже з
   // npf_id рахунку ЦЬОГО портфеля, тож тут про спільність знати не треба.
   wireCrud(ctx, main, {
-    resource: "npf-nav", title: "Точку ЧВОПА", rows: navPoints,
+    resource: "npf-nav", title: "Точка ЧВОПА", rows: navPoints,
     fields: (c, row) => navFields(c, row),
     body: navBody,
     msg: { edit: "ЧВОПА виправлено", del: "Точку видалено" },

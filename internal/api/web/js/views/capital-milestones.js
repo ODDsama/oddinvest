@@ -134,7 +134,7 @@ export function milestonesEditHTML(ctx, rows) {
 export function wireMilestones(ctx, main, rows) {
   wireCrud(ctx, main, {
     resource: RES, form: "#milestoneForm", fields, body, rows,
-    title: "Проміжна ціль", confirm: (r) => "Видалити " + label(r) + "?",
+    title: "Проміжна ціль",
     msg: { add: "Проміжну ціль додано", del: "Проміжну ціль видалено" },
   });
 }

@@ -48,11 +48,12 @@ import { wireRefs, wireSuggest } from "./refs.js";
  *               назад розірваний вклад.
  *    rows     — записи, які видно на сторінці: за ними правка знаходить, що
  *               підставити в поля.
- *    title    — як називається один запис («Лот», «Рух»): іде в заголовок
- *               модалки й у питання перед видаленням.
- *    confirm  — (row) => текст питання. Типове питання називає лише вид і
- *               номер; там, де видалення тягне за собою наслідки (скасування
- *               продажу повертає залишок лота), його треба сказати вголос.
+ *    title    — як називається один запис («Лот», «Рух»): заголовок модалки.
+ *    confirm  — (row, question) => текст питання. Типове question — підпис
+ *               самої кнопки («Видалити рух резерву від 5 травня, 500 ₴?»):
+ *               він каже, ЯКИЙ це рядок, а номер запису не казав нічого.
+ *               Там, де видалення тягне за собою наслідки (разом із лотом
+ *               гинуть його продажі), їх дописують до нього.
  */
 export function wireCrud(ctx, main, spec) {
   const {
@@ -84,7 +85,7 @@ export function wireCrud(ctx, main, spec) {
       // намальовано, а даних під ним немає. Тост замість тихого нічого.
       if (!row) { ctx.toast("Запис не знайдено — онови сторінку", false); return; }
       openEdit(ctx, {
-        title: title + " #" + row.id,
+        title,
         fields: fields(ctx, row),
         // Поля модалки — ті самі, що у формі додавання, тож і проводка
         // полів та сама. Без неї «інший…» біля брокера не відкривав би
@@ -105,11 +106,10 @@ export function wireCrud(ctx, main, spec) {
   // --- видалення ---
   onDelete(ctx, main, '[data-res="' + resource + '"][data-del]', (btn) => {
     const row = byId.get(btn.dataset.del);
+    const question = btn.getAttribute("aria-label") + "?";
     return {
       path: path(btn.dataset.del),
-      confirm: confirm && row
-        ? confirm(row)
-        : "Видалити " + title.toLowerCase() + " #" + btn.dataset.del + "?",
+      confirm: confirm && row ? confirm(row, question) : question,
       msg: msg.del || (title + " видалено"),
     };
   });

@@ -209,7 +209,7 @@ export function fundPricePanelHTML(ctx, fund, marks, ops, row) {
  *  підв'язала б кнопки всіх, рівно як це вже було з внесками в НПФ. */
 export function wireFundPrices(ctx, main, marks) {
   wireCrud(ctx, main, {
-    resource: "fund-prices", title: "Позначку ціни", rows: marks || [],
+    resource: "fund-prices", title: "Позначка ціни", rows: marks || [],
     fields: (c, row) => priceFields(c, row),
     body: priceBody,
     confirm: (m) => `Видалити позначку ціни за ${m.date}?`

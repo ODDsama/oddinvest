@@ -153,8 +153,8 @@ function wireSales(ctx, main, lots, sales) {
     // мусить пам'ятати чуже правило.
     fields: (c, row) => saleFields(c, row, lots),
     body: saleBody,
-    confirm: (row) => "Скасувати продаж #" + row.id
-      + "? Реалізований результат і залишок лота повернуться до стану до нього.",
+    confirm: (row, question) => question
+      + " Реалізований результат і залишок лота повернуться до стану до нього.",
     msg: { add: "Продаж записано", del: "Продаж скасовано" },
   });
   inlineEdit(ctx, main, {
@@ -172,7 +172,7 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
   wireCrud(ctx, main, {
     resource: "lots", form: "#lotForm", title: "Лот", rows: lots,
     fields: lotFields, body: lotBody,
-    confirm: (row) => "Видалити лот #" + row.id + " (" + esc(row.isin) + ")?"
+    confirm: (row, question) => question
       + (row.qty !== row.remaining ? " Продажі з нього теж зникнуть." : "") + reserveCashGone(row),
     msg: { add: "Лот додано", edit: "Лот виправлено", del: "Лот видалено" },
     open: lotOpen,
