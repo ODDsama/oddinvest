@@ -291,7 +291,7 @@ func TestDepositInterestEventsRespectClosing(t *testing.T) {
 	d := Deposit{Currency: "UAH", Principal: 100_000_00, RateBP: 1200,
 		OpenDate: "2026-01-10", MaturityDate: "2027-01-10", Payout: PayoutEnd, TaxBP: TaxBPByLaw,
 		ClosedDate: "2026-08-10", ClosedAmount: 100_770_00}
-	ev := DepositInterestEvents(d, "2026-01-01", "2027-12-31")
+	ev := DepositInterestEvents(d)
 	if len(ev) != 1 || ev[0].Date != "2026-08-10" {
 		t.Fatalf("чекали одну подію на дату розірвання, маємо %+v", ev)
 	}

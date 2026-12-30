@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -673,6 +674,70 @@ func TestCSVBondGrossMatchesTaxCard(t *testing.T) {
 	}
 	if want <= 0 {
 		t.Fatalf("фікстура мала дати додатний купонний дохід, маємо %.2f", want)
+	}
+}
+
+// Виплата, яку відмітили раніше за графік, — дохід того року, коли гроші
+// прийшли: «Рік» рахує її там, і податок із файлом мусять так само. Навпаки не
+// буває: відмічене згодом лишається на дні графіка.
+func TestTaxYearIsWhenMoneyArrived(t *testing.T) {
+	ctx := context.Background()
+	srv, st := testServer(t)
+	year := time.Now().Year()
+	next := func(md string) domain.Date { return domain.Date(fmt.Sprintf("%d-%s", year, md)) }
+	prev := func(md string) domain.Date { return domain.Date(fmt.Sprintf("%d-%s", year-1, md)) }
+	mark := func(key string, due, on domain.Date) {
+		t.Helper()
+		at, err := time.ParseInLocation("2006-01-02 15:04", string(on)+" 12:00", time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.MarkReceived(ctx, key, due, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deposit := func(due domain.Date) string {
+		t.Helper()
+		id, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "Вигаданий", Currency: money.UAH,
+			Principal: 10_000_00, RateBP: 1200, OpenDate: due.AddDays(-365), MaturityDate: due,
+			Payout: domain.PayoutEnd, TaxBP: 2300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return domain.Deposit{ID: id}.SyntheticISIN()
+	}
+	const isin = "UA4000239081"
+	early := next("01-06")
+	seedAccruedBond(t, st, isin, early)
+	mark(isin, early, prev("12-30"))
+	mark(deposit(early), early, prev("12-30"))
+	late := prev("12-28")
+	mark(deposit(late), late, next("01-03"))
+
+	for _, c := range []struct {
+		year                  int
+		accrued, deposit, tax float64
+	}{
+		{year - 1, -548.77, 2400, 552},
+		// Лишається хіба липневий купон, коли він уже прийшов.
+		{year, 0, 0, 0},
+	} {
+		q := fmt.Sprintf("year=%d", c.year)
+		card := getTax(t, srv.URL, q)
+		by := kinds(card)
+		if by["bond_accrued"] != c.accrued || by["deposit"] != c.deposit || card.TaxUAH != c.tax {
+			t.Errorf("податок за %d: НКД %.2f, відсотки %.2f, податок %.2f — чекали %+v",
+				c.year, by["bond_accrued"], by["deposit"], card.TaxUAH, c)
+		}
+		paid := by["bond"] + by["deposit"] - card.TaxUAH
+		if got := yearOf(t, srv.URL, fmt.Sprint(c.year)).Money.IncomeUAH.Major(); math.Abs(got-paid) > 0.005 {
+			t.Errorf("«Рік» %d: виплат %.2f, а податковий звіт каже %.2f", c.year, got, paid)
+		}
+		_, csvBody := do(t, "GET", srv.URL+"/api/export/csv?"+q, "")
+		if got := csvColumn(t, csvBody, "сума_грн",
+			map[string]bool{"купон": true, "нкд": true, "відсотки вкладу": true}, "не позначено отриманим"); math.Abs(got-card.GrossUAH) > 0.005 {
+			t.Errorf("CSV за %d: нараховано %.2f, картка %.2f\n%s", c.year, got, card.GrossUAH, csvBody)
+		}
 	}
 }
 

@@ -130,7 +130,7 @@ func TestTaxReportDepositEventsAtTheirDates(t *testing.T) {
 		t.Fatal(err)
 	}
 	var want, wantTax int64
-	for _, ev := range domain.DepositInterestEvents(dep, "2026-01-01", "2026-12-31") {
+	for _, ev := range domain.DepositInterestEvents(dep) {
 		if ev.Date.After(domain.NewDate(now)) {
 			continue // ще не надійшло
 		}

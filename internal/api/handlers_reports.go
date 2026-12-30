@@ -283,9 +283,21 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	marks, err := s.st.PaymentMarkDays(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	today := domain.NewDate(time.Now())
 	inWindow := func(d domain.Date) bool { return !d.Before(from) && !d.After(to) }
 	arrived := domain.Arrived(statuses, today)
+	// paidOn — яким днем виплата стоїть у файлі: коли гроші прийшли, як і в
+	// /api/tax. Сьогоднішня без позначки теж іде у файл (з приміткою), майбутня —
+	// лише коли її вже відмітили.
+	paidOn := func(isin string, scheduled domain.Date) (on domain.Date, got, ok bool) {
+		on, got = marks.Arrival(isin, scheduled, today), arrived(isin, scheduled)
+		return on, got, inWindow(on) && (got || scheduled == today)
+	}
 	asOf := engine.NewAsOfRates(s.st)
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -334,17 +346,18 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	}
 	// ОВДП: податку немає за законом, тож нуль у колонці — не пропуск.
 	for _, cf := range past {
-		if !inWindow(cf.Date) || cf.Date.After(today) {
+		on, got, ok := paidOn(cf.ISIN, cf.Date)
+		if !ok {
 			continue
 		}
 		note := ""
-		if cf.Type != domain.PayRedemption && !arrived(cf.ISIN, cf.Date) {
+		if cf.Type != domain.PayRedemption && !got {
 			// Те, що ще не позначене отриманим, у /api/tax не рахується.
 			// Лишаємо рядок у файлі — але з поміткою, щоб різниця з
 			// карткою не виглядала розходженням.
 			note = "не позначено отриманим"
 		}
-		row(typeNames[cf.Type], cf.Date, cf.ISIN, "", "", cf.Amount, 0, note)
+		row(typeNames[cf.Type], on, cf.ISIN, "", "", cf.Amount, 0, note)
 	}
 	// НКД, сплачений при купівлі: рядок купона вище лишається повним (гроші
 	// справді надійшли, і в декларацію йде саме та сума), а це — та його
@@ -353,23 +366,24 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	// вгорі цього обробника став би хибним для брутто.
 	//
 	// Дата — КУПОНА, не купівлі: інакше грудневий НКД ліг би в інший рік,
-	// ніж дохід, який він гасить. arrived тут позначається, а не фільтрує —
-	// рівно як у купона вище, щоб пара лишалась у файлі разом.
+	// ніж дохід, який він гасить. Без позначки «Отримано» рядок не зникає, а
+	// дістає примітку — рівно як купон вище, щоб пара лишалась у файлі разом.
 	accrued, aerr := domain.AccruedPaid(pays, lots, sales)
 	if aerr != nil {
 		writeErr(w, http.StatusInternalServerError, aerr)
 		return
 	}
 	for _, it := range accrued {
-		if !inWindow(it.Date) || it.Date.After(today) {
+		on, got, ok := paidOn(it.ISIN, it.Date)
+		if !ok {
 			continue
 		}
 		note := "сплачено при купівлі, повернувся цим купоном"
-		if !arrived(it.ISIN, it.Date) {
+		if !got {
 			note += "; не позначено отриманим"
 		}
 		// Мінус — не помилка знаку, а НАПРЯМОК: рядок віднімає від купона.
-		row("нкд", it.Date, it.ISIN, "", "",
+		row("нкд", on, it.ISIN, "", "",
 			money.New(-it.Amount.Amount(), it.Amount.Currency().Code), 0, note)
 	}
 
@@ -427,15 +441,16 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	// надійшла, з урахуванням розірвання. Доти тут стояв один рядок на вклад
 	// за курсом кінця вікна — і розійтись із /api/tax було б нічим.
 	for _, dep := range termDeposits {
-		for _, ev := range domain.DepositInterestEvents(dep, from, to) {
-			if !arrived(dep.SyntheticISIN(), ev.Date) {
+		for _, ev := range domain.DepositInterestEvents(dep) {
+			on, got, ok := paidOn(dep.SyntheticISIN(), ev.Date)
+			if !ok || !got {
 				continue
 			}
-			taxUAH, terr := asOf.UAH(ctx, money.New(ev.Tax, dep.Currency), ev.Date)
+			taxUAH, terr := asOf.UAH(ctx, money.New(ev.Tax, dep.Currency), on)
 			if terr != nil {
 				continue
 			}
-			row("відсотки вкладу", ev.Date, "", dep.Bank, "",
+			row("відсотки вкладу", on, "", dep.Bank, "",
 				money.New(ev.Gross, dep.Currency), taxUAH, "")
 		}
 	}

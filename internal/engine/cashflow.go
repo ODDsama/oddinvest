@@ -210,9 +210,21 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 	if err != nil {
 		return taxReport{}, err
 	}
+	marks, err := e.st.PaymentMarkDays(ctx)
+	if err != nil {
+		return taxReport{}, err
+	}
 	today := domain.NewDate(now)
 	inWindow := func(d domain.Date) bool { return !d.Before(from) && !d.After(to) }
 	arrived := domain.Arrived(statuses, today)
+	// received — якого дня гроші прийшли і чи належить цей день звіту. Саме день
+	// приходу, як у журналі руху: січневий купон, відмічений у грудні, «Рік»
+	// показує в грудні, і податок за інший рік розповідав би про ті самі гроші
+	// інакше.
+	received := func(isin string, scheduled domain.Date) (domain.Date, bool) {
+		on := marks.Arrival(isin, scheduled, today)
+		return on, arrived(isin, scheduled) && inWindow(on)
+	}
 
 	// Курс НА ДАТУ ПОДІЇ, а не сьогоднішній (fx_asof.go). Доти всі валютні
 	// суми переводились одним поточним курсом: на портфелі, де долар
@@ -242,10 +254,9 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 		return taxReport{}, err
 	}
 	for _, cf := range pastCF {
-		if cf.Type == domain.PayRedemption || !inWindow(cf.Date) || !arrived(cf.ISIN, cf.Date) {
-			continue
+		if on, ok := received(cf.ISIN, cf.Date); ok && cf.Type != domain.PayRedemption {
+			bondGross += uah(cf.Amount, on)
 		}
-		bondGross += uah(cf.Amount, cf.Date)
 	}
 	// НКД, сплачений при купівлі, — не дохід, а повернення власних грошей.
 	// Купуючи папір усередині купонного періоду, платиш продавцю накопичений
@@ -257,19 +268,18 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 	//
 	// Знак ставиться ТУТ, один раз: bondAccrued тримає те, що покаже рядок.
 	//
-	// Фільтри inWindow і arrived — буква в букву ті самі, що в циклі вище.
-	// Саме це тримає пару разом: відрахування не може зʼявитись без купона,
-	// який воно гасить (інакше рядок ОВДП пішов би в мінус). Немає лише
-	// перевірки на PayRedemption — елементи купонодатовані за побудовою.
+	// Фільтр received — той самий, що в циклі вище. Саме це тримає пару разом:
+	// відрахування не може зʼявитись без купона, який воно гасить (інакше рядок
+	// ОВДП пішов би в мінус). Немає лише перевірки на PayRedemption — елементи
+	// купонодатовані за побудовою.
 	accrued, err := domain.AccruedPaid(pays, lots, sales)
 	if err != nil {
 		return taxReport{}, err
 	}
 	for _, it := range accrued {
-		if !inWindow(it.Date) || !arrived(it.ISIN, it.Date) {
-			continue
+		if on, ok := received(it.ISIN, it.Date); ok {
+			bondAccrued -= uah(it.Amount, on)
 		}
-		bondAccrued -= uah(it.Amount, it.Date)
 	}
 	// Фонди: беремо ФАКТИЧНО утримане, а не ставку. Ставка змінювалась і
 	// ще змінюватиметься, а у виписці стоїть те, що забрали насправді.
@@ -330,12 +340,11 @@ func (e *Engine) TaxReport(ctx context.Context, year int, from, to domain.Date, 
 		// вікна зводились в одну суму за курсом кінця вікна, розірвання не
 		// враховувалось, а поточний рік уже в вересні показував відсотки
 		// жовтня–грудня. Ставка податку — на дату виплати (DepositTaxBPOn).
-		for _, ev := range domain.DepositInterestEvents(dep, from, to) {
-			if !arrived(dep.SyntheticISIN(), ev.Date) {
-				continue
+		for _, ev := range domain.DepositInterestEvents(dep) {
+			if on, ok := received(dep.SyntheticISIN(), ev.Date); ok {
+				depGross += uah(money.New(ev.Gross, dep.Currency), on)
+				depTax += uah(money.New(ev.Tax, dep.Currency), on)
 			}
-			depGross += uah(money.New(ev.Gross, dep.Currency), ev.Date)
-			depTax += uah(money.New(ev.Tax, dep.Currency), ev.Date)
 		}
 	}
 	if fxErr != nil {

@@ -476,8 +476,8 @@ func (d Deposit) PaidBeforeClose() []CashflowItem {
 	return out
 }
 
-// DepositInterestEvents — податкові події вкладу у вікні [from; to]:
-// кожна виплата відсотків зі своєю датою (під курс і ставку того дня).
+// DepositInterestEvents — податкові події вкладу за весь його час: кожна
+// виплата відсотків зі своєю датою за графіком (під ставку того дня).
 //
 // Розірваний вклад дає виплати ДО розірвання (графікових після нього не
 // існувало) і відсотки в сумі розірвання: банк видає їх нетто, понад
@@ -485,20 +485,18 @@ func (d Deposit) PaidBeforeClose() []CashflowItem {
 // повний договірний графік і для розірваного вкладу — показував рік
 // відсотків і податку, яких не було.
 //
-// Чи виплата вже НАДІЙШЛА (дата минула чи позначка), вирішує той, хто
-// кличе: домен не знає ні сьогодні, ні позначок.
-func DepositInterestEvents(d Deposit, from, to Date) []DepositInterest {
-	in := func(on Date) bool { return !on.Before(from) && !on.After(to) }
+// Чи виплата вже НАДІЙШЛА і якого дня (дата минула чи позначка), вирішує той,
+// хто кличе: домен не знає ні сьогодні, ні позначок. Через це немає тут і вікна
+// звіту: рік міряють днем приходу, а не датою графіка.
+func DepositInterestEvents(d Deposit) []DepositInterest {
 	var out []DepositInterest
 	for _, p := range d.interestPayments() {
 		if d.ClosedDate != "" && !p.Date.Before(d.ClosedDate) {
 			continue
 		}
-		if in(p.Date) {
-			out = append(out, p)
-		}
+		out = append(out, p)
 	}
-	if d.ClosedDate != "" && in(d.ClosedDate) {
+	if d.ClosedDate != "" {
 		if net := d.ClosedAmount - d.BalanceAt(d.ClosedDate); net > 0 {
 			rate := d.taxBPOn(d.ClosedDate)
 			gross := net
