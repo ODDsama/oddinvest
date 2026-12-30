@@ -23,6 +23,7 @@ package engine
 import (
 	"cmp"
 	"math"
+	"slices"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
@@ -125,6 +126,33 @@ func fundPayoutRatePct(ref store.Fund, measured float64) float64 {
 		return measured
 	}
 	return domain.NetOfTax(fundOwnRatePct(ref, measured), float64(ref.IncomeTaxBP)/100, 0)
+}
+
+// fundPayouts — оцінені виплати фонду на months місяців уперед. Одна на
+// календар (buildSchedule) і маршрут (routeIncome): вони беруть різні поля
+// одного розколу, але котрі виплати взагалі будуть, вирішувати нарізно не можуть.
+//
+// Накопичувальний фонд не платить нічого — увесь його дохід сидить у ціні
+// сертифіката й виходить назовні лише на закритті. Доти оцінка трималась
+// виключно на домовленості «в accum-рядка payout_day лишають нулем». Варто
+// комусь його проставити — і календар вигадав би щомісячні дивіденди фонду,
+// який їх не платить.
+//
+// Після закриття платити нема кому: того дня фонд віддає все разом (needFund).
+//
+// Ставка — ВЛАСНА фондова, і береться вона тією самою функцією, що й кошик
+// виплат у симуляції: обіцянка фонду, якщо задана, інакше виміряна дивідендна.
+// Два різні числа на той самий потік означали б, що картка «найближчі виплати» і
+// крива капіталу говорять про різні фонди.
+func fundPayouts(src *sources, fp *domain.FundPosition, months int, today domain.Date) []domain.FundPayout {
+	ref := src.fundRefs[fp.Fund]
+	if ref.Kind == store.FundAccumulating {
+		return nil
+	}
+	measured, _ := domain.DividendYieldNet(src.fundOps, fp, today)
+	return slices.DeleteFunc(domain.FundDividendFlows(fp, fundPayoutRatePct(ref, measured), months, today,
+		ref.Kind == store.FundReinvesting),
+		func(f domain.FundPayout) bool { return fundClosed("", ref.CloseDate, f.Date) })
 }
 
 // inFundCurrency — обіцянка, дана в ЧУЖІЙ валюті, приведена до валюти
@@ -244,7 +272,7 @@ func buildFunds(src *sources, hold domain.Holdings, rates fx.Rates,
 		// замало для ануалізації, відступаємо до дивідендної частини —
 		// краще менше, ніж вигадані сотні відсотків із трьох днів.
 		cur := cmp.Or(fp.Currency, money.UAH)
-		if d, ok := domain.NextPayoutDate(int(ref.PayoutDay), today); ok {
+		if d, ok := domain.NextPayoutDate(int(ref.PayoutDay), today); ok && !fundClosed("", ref.CloseDate, d) {
 			row.NextPayout = string(d)
 		}
 		// Строк фонду — у документ як є. Помічник реінвесту й таблиця

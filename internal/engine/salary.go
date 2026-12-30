@@ -277,7 +277,11 @@ func salaryFundPays(src *sources, today domain.Date) map[string][salaryMonths]in
 			fundPayoutRatePct(ref, measured) / 100 / 12))
 		var m [salaryMonths]int64
 		for j := range m {
-			m[j] = per
+			// Після закриття фонд не платить (fundPayouts).
+			on, _ := domain.NextPayoutDate(int(fp.PayoutDay), monthStart(today, j+1))
+			if !fundClosed("", ref.CloseDate, on) {
+				m[j] = per
+			}
 		}
 		out[fp.Fund] = m
 	}

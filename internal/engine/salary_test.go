@@ -105,23 +105,31 @@ func TestSalary(t *testing.T) {
 	}
 }
 
-// Фонд платить щомісяця рівно частку ставки після податку; той, що докуповує
-// сам, у переліку не стоїть.
+// Фонд платить щомісяця рівно частку ставки після податку, а після закриття — нічого;
+// той, що докуповує сам, у переліку не стоїть.
 func TestSalaryFunds(t *testing.T) {
 	src := &sources{
 		fundOps: []domain.FundOp{
 			{ID: 1, Fund: "REIT", Kind: domain.FundBuy, Qty: 50, Amount: 50_000, Date: "2026-11-01", Currency: money.UAH},
 			{ID: 2, Fund: "DRIP", Kind: domain.FundBuy, Qty: 50, Amount: 50_000, Date: "2026-11-01", Currency: money.UAH},
+			{ID: 3, Fund: "SHORT", Kind: domain.FundBuy, Qty: 50, Amount: 50_000, Date: "2026-11-01", Currency: money.UAH},
 		},
 	}
 	src.fundRefs = map[string]store.Fund{}
-	for name, kind := range map[string]string{"REIT": store.FundDistributing, "DRIP": store.FundReinvesting} {
+	for name, kind := range map[string]string{"REIT": store.FundDistributing, "DRIP": store.FundReinvesting,
+		"SHORT": store.FundDistributing} {
 		src.fundRefs[name] = store.Fund{Name: name, Currency: money.UAH, Kind: kind,
 			ExpectedYieldBP: 1200, IncomeTaxBP: 2000, PayoutDay: 10}
 	}
+	short := src.fundRefs["SHORT"]
+	short.CloseDate = "2027-03-05"
+	src.fundRefs["SHORT"] = short
 	got := salaryFundPays(src, "2026-12-17")
-	if len(got) != 1 {
-		t.Fatalf("чекали лише REIT: %v", got)
+	if len(got) != 2 {
+		t.Fatalf("чекали REIT і SHORT: %v", got)
+	}
+	if want := [salaryMonths]int64{800, 800}; got["SHORT"] != want {
+		t.Errorf("закриється 5 березня, а платить %v", got["SHORT"])
 	}
 	// 100 × 10 ₴ = 1000 ₴; 12% − 20% податку = 9,6% → 8 ₴ на місяць.
 	for m, v := range got["REIT"] {

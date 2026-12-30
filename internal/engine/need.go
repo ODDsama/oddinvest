@@ -574,10 +574,6 @@ func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by
 		if cf.Date.After(by) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
 			continue
 		}
-		// Календар веде дивіденди й після закриття, а needFund уже віддав усі гроші.
-		if fund := src.fundRefs[strings.TrimPrefix(cf.ISIN, domain.FundISINPrefix)]; fundClosed("", fund.CloseDate, cf.Date) {
-			continue
-		}
 		name := "coupon"
 		switch {
 		case domain.IsDepositISIN(cf.ISIN):

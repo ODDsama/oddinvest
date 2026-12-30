@@ -30,7 +30,6 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
-	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -104,28 +103,6 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 	// є поверненням тіла.
 	for i := range hold.Funds {
 		fp := &hold.Funds[i].FundPosition
-		// Накопичувальний фонд не платить нічого — увесь його дохід сидить
-		// у ціні сертифіката й виходить назовні лише на закритті.
-		//
-		// Доти цієї перевірки не було, і оцінка трималась виключно на
-		// домовленості «в accum-рядка payout_day лишають нулем». Варто
-		// комусь його проставити — і календар вигадав би щомісячні
-		// дивіденди фонду, який їх не платить.
-		if src.fundRefs[fp.Fund].Kind == store.FundAccumulating {
-			continue
-		}
-		// Ставка — ВЛАСНА фондова, і береться вона тією самою функцією,
-		// що й кошик виплат у симуляції (state_funds.go): обіцянка
-		// фонду, якщо задана, інакше виміряна дивідендна. Два різні
-		// числа на той самий потік означали б, що картка «найближчі
-		// виплати» і крива капіталу говорять про різні фонди.
-		//
-		// Доти тут стояло сире expected_yield_bp — тобто на фонді з
-		// простою обіцянкою бралось число, яке модель компаундить
-		// інакше, ніж мав на увазі фонд.
-		measured, _ := domain.DividendYieldNet(src.fundOps, fp, today)
-		ref := src.fundRefs[fp.Fund]
-		y := fundPayoutRatePct(ref, measured) // виплати — після податку
 		// У КАЛЕНДАРІ СТОЇТЬ УСЯ НАРАХОВАНА РЕНТА, а в маршруті (route_income.go)
 		// — лише готівкова її частина. Це не дві відповіді на одне питання, а
 		// одна відповідь на два різні: тут «скільки портфель ЗАРОБЛЯЄ», там
@@ -137,8 +114,7 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 		// Якби реінвестована рента з неї випадала, прогрес просідав би від
 		// самого перемикача в довіднику — хоча фонд заробляє те саме, а
 		// реінвест можна вимкнути будь-якого місяця.
-		for _, f := range domain.FundDividendFlows(fp, y, fundMonths, today,
-			ref.Kind == store.FundReinvesting) {
+		for _, f := range fundPayouts(src, fp, fundMonths, today) {
 			item := f.CashflowItem
 			if f.Split.Units > 0 {
 				item.Cash = f.Amount

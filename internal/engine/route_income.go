@@ -35,7 +35,6 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
-	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // NoBrokerLabel — як показується надходження без брокера: «—» і в нозі
@@ -303,16 +302,6 @@ func routeIncome(src *sources, today domain.Date, months int) (incomeAhead, erro
 
 	for i := range hold.Funds {
 		fp := &hold.Funds[i].FundPosition
-		// Накопичувальний не платить нічого: увесь його дохід сидить у ціні
-		// сертифіката. Та сама перевірка, що в buildSchedule, і з тієї самої
-		// причини — проставлений комусь payout_day інакше вигадав би
-		// щомісячні дивіденди фонду, який їх не платить.
-		if src.fundRefs[fp.Fund].Kind == store.FundAccumulating {
-			continue
-		}
-		measured, _ := domain.DividendYieldNet(src.fundOps, fp, today)
-		ref := src.fundRefs[fp.Fund]
-		y := fundPayoutRatePct(ref, measured) // виплати — після податку
 		broker := fundBroker(src.fundOps, fp.Fund)
 		// ТУТ — ЛИШЕ ГОТІВКОВА ЧАСТИНА, на відміну від календаря, який
 		// показує всю нараховану ренту (довід — у buildSchedule). Маршрут
@@ -322,8 +311,7 @@ func routeIncome(src *sources, today domain.Date, months int) (incomeAhead, erro
 		// Ціна помилки була не косметична: на живих даних застосунок
 		// показував 57,07 ₴ там, де приходить близько 1,45 ₴, і щомісяця
 		// радив віднести в пенсійний гроші, яких не існуватиме.
-		for _, f := range domain.FundDividendFlows(fp, y, months, today,
-			ref.Kind == store.FundReinvesting) {
+		for _, f := range fundPayouts(src, fp, months, today) {
 			if f.Amount.Amount() <= 0 {
 				// Місяць, у якому решти не лишилось (рента поділилась на
 				// сертифікати без остачі). Нога на 0 ₴ подією не є, а горщик
