@@ -339,8 +339,8 @@ export function drawdownHTML(ctx) {
     return needsSetting(`На скільки вистачить ${infoBtn("drawdown")}`,
       "Скільки знімати — застосунок сам не виводить: зняття грошей — це і покупка "
       + "холодильника, і переказ у резерв, тож міряти від них «місяць життя» означало б "
-      + "рахувати від випадкового числа. Задай «місячні витрати» або «скільки знімати» "
-      + "в «Політиці → Резерв».",
+      + "рахувати від випадкового числа. Задай «Місячні витрати» в «Політика → Гроші місяця» "
+      + "або «Знімати щомісяця» в «Політика → Стратегія».",
     routeFor("policy/money/main"));
   }
   const inc = (v) => uah0(v);
@@ -401,7 +401,7 @@ function independenceHTML(ctx) {
   if (!ind || !ind.target_uah) {
     return `<div class="rule-top">
       <div class="sub-xs">Щоб побачити, коли дохід покриє життя, задай
-        <a class="lnk" href="${routeFor("policy/assumptions/main")}">цільовий дохід</a> або
+        <a class="lnk" href="${routeFor("policy/strategy/main")}">достатній дохід</a> або
         <a class="lnk" href="${routeFor("policy/money/main")}">місячні витрати</a>
         у «Політиці».</div></div>`;
   }
