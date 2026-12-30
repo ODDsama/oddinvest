@@ -9,6 +9,7 @@
 // тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається
 // в бінарник директивою `//go:embed web`.
 
+import { fitCharts } from "./internal/api/web/js/charts.js";
 import { sensitivityHTML } from "./internal/api/web/js/views/forecast.js";
 import { goal } from "./internal/api/web/js/views/plan-view.js";
 
@@ -42,17 +43,39 @@ async function page(s, o) {
   return { html: main.innerHTML, text: main.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ") };
 }
 
+/** Графік прогнозу, намальований: рамка лишається порожньою, доки fitCharts не
+ *  дізнається її ширину. */
+function chart(p) {
+  const id = (p.html.match(/class="chart-frame tall" data-chart="([^"]+)"/) || [])[1];
+  const box = { dataset: { chart: id }, innerHTML: "", getBoundingClientRect: () => ({ width: 800, height: 300 }),
+    closest: () => null, querySelectorAll: () => [] };
+  fitCharts({ querySelectorAll: () => [box] });
+  return {
+    dots: [...box.innerHTML.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="4" fill="var\(--oi-text\)"/g)].map((m) => `${m[1]},${m[2]}`),
+    need: ((box.innerHTML.match(/<polyline points="([^"]+)"[^>]*stroke-dasharray="5 3"/) || [])[1] || "").split(" "),
+    goalLine: box.innerHTML.includes('stroke-dasharray="2 4"'),
+  };
+}
+
 const bad = [];
 const has = (what, p, want) => { if (!p.text.includes(want)) bad.push(`${what}: немає «${want}»`); };
 const not = (what, p, no) => { if (p.text.includes(no)) bad.push(`${what}: є «${no}»`); };
 
 const full = await page(summary(), outlook());
+// Мета й проміжна ціль стоять на самому графіку, а «скільки треба» приходить
+// рівно в мету й далі не йде: за десять років вона притиснула б темп до осі.
+const { dots, need, goalLine } = chart(full);
+if (!goalLine || dots.length !== 2 || need.length !== 37 || need.at(-1) !== dots[0]) {
+  bad.push(`графік прогнозу: лінія мети ${goalLine}, точки ${dots.join(" ")}, «треба» — ${need.length} точок до ${need.at(-1)}`);
+}
 const order = ["План", "Чи зсувається дата мети", "Скільки треба вносити", "Проміжні цілі", "Прогноз капіталу", "Пасивний дохід"];
 const at = order.map((t) => full.html.search(new RegExp(`<h2[^>]*>\\s*(<span>)?${t}`)));
 if (at.some((x, i) => x < 0 || i && x < at[i - 1])) bad.push(`порядок карток: ${order.map((t, i) => `${t} ${at[i]}`).join(", ")}`);
 for (const gone of ["Крива капіталу", "Дохід по місяцях"]) not("сторінка мети", full, gone);
 has("прогноз", full, "мета й проміжні цілі");
-not("«Усі гроші»", await page(summary(), outlook({ scope: "all" })), "мета й проміжні цілі");
+const all = await page(summary(), outlook({ scope: "all" }));
+not("«Усі гроші»", all, "мета й проміжні цілі");
+if (chart(all).dots.length) bad.push("«Усі гроші»: на графіку точки сум, яких так не міряють");
 
 // Лінія points[].plan: у мету вона приходить лише разом із «Бракує», і планом
 // тоді не є. Планом доходу зветься там, де на ньому справді стоїть.
