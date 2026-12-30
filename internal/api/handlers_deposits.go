@@ -351,7 +351,7 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 	var from *store.ReserveOp
 	var short doubts
 	if cost := money.New(amt, dep.Currency); id != 0 {
-		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost)
+		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost, d)
 	} else {
 		from, short, err = s.spendReserve(r.Context(), req.FromReserve, cost, d)
 	}
@@ -492,7 +492,7 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency))
+	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency), d.OpenDate)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

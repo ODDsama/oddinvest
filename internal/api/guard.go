@@ -138,49 +138,38 @@ func topupFits(d domain.Deposit, on domain.Date) error {
 	return nil
 }
 
-// askReserve — рух, після якого готівки резерву стане менше нуля.
+// askReserve — рух, після якого готівки резерву стане менше нуля або не
+// поменшає на всю суму (takenDoubts).
 //
-// Готівка — зі стану, а не сумою рухів: у резерві лежать і гроші погашених
-// вкладів та паперів. op.ID — правка: тоді важить лише різниця з записаним.
+// Готівка — разом із грошима погашених вкладів і паперів, а не сумою рухів, і
+// по всій валюті: місце зняття часто не пишуть. op.ID — правка.
 func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
-	delta := map[string]int64{op.Currency: op.Amount}
-	if op.ID != 0 {
-		ops, err := s.st.ListReserveOps(r.Context())
-		if err != nil {
-			return err
-		}
-		for _, o := range ops {
-			if o.ID == op.ID {
-				delta[o.Currency] -= o.Amount
-			}
-		}
-	}
-	for cur, v := range delta {
-		if v >= 0 {
-			delete(delta, cur)
-		}
-	}
-	if len(delta) == 0 {
-		return nil
-	}
-	doc, err := s.BuildState(r.Context(), time.Now())
+	ops, err := s.st.ListReserveOps(r.Context())
 	if err != nil {
 		return err
 	}
-	have := map[string]int64{}
-	if doc.Reserve != nil {
-		for _, h := range doc.Reserve.Holdings {
-			have[h.Currency] += h.Amount.Minor()
-		}
+	if op.ID != 0 {
+		ops = slices.DeleteFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID })
+	}
+	was, will, err := s.ReserveCash(r.Context(), append(ops, op))
+	if err != nil {
+		return err
+	}
+	have, left := map[string]int64{}, map[string]int64{}
+	for at, c := range was {
+		have[at.Currency] += c.Total()
+	}
+	for at, c := range will {
+		left[at.Currency] += c.Total()
 	}
 	var out doubts
-	for cur, v := range delta {
-		if have[cur]+v < 0 {
+	for cur, v := range left {
+		if v < 0 && v < have[cur] {
 			out = append(out, fmt.Sprintf("Готівки в резерві %s, а після запису стане %s.",
-				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(have[cur]+v, cur))))
+				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
 		}
 	}
-	return out.ask(r)
+	return append(out, takenDoubts(was, will)...).ask(r)
 }
 
 // askGoal — рух, після якого зібраного в цілі стане менше нуля. Рахується в

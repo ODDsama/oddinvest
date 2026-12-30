@@ -185,6 +185,43 @@ func TestBuyFromReserveNeedsCash(t *testing.T) {
 	}
 }
 
+// Гроші погашеного вкладу пішли в пролонгацію, а рух заднім числом забирає їх ще
+// раньше за неї. Резерв тоді меншає не на всю суму, і людина мусить це побачити
+// до запису: і новим записом, і правкою дня.
+func TestReserveAsksAboutCashAlreadyRolledOver(t *testing.T) {
+	srv, _ := guardServer(t)
+	dep := func(bank, sum, open, until, more string) string {
+		return `{"bank":"` + bank + `","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"` + until + `"` + more + `}`
+	}
+	const reserve, spend = `,"is_reserve":true`, `,"from_reserve":{"bank":"nord"}`
+	for _, c := range []struct {
+		want int
+		text string
+		guardCase
+	}{
+		{201, "", guardCase{"погашений", "POST", "term-deposits", dep("nord", "10000", "@-100", "@-60", reserve)}},
+		{201, "", guardCase{"пролонгація", "POST", "term-deposits", dep("nord", "10000", "@-50", "@200", reserve)}},
+		{201, "", guardCase{"готівка", "POST", "reserve", `{"date":"@-20","amount":"8000","bank":"nord"}`}},
+		{409, "8 000,00 ₴, а не 0,00 ₴", guardCase{"вклад", "POST", "term-deposits", dep("ПРУТ", "8000", "@-55", "@200", spend)}},
+		{409, "8 000,00 ₴, а не 7 000,00 ₴", guardCase{"лот", "POST", "lots",
+			`{"isin":"UA4000227748","qty":1,"price_per_bond":"1000","buy_date":"@-55","from_reserve":{"bank":"nord"}}`}},
+		{409, "8 000,00 ₴, а не 5 000,00 ₴", guardCase{"зняття", "POST", "reserve", `{"date":"@-55","amount":"-3000","bank":"nord"}`}},
+		// Після пролонгації там лише ті 8 000, і питати нема про що.
+		{201, "", guardCase{"вклад потім", "POST", "term-deposits", dep("ПРУТ", "2000", "@-10", "@200", spend)}},
+		{201, "", guardCase{"зняття потім", "POST", "reserve", `{"date":"@-10","amount":"-3000","bank":"nord"}`}},
+		{201, "", guardCase{"вклад резерву там само", "POST", "term-deposits", dep("nord", "1000", "@-9", "@200", reserve+spend)}},
+		// Лишилось 2 000: правка повертає їх на день, коли їх уже забрала пролонгація.
+		{409, "5 000,00 ₴, а не 2 000,00 ₴", guardCase{"зняття раніше", "PUT", "reserve/4", `{"date":"@-55","amount":"-3000","bank":"nord"}`}},
+		{409, "4 000,00 ₴, а не 2 000,00 ₴", guardCase{"вклад раніше", "PUT", "term-deposits/4", dep("ПРУТ", "2000", "@-55", "@200", "")}},
+		{204, "", guardCase{"нотатка", "PUT", "term-deposits/4", dep("ПРУТ", "2000", "@-10", "@200", `,"note":"так"`)}},
+	} {
+		code, text, ask := guardReply(t, srv.URL, c.guardCase)
+		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
+
 // Папір за готівку резерву доходу не витратив: «не пішло в діло» місяця й року
 // від нього не меншає, хоч куплено того самого дня.
 func TestReservePurchaseLeavesIncomeWaiting(t *testing.T) {

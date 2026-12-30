@@ -128,7 +128,7 @@ type spendKey struct{ lot, dep, topup int64 }
 // spendReserve — зняття готівки резерву на новий запис вартістю cost і питання,
 // чи її там вистачає. from == nil — запис за нові гроші.
 //
-// Готівка — зі стану, як в askReserve, але саме ЦЬОГО місця: людина щойно
+// Готівка — саме ЦЬОГО місця, а не всього резерву, як в askReserve: людина щойно
 // вибрала його зі списку, де поруч стояла сума.
 func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *money.Money, on domain.Date) (*store.ReserveOp, doubts, error) {
 	if from == nil {
@@ -136,25 +136,30 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *m
 	}
 	op := store.ReserveOp{Date: on, Amount: -cost.Amount(), Currency: cost.Currency().Code,
 		Bank: strings.TrimSpace(from.Bank), Place: strings.TrimSpace(from.Place)}
-	have, err := s.cashAt(ctx, op)
+	ops, err := s.st.ListReserveOps(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	if have <= 0 {
-		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op), op.Currency)
+	was, will, err := s.ReserveCash(ctx, append(ops, op))
+	if err != nil {
+		return nil, nil, err
 	}
-	return &op, cashDoubts(op, have, op.Amount), nil
+	if was[engine.ReserveSpot{Bank: op.Bank, Place: op.Place, Currency: op.Currency}].Total() <= 0 {
+		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op.Bank, op.Place), op.Currency)
+	}
+	return &op, append(cashDoubts(was, will), takenDoubts(was, will)...), nil
 }
 
 // respendReserve — чи вистачить готівки на нову вартість запису, купленого за
-// неї раніше: його зняття піде за правкою (store.updateSpending). Запис за нові
-// гроші питань не має.
-func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money) (doubts, error) {
+// неї раніше: його зняття піде за правкою, і сумою, і днем (store.updateSpending).
+// Запис за нові гроші питань не має.
+func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money, on domain.Date) (doubts, error) {
 	ops, err := s.st.ListReserveOps(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, op := range ops {
+	for i := range ops {
+		op := &ops[i]
 		if !op.Spends() || op.LotID != key.lot || op.DepositID != key.dep {
 			continue
 		}
@@ -162,43 +167,48 @@ func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.M
 		if op.Currency != cost.Currency().Code {
 			return nil, engine.BadRequestf("оплачено готівкою резерву в %s — іншої валюти не постави, доки не видалиш зняття в журналі резерву", op.Currency)
 		}
-		more := -cost.Amount() - op.Amount
-		if op.TopupID != key.topup || more >= 0 {
-			continue
+		if op.TopupID == key.topup {
+			op.Date, op.Amount = on, -cost.Amount()
 		}
-		have, err := s.cashAt(ctx, op)
-		if err != nil {
-			return nil, err
-		}
-		return cashDoubts(op, have, more), nil
 	}
-	return nil, nil
+	was, will, err := s.ReserveCash(ctx, ops)
+	if err != nil {
+		return nil, err
+	}
+	return append(cashDoubts(was, will), takenDoubts(was, will)...), nil
 }
 
-// cashAt — готівка резерву там, звідки бере op.
-func (s *Server) cashAt(ctx context.Context, op store.ReserveOp) (int64, error) {
-	doc, err := s.BuildState(ctx, time.Now())
-	if err != nil || doc.Reserve == nil {
-		return 0, err
-	}
-	for _, h := range doc.Reserve.Holdings {
-		if h.Bank == op.Bank && h.Place == op.Place && h.Currency == op.Currency {
-			return h.Amount.Minor(), nil
+// cashDoubts — місця, де готівки резерву стане менше нуля.
+func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+	var out doubts
+	for at, c := range will {
+		if have, left := was[at].Total(), c.Total(); left < 0 && left < have {
+			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) %s, а після запису стане %s.", spotName(at.Bank, at.Place),
+				engine.MoneyText(money.New(have, at.Currency)), engine.MoneyText(money.New(left, at.Currency))))
 		}
 	}
-	return 0, nil
+	slices.Sort(out)
+	return out
 }
 
-func cashDoubts(op store.ReserveOp, have, delta int64) doubts {
-	if have+delta >= 0 {
-		return nil
+// takenDoubts — місця, де рух заднім числом забирає гроші, які згодом пішли в
+// пролонгацію (earmark_pool.go): вона стає купленою за нові, і резерв меншає не
+// на всю суму. Пул від самих рухів журналу росте лише так.
+func takenDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+	var out doubts
+	for at, c := range will {
+		if back := c.Pool - was[at].Pool; back > 0 {
+			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) стане %s, а не %s: ці гроші вже пішли в пізніший вклад чи папір, і його частину буде пораховано новими грошима.",
+				spotName(at.Bank, at.Place), engine.MoneyText(money.New(c.Total(), at.Currency)),
+				engine.MoneyText(money.New(c.Total()-back, at.Currency))))
+		}
 	}
-	return doubts{fmt.Sprintf("Готівки резерву тут (%s) %s, а після запису стане %s.", spotName(op),
-		engine.MoneyText(money.New(have, op.Currency)), engine.MoneyText(money.New(have+delta, op.Currency)))}
+	slices.Sort(out)
+	return out
 }
 
 // spotName — місце руху для людини.
-func spotName(op store.ReserveOp) string { return cmp.Or(op.Bank, op.Place, "без місця") }
+func spotName(bank, place string) string { return cmp.Or(bank, place, "без місця") }
 
 // spentFrom — з якого місця резерву оплачено кожен запис.
 func (s *Server) spentFrom(ctx context.Context) (map[spendKey]string, error) {
@@ -206,7 +216,7 @@ func (s *Server) spentFrom(ctx context.Context) (map[spendKey]string, error) {
 	out := map[spendKey]string{}
 	for _, op := range ops {
 		if op.Spends() {
-			out[spendKey{op.LotID, op.DepositID, op.TopupID}] = spotName(op)
+			out[spendKey{op.LotID, op.DepositID, op.TopupID}] = spotName(op.Bank, op.Place)
 		}
 	}
 	return out, err

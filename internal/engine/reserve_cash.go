@@ -2,23 +2,27 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"slices"
+	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
 // reserveCash — готівка резерву за місцем і валютою (state.ReserveHolding).
-type reserveCash map[reserveSpot]reserveSum
+type reserveCash map[ReserveSpot]reserveSum
 
-type reserveSpot struct{ bank, place, cur string }
+// ReserveSpot — місце готівки резерву в одній валюті.
+type ReserveSpot struct{ Bank, Place, Currency string }
 
 type reserveSum struct{ native, uah int64 }
 
 func (c reserveCash) add(bank, place string, native int64, cur string, uah int64) {
-	k := reserveSpot{bank, place, cur}
+	k := ReserveSpot{bank, place, cur}
 	c[k] = reserveSum{c[k].native + native, c[k].uah + uah}
 }
 
@@ -28,8 +32,8 @@ func (c reserveCash) rows() []state.ReserveHolding {
 	out := make([]state.ReserveHolding, 0, len(c))
 	for k, v := range c {
 		if v.native != 0 {
-			out = append(out, state.ReserveHolding{Bank: k.bank, Place: k.place, Currency: k.cur,
-				Amount: state.Minor(v.native, k.cur), UAH: state.Minor(v.uah, money.UAH)})
+			out = append(out, state.ReserveHolding{Bank: k.Bank, Place: k.Place, Currency: k.Currency,
+				Amount: state.Minor(v.native, k.Currency), UAH: state.Minor(v.uah, money.UAH)})
 		}
 	}
 	slices.SortFunc(out, func(a, b state.ReserveHolding) int {
@@ -37,6 +41,45 @@ func (c reserveCash) rows() []state.ReserveHolding {
 			cmp.Compare(a.Place, b.Place), cmp.Compare(a.Currency, b.Currency))
 	})
 	return out
+}
+
+// SpotCash — готівка місця: за журналом і від погашених вкладів та паперів
+// (earmark_pool.go).
+type SpotCash struct{ Journal, Pool int64 }
+
+func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
+
+// ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops.
+//
+// Перераховується цілком, а не додаванням суми: рух заднім числом міняє й те,
+// що згодом узяла з пулу пролонгація.
+func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp) (was, will map[ReserveSpot]SpotCash, err error) {
+	today := domain.NewDate(time.Now())
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, nil, err
+	}
+	count := func() (map[ReserveSpot]SpotCash, error) {
+		pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
+		out := map[ReserveSpot]SpotCash{}
+		for _, op := range src.reserveOps {
+			k := ReserveSpot{op.Bank, op.Place, op.Currency}
+			out[k] = SpotCash{Journal: out[k].Journal + op.Amount}
+		}
+		for p, v := range pools.left {
+			if p.goal == 0 {
+				k := ReserveSpot{Bank: p.bank, Currency: p.cur}
+				out[k] = SpotCash{out[k].Journal, v}
+			}
+		}
+		return out, err
+	}
+	if was, err = count(); err != nil {
+		return nil, nil, err
+	}
+	src.reserveOps = ops
+	will, err = count()
+	return was, will, err
 }
 
 // reserveYield — річна наперед по всьому резерву, зважена сумами. m — папери,
