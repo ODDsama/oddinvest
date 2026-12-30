@@ -511,7 +511,7 @@ export async function loadPositionsData(ctx) {
   ]);
   setFundOps(ops);
   setNPF({ accounts: npfAcc, ops: npfOps, nav: npfNav });
-  setQuotes(quotes);
+  setQuotes(quotes, ctx.brokers);
   return { positions, lots, sales, deposits };
 }
 

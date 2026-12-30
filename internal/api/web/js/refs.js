@@ -66,6 +66,15 @@ const REFS = {
       return ctx.brokerList().filter((n) => !viaStatement.has(n.toLowerCase())).map((n) => [n, n]);
     },
   },
+  // Продавець у ручній ціні ОВДП. Значення — КЛЮЧ, під яким брокера
+  // зіставлено з джерелом цін, а не його назва: «свою» ціну зведення
+  // впізнає саме за ключем (quotes_pick.go), і вписана під «inzhur» при
+  // ключі «Inzhur» лишалась чужою, тобто в поради не йшла. Не зіставлений
+  // іде під власною назвою — тією самою, під якою його потім і зіставляють.
+  seller: {
+    label: "Продавець", blank: "— брокер —", allowNew: true, newPh: "назва брокера",
+    list: (ctx, items) => (items || []).map((b) => [b.quote_source || b.name, b.name]),
+  },
   fund: {
     label: "Фонд", blank: "— фонд —", allowNew: true, newPh: "назва фонду",
     list: (ctx) => (ctx.fundCatalog || []).map((f) => [f.name, f.name]),

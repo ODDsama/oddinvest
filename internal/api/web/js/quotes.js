@@ -15,13 +15,17 @@
 
 import { esc, money as fmtMoney, dayMonth } from "./format.js";
 import { opsGrid } from "./grid.js";
-import { formHTML, text as textField, money as moneyField, date as dateField, fxRate } from "./fields.js";
+import { formHTML, money as moneyField, date as dateField, fxRate } from "./fields.js";
+import { refSelect, refValue } from "./refs.js";
 import { onSubmit, onDelete } from "./forms.js";
 import { isExternalBond } from "./constants.js";
 
 let DOC = { rows: [], sources: [], fetched_at: "" };
+// Довідник брокерів — для вибору продавця у формі ручної ціни.
+let BROKERS = [];
 
-export function setQuotes(doc) {
+export function setQuotes(doc, brokers = []) {
+  BROKERS = brokers;
   DOC = doc && Array.isArray(doc.rows) ? doc : { rows: [], sources: [], fetched_at: "" };
 }
 
@@ -66,9 +70,9 @@ export function quotesTableHTML(isin, currency) {
       {
         key: "source", label: "Продавець",
         cell: (q) => esc(q.source)
-          + (q.mine
-            ? ` <span class="fine-xs muted">твій — ${esc(q.mine)}</span>`
-            : ` <span class="fine-xs muted">рахунку немає</span>`),
+          + ` <span class="fine-xs muted">${q.mine ? `твій — ${esc(q.mine)}`
+            : BROKERS.some((b) => !b.quote_source && b.name === q.source) ? "твій, у довідниках не зіставлений"
+              : "рахунку немає"}</span>`,
       },
       { key: "price", label: "Ціна за 1 шт", num: true, cell: (q) => fmtMoney(q.price) },
       { key: "date", label: "На дату", cell: (q) => esc(dayMonth(q.date)) },
@@ -105,7 +109,7 @@ function manualFormHTML(isin, currency) {
       cls: "mt-sm",
       attrs: { "data-quote-form": isin },
       fields: [
-        textField("source", "Продавець", { ph: "назва брокера", required: true }),
+        refSelect(null, { name: "source", ref: "seller", items: BROKERS, required: true }),
         moneyField("price", "Ціна за 1 шт, брудна (з накопиченим купоном)", { required: true }),
         currency && currency !== "UAH" ? fxRate() : "",
         dateField("date", "На дату"),
@@ -160,7 +164,7 @@ export function wireQuotes(ctx, main) {
       path: "quotes/manual",
       body: {
         isin: f.dataset.quoteForm,
-        source: f.elements.source.value.trim(),
+        source: refValue(f, "source"),
         price: f.elements.price.value.trim(),
         rate: f.elements.rate ? f.elements.rate.value.trim() : "",
         date: f.elements.date.value,
