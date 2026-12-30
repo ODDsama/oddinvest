@@ -159,6 +159,12 @@ boundaries:
 # суперників (презентує), і податок (гривня за законом, currency:"UAH"
 # явно; CSV сирим) — файл проходить за першими.
 #
+# PlanTimeline, SnapshotSeries і CashEvents віддають частину сум уже у валюті
+# звітності, і решту треба перекласти в НЕЇ, а не в ту, що в налаштуваннях
+# зараз: перемкни валюту між двома читаннями — і в одній відповіді лягли б
+# гривні поруч із доларами. Тестом цього вікна не зловити, тож функція, яка їх
+# кличе, мусить кликати PresentIn чи PresentLog.
+#
 # Розрахунок (internal/engine) на дріт не пише взагалі й net/http не
 # імпортує: відповідь віддають лише обробники api, розрахунок повертає
 # значення. Доти це трималось переліком файлів у межах одного пакета; тепер
@@ -169,6 +175,11 @@ present-boundary:
 		grep -q 'writeJSON(' "$$f" && ! grep -qE 's\.Present(Log|In)?\(' "$$f" \
 			&& { echo "$$f: гроші на дріт повз презентер — додай s.Present перед writeJSON"; exit 1; }; \
 	done; true
+	@awk '/s\.(PlanTimeline|SnapshotSeries|CashEvents)\(/ { at = FILENAME ":" FNR } \
+		/s\.Present(In|Log)\(/ { at = "" } \
+		/^}/ { if (at != "") { print at; bad = 1 }; at = "" } \
+		END { exit bad }' internal/api/handlers_*.go \
+		|| { echo 'частина сум уже у валюті звітності: переклади решту в неї — s.PresentIn чи s.PresentLog'; exit 1; }
 	@! grep -ln '"net/http"' internal/engine/*.go \
 		|| { echo 'net/http у internal/engine: відповідь пише обробник api, розрахунок повертає значення'; exit 1; }
 
