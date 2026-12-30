@@ -368,14 +368,20 @@ export function bindBackup(ctx, main) {
  *
  *  Доти кнопка стояла ↻ у шапці, а на телефоні її ховали, тож там оновити було
  *  нічим, а задачі «довідник не оновлювався» й «курс не оновлювався» нікуди не
- *  вели. Перша на сторінці, бо сюди приходять саме з них. */
+ *  вели. Перша на сторінці, бо сюди приходять саме з них.
+ *
+ *  Дата тут — самого довідника. Курс приходить своїм запитом і падає окремо, тож
+ *  про старий курс каже задача, і тут вона стоїть поруч: інакше з «Курс не
+ *  оновлювався» людина потрапляла б на «останнє оновлення — сьогодні». */
 function nbuCard(s) {
+  const fx = (s.tasks || []).find((t) => t.id === "fx-stale");
   const at = s.nbu_refreshed_at ? new Date(s.nbu_refreshed_at).toLocaleString("uk-UA",
     { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "ще ні разу";
   return `<div class="card">
     <h2>Довідник і курс НБУ</h2>
     <div class="note">Папери, графіки виплат і курс приходять самі щоранку.</div>
-    <div class="pv-row"><span>Останнє оновлення</span><span>${esc(at)}</span></div>
+    <div class="pv-row"><span>Довідник оновлено</span><span>${esc(at)}</span></div>
+    ${fx ? `<div class="sub-xs t-warn">${esc(fx.title)}. ${esc(fx.why)}</div>` : ""}
     <div class="row-h mt-sm"><button type="button" id="btnNBU">Оновити довідник і курс</button></div>
   </div>`;
 }
