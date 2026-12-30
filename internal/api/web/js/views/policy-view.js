@@ -36,6 +36,8 @@ import { sensitivityHTML } from "./forecast.js";
 import { milestonesEditHTML, wireMilestones } from "./capital-milestones.js";
 import { wireDisclosures } from "../disclosure.js";
 import { CURRENCIES } from "../constants.js";
+import { routeFor } from "../routes.js";
+import { splitWords } from "./balancer.js";
 
 // Валюта витрат — звичайний вибір із довідника значень домену, а не
 // посилання на сутність, тож selectOf, а не refSelect: у REFS живуть
@@ -206,10 +208,18 @@ function rankCard(s) {
 // УСЬОГО капіталу (разом із резервом і цілями), видова — без них
 // (engine/state_rebalance.go). Без цього рядка «USD 40 % + ОВДП 60 %»
 // читалось би як одна сотня, поділена двічі.
+//
+// Під формою — ЯК саме нові гроші ведуть до цих часток. Це теж правило, але
+// задають його повзунком «Балансира», де видно, що з нього вийде; другої
+// ручки тут немає, лише слово й дорога. Без видових часток ділити нема між
+// чим, тож рядок мовчить.
 function sharesCard(s) {
+  const split = SPEC.shares.some(({ key }) => key.startsWith("target_") && s[key]);
   return `<div class="card">
   <h2 class="h-row">Частки: валюта й вид ${infoBtn("setKinds")}</h2>
   ${settingsForm("sharesForm", s, SPEC.shares)}
+  ${split ? `<div class="sub">Нові гроші діляться: ${splitWords(s.split_level_pct)} ·
+    <a class="lnk" href="${routeFor("portfolio/all/structure/balancer")}">змінити в Балансирі</a></div>` : ""}
   <div class="sub-xs muted">Валюта міряється від УСЬОГО капіталу — разом із резервом і цілями.
     Вид — від портфеля БЕЗ резерву й цілей: у резерву своя ціль у місяцях витрат, у цілі —
     названа сума, і з паперами вони не конкурують. Тому дві групи не складаються в одну сотню.

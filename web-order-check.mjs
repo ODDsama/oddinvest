@@ -121,11 +121,18 @@ has("анкета", said, "1 різний папір ОВДП, 1 фонд");
 not("анкета", said, "Фонд Б");
 if (said.split("38,6%").length !== 2) bad.push(`анкета: «38,6%» ${said.split("38,6%").length - 1} рази`);
 
+// Слова про поділ — ті самі, що в повзунка «Балансира»; порожнє там означає 100.
+for (const [saved, want] of [["", "туди, де бракує ·"], ["100", "туди, де бракує ·"], ["60", "на 60% туди, де бракує ·"], ["0", "рівно за частками ·"]]) {
+  has(`поділ «${saved}»`, textOf(await strategyPage({ ...CUSHION, split_level_pct: saved })), `Нові гроші діляться: ${want} змінити в Балансирі`);
+}
+if (!full.includes('href="#/portfolio/all/structure/balancer">змінити в Балансирі')) bad.push("поділ: посилання веде не в «Балансир»");
+
 // Порожній портфель приходить саме по набір: секція відкрита, і памʼять про неї
 // окрема — інакше застосований набір лишив би її розгорнутою.
 const fresh = await strategyPage({ usd_target_share_pct: "", eur_target_share_pct: "0" });
 if (!/<details class="disclosure" data-fold="strategy-first" open>/.test(fresh)) bad.push("«Стратегія» без часток: анкета згорнута");
 has("без часток", textOf(fresh), "Часток ще не задано");
+not("без часток", textOf(fresh), "Нові гроші діляться");
 // Набір, узятий під збір резерву, сам каже, що своє зробив.
 const over = { ...CUSHION, target_bonds_pct: "90", target_npf_pct: "" };
 const spent = textOf(await strategyPage(over, { reserve: { uah: 9100, target_uah: 9000 } }));

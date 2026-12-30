@@ -193,6 +193,11 @@ function asideHTML() {
 
 const levelText = (v) => (v <= 0 ? "рівно за частками" : v >= 100 ? "туди, де бракує" : `на ${v}% туди, де бракує`);
 
+/** Те саме словами для «Часток» у «Стратегії»: правило задають тут, а частки, які
+ *  воно ділить, — там. saved — налаштування split_level_pct як є; порожнє
+ *  означає 100, як у splitLevel (engine/state_rebalance.go). */
+export const splitWords = (saved) => levelText(saved === "" || saved == null ? 100 : Math.round(Number(saved)));
+
 function results() {
   root.querySelector("[data-bal-amount]").textContent = uah0(data.amount_uah);
   root.querySelector("[data-bal-level]").textContent = levelText(Math.round(data.level_pct));
