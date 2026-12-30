@@ -62,8 +62,10 @@ export async function portfolios(ctx, main) {
     <h2 class="h-row">Портфелі ${infoBtn("setPortfolios")}</h2>
     <div class="note">Кожен портфель — окремий світ: своя стратегія, свої брокери, резерв,
       борги, цілі й план. Спільні лише довідник НБУ, курси й каталог фондів.
-      Перемикач — у шапці; Home Assistant бачить лише головний. Скільки разом —
-      <a class="lnk" href="${routeFor("portfolio/all/household")}">Усі портфелі</a>.</div>
+      Перемикач — у шапці. Скільки разом —
+      <a class="lnk" href="${routeFor("portfolio/all/household")}">Усі портфелі</a>.
+      У Home Assistant ще один портфель — окремий запис інтеграції: префікс
+      <code>oddinvest/ідентифікатор</code>, портфель — той самий ідентифікатор.</div>
     ${list.map((p) => rowHTML(p, cur)).join("")}
     ${formHTML({
     id: "pfAddForm", cls: "row-h mt", submit: "Створити",
