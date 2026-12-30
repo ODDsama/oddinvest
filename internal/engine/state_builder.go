@@ -870,9 +870,8 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		}
 	}
 	capital := state.Capital{
-		BondsUAH:        state.Minor(bnd.NominalUAH+acc.TotalMinor, money.UAH),
-		BondsAccruedUAH: state.Minor(acc.TotalMinor, money.UAH),
-		// Накопичені відсотки вкладів — у DepositsUAH; окремо для дельти.
+		BondsUAH: state.Minor(bnd.NominalUAH+acc.TotalMinor, money.UAH),
+		// Накопичені відсотки вкладів — і в DepositsUAH, і окремо.
 		DepositsAccruedUAH: state.Major(depositsAccruedUAH, money.UAH),
 		FundsUAH:           state.Major(fundsUAH, money.UAH), DepositsUAH: state.Major(depositsUAH, money.UAH), ReserveUAH: state.Major(reserveUAH, money.UAH),
 		GoalsUAH:   state.Major(goals.UAH, money.UAH),

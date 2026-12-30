@@ -30,12 +30,9 @@ type Capital struct {
 	// КУПОН (рішення власника 2026-09-22 — так само, як їх оцінює XIRR).
 	// Сам номінал — у nominal_uah_eq документа.
 	BondsUAH Money
-	// BondsAccruedUAH — накопичений купон, що сидить у BondsUAH. Окремо —
-	// для порівняння зі знімками, старшими за сам купон у капіталі
-	// (engine/state_delta.go).
-	BondsAccruedUAH Money
 	// DepositsAccruedUAH — накопичені (ще не виплачені) нетто-відсотки
-	// вкладів, що сидять у DepositsUAH. Окремо з тієї ж причини, що й купон.
+	// вкладів, що сидять у DepositsUAH: «Було → стало» показує їх разом із
+	// купонами, а не з тілом (engine/state_delta.go).
 	DepositsAccruedUAH Money
 	// Готівки на рахунках у капіталі немає з schema 4: рахунків застосунок
 	// не веде (ревізія 2026-10-03).

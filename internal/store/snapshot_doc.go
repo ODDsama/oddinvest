@@ -32,7 +32,7 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		// Документ ЗАВЖДИ дає виміряну частку, зокрема й нуль: «євро немає»
 		// — це факт про день, а не порожнеча. Сентинел −1 із міграції 0061
 		// лишається виключно в рядках, старших за саму колонку, і саме на
-		// цьому стоїть право обох екранів показувати їх прочерком.
+		// цьому стоїть право таблиці знімків показувати їх прочерком.
 		EURShareBP:    int64(math.Round(doc.EURSharePct * 100)),
 		UninvestedUAH: doc.UninvestedUAH.Minor(),
 		FundsUAH:      doc.FundsUAH.Minor(),
