@@ -22,7 +22,7 @@ func TestRouteLoanClosesOnFullRepayment(t *testing.T) {
 	c.accrueLoan()
 	owed := state.Major(c.loanOwed, money.UAH) // так його бачить людина
 	gapBefore := c.gapUAH
-	c.apply(allocPlan{Reserve: &allocReserve{AmountUAH: owed}})
+	c.apply(allocPlan{Reserve: &allocReserve{AmountUAH: owed}}, "")
 	if c.loanOwed != 0 || c.loanInterest != 0 {
 		t.Fatalf("після виплати %.2f лишилось винні %.6f, надбавка %.6f", owed.Major(), c.loanOwed, c.loanInterest)
 	}

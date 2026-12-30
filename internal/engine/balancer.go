@@ -191,7 +191,8 @@ func (e *Engine) Balancer(ctx context.Context, now time.Time, amountMinor int64,
 func settleMonthCuts(doc *state.Doc) {
 	if doc.Reserve != nil {
 		r := *doc.Reserve
-		r.GapUAH, r.FillMovedUAH, r.FillNowUAH = r.GapUAH.Sub(r.FillNowUAH), r.FillMovedUAH.Add(r.FillNowUAH), state.Money{}
+		r.GapUAH, r.FillMovedUAH = r.GapUAH.Sub(r.FillNowUAH), r.FillMovedUAH.Add(r.FillNowUAH)
+		r.FillNowUAH, r.FillOnlyUAH = state.Money{}, state.Money{}
 		doc.Reserve = &r
 	}
 	doc.Goals = slices.Clone(doc.Goals)

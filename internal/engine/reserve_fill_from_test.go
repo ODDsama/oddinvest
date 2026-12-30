@@ -309,6 +309,58 @@ func TestPlanAheadSplitsMonthAcrossFlows(t *testing.T) {
 	}
 }
 
+// Гроші «лише в резерв» дістають своє місце цілим, хоч скільки зарплат прийде
+// до них: ні перша вирізка, ні хвіст від паперу його не займають. Подарунок,
+// який туди не вліз, лежав би — іншого призначення в нього немає. А щойно він
+// прийшов, місця вже ніхто не тримає.
+func TestRouteKeepsRoomForReserveOnlyMoney(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		day            string
+		gift, salaries float64 // подарунок і скільки до розриву докладають зарплати
+		second         float64
+	}{
+		{"подарунок закриває весь розрив", "2026-01-28", 10_000, 0, 0},
+		{"решту розриву закриває перша з двох зарплат", "2026-01-28", 4_000, 6_000, 30_000},
+		{"подарунок прийшов раніше за зарплату", "2026-01-03", 4_000, 6_000, 0},
+	} {
+		gift := planFlow(3, "подарунок", c.day, c.gift)
+		gift.Uses = domain.UsePlanReserve
+		src := &sources{planFlows: []store.PlanFlow{planFlow(1, "зарплата", "2026-01-17", 30_950), gift}}
+		if c.second > 0 {
+			src.planFlows = append(src.planFlows, planFlow(2, "аванс", "2026-01-05", c.second))
+		}
+		sep := MonthKeyAt(routeToday, 1)
+		plans := map[string]*state.MonthPlan{sep: buildMonthPlan(src, allocRates, routeToday, 1, 0, "")}
+
+		// Ціль 60 000, зібрано 50 000: розрив 10 000 на початок вересня.
+		doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 95, 95_000), kindRow("npf", 5, 5_000)},
+			&state.Reserve{GapUAH: uahOf(10_000)})
+		doc.Settings, doc.ReserveUAH = routeSettings(10_000, 6, 40), uahOf(50_000)
+		got := buildRoute(doc, []suggestion{bondSug("UA0001", 1030, money.UAH), npfSug("Дивокрай")},
+			routeInc(NoBrokerLabel, money.UAH, planAhead(src, plans, routeToday, 1)...),
+			plans, nil, allocRates, npfOne, nil, routeToday)
+
+		var gave, rest float64
+		for _, l := range got.Legs {
+			r := 0.0
+			if l.Reserve != nil {
+				r = l.Reserve.AmountUAH.Major()
+			}
+			if l.Label != "подарунок" {
+				gave += r
+				rest = l.RestUAH.Major()
+			} else if r != c.gift || l.RestUAH.Major() != rest {
+				t.Errorf("%s: подарунок дав %.2f із %.0f, лишилось %.2f (з попередніх %.2f)",
+					c.name, r, c.gift, l.RestUAH.Major(), rest)
+			}
+		}
+		if gave != c.salaries || rest <= allocMinCutUAH {
+			t.Errorf("%s: зарплати дали резерву %.2f, чекали %.0f; хвіст %.2f", c.name, gave, c.salaries, rest)
+		}
+	}
+}
+
 // Сума ніг місяця дорівнює його плану ДО КОПІЙКИ — і це не косметика.
 //
 // Від того самого PlanUAH рахується стеля подушки й ділиться місяць між

@@ -34,6 +34,7 @@
 //	Reserve.FillNowUAH    вирізка подушки        мінус вирізка; ЩОМІСЯЦЯ ЗАНОВО
 //	Reserve.FillMonthUAH  текст причини          щомісяця заново
 //	Reserve.FillMovedUAH  дозвіл місяця          плюс вирізка; щомісяця з нуля
+//	Reserve.FillOnlyUAH   місце «лише в резерв»  мінус їхня вирізка; щомісяця заново
 //	Reserve.GapUAH        текст причини          мінус вирізка, без скидання
 //	Rebalance[].CurrentUAH  spreadMonth          плюс витрачене в цьому виді
 //	CapitalUAH            kindMajor              плюс НОВІ гроші (див. нижче)
@@ -302,8 +303,9 @@ type routeCarry struct {
 	// fillMoved — скільки з цього дозволу вже віддано: у поточному місяці —
 	// записане в документі, далі — вирізки попередніх ніг того самого місяця.
 	fillMoved float64
-	// fillOnly — скільки з fillMonth принесуть гроші «лише в резерв»
-	// (Reserve.FillOnlyUAH); теж своє на кожен місяць.
+	// fillOnly — скільки цього місяця ще принесуть гроші «лише в резерв»
+	// (Reserve.FillOnlyUAH): їхні ноги його зменшують, новий місяць ставить
+	// наново.
 	fillOnly float64
 	// debtCaps — чи діє стеля подушки на час боргу. Прапорцем із документа,
 	// а не перерахунком: правило одне на застосунок (state_debts.go).
@@ -571,10 +573,13 @@ func (c *routeCarry) earn(incomeUAH float64) {
 	c.capitalUAH += incomeUAH
 }
 
-// apply — наслідки однієї розкладки.
-func (c *routeCarry) apply(p allocPlan) {
+// apply — наслідки однієї розкладки. uses — дозвіл її надходження.
+func (c *routeCarry) apply(p allocPlan, uses string) {
 	if p.Reserve != nil && p.Reserve.AmountUAH.Major() > 0 {
 		v := p.Reserve.AmountUAH
+		if domain.PlanUseOnly(uses, domain.UsePlanReserve) {
+			c.fillOnly = math.Max(0, c.fillOnly-v.Major())
+		}
 		c.reserveUAH += v.Major()
 		c.gapUAH = math.Max(0, c.gapUAH-v.Major())
 		c.fillNow = math.Max(0, c.fillNow-v.Major())
@@ -879,7 +884,7 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 				PickISIN:   picks[routeKey{string(ev.Date), ev.bc.Broker, cur}],
 				CarryUAH:   carryInUAH,
 			}, cur, npfID)
-		carry.apply(plan)
+		carry.apply(plan, ev.Uses)
 		// Будь-яка вирізка зменшує ВСІ ТРИ лічильники: гроші не можна
 		// віддати двічі, а політики в них незалежні. Три однакові блоки по
 		// два оновлення розійшлися б на першій же правці, тож це один

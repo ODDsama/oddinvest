@@ -238,6 +238,11 @@ func TestAllocateLeavesReserveToReserveOnly(t *testing.T) {
 	if p.Reserve == nil || p.Reserve.AmountUAH.Major() != 2_000 || p.GoalsUAH.Major() != 16_000 {
 		t.Errorf("зарплата: резерв %v, цілі %v — чекали 2 000 і 16 000", p.Reserve, p.GoalsUAH)
 	}
+	// «Балансир» ділить уже те, що лишилось після місячної частки резерву, —
+	// подарунок у ній порахований, і місця за ним тримати не треба.
+	if settleMonthCuts(doc); !doc.Reserve.FillOnlyUAH.IsZero() {
+		t.Errorf("частка місяця розкладена, а місце за подарунком лишилось: %v", doc.Reserve.FillOnlyUAH)
+	}
 }
 
 // Свою місячну частку резерв у «Балансирі» вже взяв, тож від решти паперів йому

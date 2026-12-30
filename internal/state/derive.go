@@ -416,7 +416,10 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 				// число означало б поставити на картку знаменник, з якого
 				// чисельник не виводиться.
 				r.FillFromUAH = doc.MonthPlan.PlanReserveUAH
-				r.FillOnlyUAH = doc.MonthPlan.ReserveOnlyUAH
+				// Відкладене цього місяця зараховуємо спершу їм: журнал резерву
+				// не каже, з якого надходження прийшли гроші.
+				r.FillOnlyUAH = Major(math.Max(0, doc.MonthPlan.ReserveOnlyUAH.Major()-
+					math.Max(0, in.ReserveMovedUAH.Major())), money.UAH)
 			}
 		}
 	}

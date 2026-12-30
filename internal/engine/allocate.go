@@ -564,17 +564,20 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 
 	out := allocPlan{Amount: amount, AmountUAH: state.Major(amountUAH, money.UAH), Lines: []allocLine{}}
 
+	// held — місце в резерві, яке займуть гроші «лише в резерв», що цього
+	// місяця ще прийдуть; решта надходжень його не чіпає в ЖОДНОМУ з двох
+	// проходів. Інакше аванс 1-го числа віддав би резерву те, що 14-го
+	// однаково принесе подарунок: цілям не дісталось би нічого, усупереч смузі
+	// під тим самим авансом, а подарунок, якому більше нікуди, лежав би.
+	held := 0.0
+	if doc.Reserve != nil && !domain.PlanUseOnly(allow.Uses, domain.UsePlanReserve) {
+		held = doc.Reserve.FillOnlyUAH.Major()
+	}
+
 	// --- подушка першою ---
 	avail := amountUAH
 	if doc.Reserve != nil && doc.Reserve.FillNowUAH.Major() > 0 {
-		want := math.Min(amountUAH, doc.Reserve.FillNowUAH.Major())
-		// Частину стелі закриють гроші, яким дозволено лише в резерв, тож із
-		// решти надходжень її не беремо: інакше аванс 1-го числа віддав би
-		// резерву те, що 14-го однаково принесе подарунок, і цілям не
-		// дісталось би нічого — усупереч смузі під тим самим авансом.
-		if !domain.PlanUseOnly(allow.Uses, domain.UsePlanReserve) {
-			want = math.Min(want, math.Max(0, doc.Reserve.FillMonthUAH.Major()-doc.Reserve.FillOnlyUAH.Major()))
-		}
+		want := math.Min(amountUAH, math.Max(0, doc.Reserve.FillNowUAH.Major()-held))
 		cut := math.Min(want, math.Max(0, allow.ReserveUAH))
 		if blocked := want - cut; blocked > 0.005 {
 			out.ReserveSkipWhy = reserveSkipWhy(mt, doc.Settings, blocked, cut,
@@ -966,7 +969,7 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	// рахує точно — остачею в копійках від усього, що вже розписано.
 	allocTopUp(&out, topUpIn{
 		rest: rest, mt: mt, rows: rows, rooms: roomByKind, goals: doc.Goals,
-		reserve: doc.Reserve, allow: allow, goalsElig: elig, goalsFirst: out.GoalsUAH.Major(),
+		reserve: doc.Reserve, held: held, allow: allow, goalsElig: elig, goalsFirst: out.GoalsUAH.Major(),
 		sug: sug, rates: rates, cur: cur, npfID: npfID, miss: miss,
 	})
 
@@ -1252,6 +1255,7 @@ type topUpIn struct {
 	rooms   map[string]float64 // недобір виду ПІСЛЯ його бюджету, ₴; прохід його зменшує
 	goals   []state.Goal
 	reserve *state.Reserve
+	held    float64 // місце в резерві, яке чекає на гроші «лише в резерв»
 	allow   AllocAllow
 	// goalsElig — скільки цілям іще дозволено ПІСЛЯ першого проходу. Число
 	// приїжджає звідти, а не рахується тут: друге означення розійшлося б із
@@ -1432,8 +1436,8 @@ func allocTopUp(out *allocPlan, in topUpIn) float64 {
 		if room := in.reserve.GapUAH.Major() - reserveTaken(out); room > 0.005 {
 			spots = append(spots, allocSpot{
 				rank: room, room: room,
-				allow: math.Min(in.allow.ReserveUAH,
-					in.reserve.FillFromUAH.Major()-math.Max(0, in.reserve.FillMovedUAH.Major())),
+				allow: math.Min(in.allow.ReserveUAH, math.Min(in.reserve.GapUAH.Major(),
+					in.reserve.FillFromUAH.Major()-math.Max(0, in.reserve.FillMovedUAH.Major()))-in.held),
 			})
 		}
 	}

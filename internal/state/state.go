@@ -1134,9 +1134,9 @@ type Reserve struct {
 	FillMonthUAH Money   `json:"fill_month_uah,omitzero"`
 	FillNowUAH   Money   `json:"fill_now_uah,omitzero"`
 	FillMovedUAH Money   `json:"fill_moved_uah,omitzero"`
-	// FillOnlyUAH — MonthPlan.ReserveOnlyUAH того місяця, до якого належить
-	// FillMonthUAH: цю частину стелі закривають гроші, яким більше нікуди, і
-	// розкладка не бере її з решти надходжень. Поза контрактом.
+	// FillOnlyUAH — скільки цього місяця ще принесуть гроші, яким дозволено
+	// лише в резерв (MonthPlan.ReserveOnlyUAH без уже відкладеного): їм більше
+	// нікуди, тож розкладка лишає це місце за ними. Поза контрактом.
 	FillOnlyUAH Money `json:"-"`
 	// MovedMonthUAH — рух подушки за цей місяць нетто, ЗАВЖДИ (fill_moved
 	// лише при заданій стелі). Читає плитка «Цей місяць»: «внесено» там —
