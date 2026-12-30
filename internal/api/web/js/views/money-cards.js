@@ -721,11 +721,15 @@ export function wireImport(ctx, main) {
     lastImport = null;
   }
 
-  main.querySelector("#impPreview")?.addEventListener("click", async (e) => {
-    e.target.disabled = true;
+  // Кнопка — змінною, а не з події: після await e.target показує вже на сам
+  // застосунок (shadow DOM), і вимкнена кнопка такою й лишалась — другий
+  // перегляд, після зсуву дати чи нового файла, не починався.
+  const preview = main.querySelector("#impPreview");
+  preview?.addEventListener("click", async () => {
+    preview.disabled = true;
     try { const res = await send(true); if (res) render(res, true); }
     catch (err) { ctx.toast(String(err.message || err), false); }
-    finally { e.target.disabled = false; }
+    finally { preview.disabled = false; }
   });
 }
 
