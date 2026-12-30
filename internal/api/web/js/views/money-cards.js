@@ -895,7 +895,7 @@ export function taxHTML(x) {
     empty: "За цей рік оподатковуваного доходу не було.",
   });
   return `<div class="card">
-    <h2 class="card-head"><span>Податок за рік ${infoBtn("tax")}</span>
+    <h2 class="card-head" id="tax"><span>Податок за рік ${infoBtn("tax")}</span>
       <button class="sm" data-tax-csv="${x.year}">Завантажити CSV</button></h2>
     <div class="note">Купони ОВДП податком не обкладаються. У фондів стоїть те, що справді
       утримали, у вкладів — ставка самого вкладу.</div>

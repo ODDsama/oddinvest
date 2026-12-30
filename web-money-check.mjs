@@ -73,6 +73,8 @@ const said = page.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 if (!asked.includes("tax?year=2025") || !page.innerHTML.includes('data-tax-csv="2025"')) {
   bad.push(`податок: вибрано 2025, а сторінка питала ${asked.join(", ")}`);
 }
+// Сюди веде «…/year/tax» (routes.js): без заголовка пошук лишав би на початку «Року».
+if (!page.innerHTML.includes('id="tax"')) bad.push("податок: немає місця, куди веде адреса «…/year/tax»");
 if (!said.includes("Разом 500,00 ₴ −115,00 ₴ 385,00 ₴ 23,0%")) bad.push(`податок: немає гривневого «Разом» — ${said}`);
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
