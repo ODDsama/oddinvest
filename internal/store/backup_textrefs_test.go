@@ -68,7 +68,7 @@ func TestRestoreRemapsTextRefs(t *testing.T) {
 // Позначка «Отримано» йде за своїм вкладом: у другому портфелі в нього інший id, і
 // без цього гроші, які банк уже повернув, знову ставали б вкладом, а позначка
 // чіплялась би до сусіднього. Позначка видаленого вкладу не дістається нікому, хоч
-// би чий новий id вона називала.
+// би чий новий id вона називала. Приховані рядки — так само, і в цілей теж.
 func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
 	st, ctx := openTest(t), t.Context()
 	const due = "2026-09-01"
@@ -87,6 +87,13 @@ func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
 		if err := st.SetPaymentStatus(ctx, isin, due, domain.StatusReceived); err != nil {
 			t.Fatal(err)
 		}
+	}
+	goal, err := st.AddGoal(ctx, Goal{Name: "Авто", TargetAmount: 1, Currency: "UAH"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHiddenRows(ctx, []string{marked.SyntheticISIN()}); err != nil {
+		t.Fatal(err)
 	}
 	dump, err := st.ExportAll(ctx)
 	if err != nil {
@@ -113,11 +120,21 @@ func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
 		if deps[1].Bank != "ПРУТ" || len(marks) != 2 || marks[deps[1].SyntheticISIN()+"|"+due] == "" || marks["UA4000227748|"+due] == "" {
 			t.Errorf("%s: позначки %v, вклади %+v", code, marks, deps)
 		}
+		hidden, err := other.HiddenRows(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hidden) != 1 || hidden[0] != deps[1].SyntheticISIN() {
+			t.Errorf("%s: приховане %v, чекали лише ПРУТ із вкладів %+v", code, hidden, deps)
+		}
 		// Наступне відновлення дасть ці номери nord й ПРУТ.
 		last = deps[1].ID
 		for _, id := range []int64{last + 1, last + 2} {
 			dump.PaymentStatus = append(dump.PaymentStatus,
 				BackupPayStatus{ISIN: domain.Deposit{ID: id}.SyntheticISIN(), PayDate: due, Status: domain.StatusReceived})
+			dump.HiddenRows = append(dump.HiddenRows, domain.Deposit{ID: id}.SyntheticISIN())
 		}
+		goal++ // номер, який дістане ціль
+		dump.HiddenRows = append(dump.HiddenRows, "goal:"+strconv.FormatInt(goal+1, 10))
 	}
 }

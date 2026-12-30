@@ -2035,20 +2035,9 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("папір без спреду %s: %w", o.ISIN, err)
 		}
 	}
-	// Приховані рядки: «fund:Inzhur Ocean» адресує позицію назвою, а
-	// «goal:<id>» і «deposit:<id>» — id, і ті перечіплюються за idMaps
-	// (remapRef). Доти тут стояло «посилань на id немає» — неправда для
-	// цілей і вкладів.
-	for _, id := range b.HiddenRows {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT OR IGNORE INTO hidden_rows (portfolio_id, row_id) VALUES (?,?)`,
-			s.pid, ids.remapRef(id)); err != nil {
-			return fmt.Errorf("прихований рядок %q: %w", id, err)
-		}
-	}
-	// Видалений вклад лишає свої позначки по собі. Сюди їм дороги немає: номер,
-	// який вони називають, тут може дістатись іншому вкладу, і живі гроші
-	// читались би отриманими.
+	// Видалений запис лишав свої позначки по собі. Сюди їм дороги немає: номер,
+	// який вони називають, тут може дістатись іншому, і живі гроші читались би
+	// отриманими, а живий рядок ховався б.
 	numbered := map[string]bool{}
 	for _, d := range b.TermDeposits {
 		numbered[domain.Deposit{ID: d.ID}.SyntheticISIN()] = true
@@ -2056,8 +2045,30 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 	for _, a := range b.NPFAccounts {
 		numbered[domain.NPFPlanDest(a.ID)] = true
 	}
+	for _, g := range b.Goals {
+		numbered["goal:"+strconv.FormatInt(g.ID, 10)] = true
+	}
+	orphan := func(ref string) bool {
+		kind, raw, _ := strings.Cut(ref, ":")
+		_, err := strconv.ParseInt(raw, 10, 64)
+		return refTables[kind] != "" && err == nil && !numbered[ref]
+	}
+	// Приховані рядки: «fund:Inzhur Ocean» адресує позицію назвою, а
+	// «goal:<id>» і «deposit:<id>» — id, і ті перечіплюються за idMaps
+	// (remapRef). Доти тут стояло «посилань на id немає» — неправда для
+	// цілей і вкладів.
+	for _, id := range b.HiddenRows {
+		if orphan(id) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO hidden_rows (portfolio_id, row_id) VALUES (?,?)`,
+			s.pid, ids.remapRef(id)); err != nil {
+			return fmt.Errorf("прихований рядок %q: %w", id, err)
+		}
+	}
 	for _, p := range b.PaymentStatus {
-		if (domain.IsDepositISIN(p.ISIN) || domain.IsNPFISIN(p.ISIN)) && !numbered[p.ISIN] {
+		if orphan(p.ISIN) {
 			continue
 		}
 		// Зводимо статус до єдиного, який домен ще пише. Дамп, зроблений до
