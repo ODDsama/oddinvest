@@ -1388,6 +1388,9 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
 .pos-table > tbody > tr > td[data-col="kind"] { grid-area: kind; align-self: start; }
 .pos-table > tbody > tr > td[data-col="name"] { grid-area: name; }
 .pos-table > tbody > tr > td[data-col="yield"] { grid-area: yield; text-align: right; min-width: 0; }
+/* «11,0% реальних проти $» одним рядком на 320 px випихало за край сам
+   відсоток над ним: картка обрізала «16,8%» до «16,». */
+@media (max-width: 639px) { .pos-table .yld-r { white-space: normal; } }
 .pos-table > tbody > tr > td[data-col="value"] { grid-area: value; }
 .pos-table > tbody > tr > td[data-col="term"] { grid-area: term; text-align: right; }
 .pos-table > tbody > tr > td[data-col="acts"] { grid-area: acts; }
