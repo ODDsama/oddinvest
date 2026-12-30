@@ -414,7 +414,8 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
  *
  *  opts.kinds звужує до одного виду, opts.title і opts.empty дають
  *  назвати порожнечу своїм ім'ям — «Позиція з'явиться після першої
- *  покупки паперу» на вкладах було б порадою не в те місце.
+ *  покупки паперу» на вкладах було б порадою не в те місце. opts.info — кнопка
+ *  «i» зі своєю довідкою, коли загальної замало.
  *
  *  opts.rowDetail = false прибирає розкриття цілком — і рядок деталей, і
  *  каретку. Потрібно рівно там, де ті самі форми вже стоять на сторінці
@@ -424,7 +425,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
  *  querySelectorAll). Не падіння, але саме та плутанина, від якої розділи
  *  й розводили. За замовчуванням true: жодна наявна сторінка не міняється. */
 export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts = {}) {
-  const { kinds = null, title = "Позиції", empty: emptyOpts = null,
+  const { kinds = null, title = "Позиції", info = infoBtn("positions"), empty: emptyOpts = null,
     rowDetail = true, only = "" } = opts;
   const items = positionItems(ctx, positions, lots, sales, deposits, kinds, only);
   if (!items.length) {
@@ -485,7 +486,7 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
       && "Натисни на дохідність паперу чи вкладу — побачиш, з чого вона складається.",
     rowDetail && !only && "Стрілка розкриває лоти, продажі й поповнення.",
   ].filter(Boolean).join(" ");
-  return `<div class="card"><h2 class="h-row">${esc(title)} ${infoBtn("positions")}</h2>
+  return `<div class="card"><h2 class="h-row">${esc(title)} ${info}</h2>
     ${bar}
     <div class="table-scroll"><table class="pos-table">
       <caption class="sr-only">${esc(title)}: вкладено, вартість, дохідність, строк</caption>

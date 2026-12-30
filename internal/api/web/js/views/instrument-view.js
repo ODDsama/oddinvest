@@ -38,6 +38,7 @@ import {
   esc, pct, money as fmtMoney, uah2 as fmtUAH, dayMonth, curSym, REAL_FX,
 } from "../format.js";
 import { tile, empty } from "../components.js";
+import { infoBtn } from "../info.js";
 import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { fundOpFormHTML, fundViaStatement, fundLastBroker } from "../fund-ops.js";
@@ -71,8 +72,10 @@ import { kindOfItem, spotId } from "../master.js";
 const KINDS = {
   bond: { kind: "bond", group: "bonds", title: "ОВДП", sumKey: "nominal_uah_eq" },
   fund: { kind: "fund", group: "funds", title: "Фонди", sumKey: "funds_uah" },
-  npf: { kind: "npf", group: "npf", title: "НПФ", sumKey: "npf_uah" },
-  deposit: { kind: "deposit", group: "deposits", title: "Вклади", sumKey: "deposits_uah" },
+  // Своя довідка — там, де загальна «Позиції» мовчить про головне: замок до пенсії,
+  // ЧВОПА, податок і поповнення вкладу.
+  npf: { kind: "npf", group: "npf", title: "НПФ", sumKey: "npf_uah", info: infoBtn("npf") },
+  deposit: { kind: "deposit", group: "deposits", title: "Вклади", sumKey: "deposits_uah", info: infoBtn("deposit") },
 };
 
 // Панелі «Умови» тут більше немає (ревізія 2026-10-03): вона лише
@@ -365,7 +368,8 @@ function panePaneHTML(ctx, spec, d, prices) {
     // мова. Розкриття показує лоти, продажі, поповнення — те, з чого ця
     // позиція складається.
     return positionsTableHTML(ctx, d.positions, d.lots, d.sales, d.deposits, {
-      only: ctx.item, title: spec.kind === "bond" ? bondLabel(ctx.key) : spec.title, rowDetail, empty: EMPTY[spec.kind],
+      only: ctx.item, title: spec.kind === "bond" ? bondLabel(ctx.key) : spec.title, info: spec.info,
+      rowDetail, empty: EMPTY[spec.kind],
     });
   case "record":
     return writeHTML(ctx, spec, d, prices);

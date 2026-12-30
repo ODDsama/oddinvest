@@ -423,7 +423,7 @@ function independenceHTML(ctx) {
   const showActual = hasActual && (ind.actual_months || 0) !== ind.plan_months;
   return `<div class="rule-top">
     <div class="sub-xs mb-xs">Коли реальний дохід покриє ${inc(ind.target_uah)}/міс
-      <span class="muted">· ${esc(from)}</span></div>
+      <span class="muted">· ${esc(from)}</span> ${infoBtn("independence")}</div>
     <div class="kv">
       <span class="muted fine">${hasActual ? needOnLine(t) : planLine(t)}</span>
       <span><b>${esc(when(ind.plan_months, ind.plan_date))}</b></span>

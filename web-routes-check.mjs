@@ -36,6 +36,7 @@ import { PATHS, TABS, HOME, panesFor } from "./internal/api/web/js/nav.js";
 import { applyOrder } from "./internal/api/web/js/navorder.js";
 import { KIND_ONE, KIND_MANY } from "./internal/api/web/js/master.js";
 import { entries, find } from "./internal/api/web/js/palette.js";
+import { INFO } from "./internal/api/web/js/info-text.js";
 
 const ROOT = "internal/api/web/js";
 
@@ -341,7 +342,20 @@ for (const f of texts) {
 }
 
 // ---------------------------------------------------------------------
-// 8. Пошук
+// 9. Довідки «i»
+// ---------------------------------------------------------------------
+//
+// Кнопка називає текст ключем, і обидві описки мовчать: кнопка без тексту нічого не
+// робить, а текст без кнопки ніхто не прочитає. Чотири довідки так і лежали: про
+// вклади, НПФ, розкладку надходження й «Коли дохід покриє життя», — а їх тим часом
+// правили разом з екраном.
+const asked = new Set(texts.filter((f) => f.endsWith(".js"))
+  .flatMap((f) => [...stripComments(readFileSync(f, "utf8")).matchAll(/infoBtn\("([^"]+)"\)/g)].map((m) => m[1])));
+for (const k of Object.keys(INFO)) if (!asked.has(k)) bad.push(`довідка  «${INFO[k][0]}» (${k}) — кнопки «i» до неї немає`);
+for (const k of asked) if (!INFO[k]) bad.push(`довідка  infoBtn("${k}") — тексту немає, кнопка нічого не відкриє`);
+
+// ---------------------------------------------------------------------
+// 10. Пошук
 // ---------------------------------------------------------------------
 //
 // Сторінку шукають тим словом, яке памʼятають, а не тим, яким вона зветься:

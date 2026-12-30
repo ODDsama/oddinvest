@@ -18,6 +18,7 @@ import { check as checkField, selectOf } from "../fields.js";
 import { openEdit } from "../forms.js";
 import { opsGrid } from "../grid.js";
 import { kindPill } from "../components.js";
+import { infoBtn } from "../info.js";
 
 // Чиї це гроші. Від відповіді залежить, чи візьме з них своє подушка —
 // налаштування «Резерв наповнювати» («Політика → Гроші місяця») може лишити їй
@@ -295,7 +296,7 @@ export async function openAllocate(ctx, opts) {
   };
 
   const done = await openEdit(ctx, {
-    title: title ? `Розкласти: ${title}` : "Розкласти надходження",
+    title: `${title ? `Розкласти: ${title}` : "Розкласти надходження"} ${infoBtn("allocate")}`,
     fields,
     wire,
     // Кнопка називає, що саме станеться: «Зберегти» тут не годиться —
