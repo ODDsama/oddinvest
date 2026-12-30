@@ -217,6 +217,10 @@ func TestReserveSwapIsNotPace(t *testing.T) {
 			_, err := deposit(st, today, -150, -25)
 			return errors.Join(err, back(st, today, -10))
 		}},
+		{"вклад погашено ще до першої своєї купівлі, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			_, err := deposit(st, today, -150, -100)
+			return errors.Join(err, back(st, today, -95))
+		}},
 		{"вклад, давніший за вікно, погашено, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
 			_, err := deposit(st, today, -250, -20)
 			return errors.Join(err, back(st, today, -20))

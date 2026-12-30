@@ -267,7 +267,9 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 // принесло, а в папери зайшло раз: порахуване внеском, воно пів року
 // обіцяло б стільки ж щомісяця. Тому й виходом такий папір стає не в день
 // погашення, а з першою покупкою після нього: доти куди лягли гроші, ще не
-// записано (unplaced), а відкладене назад виходом не є зовсім (withReturned).
+// записано (unplaced), а відкладене назад виходом не є зовсім (withReturned). З тієї ж
+// причини воно не починає й відліку: погашений у серпні вклад за резерв додавав місяці
+// портфелю, який сам купує лише з вересня, і темп меншав від грошей, що нікуди не йшли.
 func paceMoves(moves []moneyMove, rates fx.Rates, today domain.Date) (in []moneyMove, first domain.Date) {
 	first = today
 	for _, m := range moves {
@@ -285,10 +287,15 @@ func paceMoves(moves []moneyMove, rates fx.Rates, today domain.Date) (in []money
 		if domain.DaysBetween(m.Date, today) > actualWindowDays {
 			continue
 		}
-		if m.Date.Before(first) {
+		in = append(in, m)
+	}
+	for i, back := range backToReserve(in) {
+		m := in[i]
+		// Погашене з купленого за резерв і воно ж, відкладене назад.
+		returned := m.Back > 0 && m.Back == -m.Amount || back > 0 && back == m.Amount
+		if !returned && m.Date.Before(first) {
 			first = m.Date
 		}
-		in = append(in, m)
 	}
 	return append(withReturned(in), unplaced(in, rates)...), first
 }
