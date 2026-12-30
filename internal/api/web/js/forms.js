@@ -223,18 +223,26 @@ export function confirmDialog(ctx, message, { yes: label = "Видалити", d
  *
  *  Шукає dialog[open], а не жорсткий #confirmPop: діалогів у оболонці
  *  тепер три (довідка, підтвердження, правка), і третя копія того самого
- *  прийому не потрібна. Та сама форма, що вже має обробник Escape. */
+ *  прийому не потрібна. Та сама форма, що вже має обробник Escape.
+ *
+ *  Натиснути й відпустити мають обидва повз вікно. Коли мишу натиснуто в
+ *  полі, а відпущено за межею — так виділяють текст, — браузер теж віддає
+ *  click самому діалогу, і вікно закривалось разом з усім введеним. */
 export function bindDialogBackdrop(root) {
-  root.addEventListener("click", (e) => {
+  // data-sticky — діалог, який закривати не можна: форма першого пароля
+  // (app.js). Доки пароля немає, API відкритий усій мережі, і закриття
+  // діалогу означало б «побачив і забув».
+  const onBackdrop = (e) => {
     const pop = root.querySelector("dialog[open]");
-    // data-sticky — діалог, який закривати не можна: форма першого пароля
-    // (app.js). Доки пароля немає, API відкритий усій мережі, і закриття
-    // діалогу означало б «побачив і забув».
-    if (!pop || pop.hasAttribute("data-sticky") || e.target !== pop) return;
+    if (!pop || pop.hasAttribute("data-sticky") || e.target !== pop) return false;
     const r = pop.getBoundingClientRect();
-    const out = e.clientX < r.left || e.clientX > r.right
+    return e.clientX < r.left || e.clientX > r.right
       || e.clientY < r.top || e.clientY > r.bottom;
-    if (out) pop.close();
+  };
+  let pressed = false;
+  root.addEventListener("mousedown", (e) => { pressed = onBackdrop(e); });
+  root.addEventListener("click", (e) => {
+    if (pressed && onBackdrop(e)) root.querySelector("dialog[open]").close();
   });
 }
 
