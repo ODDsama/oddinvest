@@ -98,32 +98,43 @@ export function bondBuyFormHTML(ctx, prefill = null) {
 
 /** Поля продажу. lots потрібні для випадайки лота — це та сама
  *  підстановка сутності, що й брокер, лише список приходить сторінкою, а
- *  не з ctx: лоти вантажить той, кому вони потрібні. */
-export const saleFields = (ctx, row = null, lots = []) => [
-  refSelect(ctx, {
-    name: "lot_id", ref: "lot", items: (lots || []).filter((l) => l.remaining > 0 || (row && l.id === row.lot_id)),
-    value: row ? String(row.lot_id) : "", required: true,
-  }),
-  dateField("sale_date", "Дата продажу", row ? { value: row.sale_date } : {}),
-  numField("qty", "Кількість", { min: 1, required: true, value: row ? row.qty : "" }),
-  moneyField("clean_per_bond", "Чиста ціна/папір", {
-    ph: "1001.50", required: true, value: row ? row.clean_per_bond.amount : "",
-  }),
-  fxRate(),
-  moneyField("accrued", "Накопичений купон (сумарно)", { value: row ? row.accrued.amount : "" }),
-  noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
-];
+ *  не з ctx: лоти вантажить той, кому вони потрібні.
+ *
+ *  У правці — лише лот і нотатка: числа правляться в самому рядку (довід при
+ *  wireSales), і вдруге вони тут були б старими щойно по тому, як їх там
+ *  виправили. І лоти — лише того самого паперу: ціна й купон записані про
+ *  нього. */
+export const saleFields = (ctx, row = null, lots = []) => {
+  const lot = refSelect(ctx, {
+    name: "lot_id", ref: "lot", required: true, value: row ? String(row.lot_id) : "",
+    items: lots.filter((l) => (row ? l.isin === row.isin && (l.remaining > 0 || l.id === row.lot_id) : l.remaining > 0)),
+  });
+  const note = noteField("note", "Нотатка", row ? { value: row.note || "" } : {});
+  return row ? [lot, note] : [
+    lot,
+    dateField("sale_date", "Дата продажу"),
+    numField("qty", "Кількість", { min: 1, required: true }),
+    moneyField("clean_per_bond", "Чиста ціна/папір", { ph: "1001.50", required: true }),
+    fxRate(),
+    moneyField("accrued", "Накопичений купон (сумарно)"),
+    note,
+  ];
+};
 
-export const saleBody = (f) => ({
+/** numbers — числа рядка, коли правлять лот чи нотатку: PUT замінює продаж
+ *  цілком. */
+export const saleBody = (f, numbers = null) => ({
+  ...(numbers || {
+    sale_date: f.sale_date.value,
+    qty: parseInt(f.qty.value, 10),
+    clean_per_bond: f.clean_per_bond.value.trim(),
+    accrued: f.accrued.value.trim(),
+    rate: f.rate.value.trim(),
+  }),
   lot_id: parseInt(refValue(f, "lot_id"), 10),
-  sale_date: f.sale_date.value,
-  qty: parseInt(f.qty.value, 10),
-  clean_per_bond: f.clean_per_bond.value.trim(),
-  accrued: f.accrued.value.trim(),
   // Валюта продажу — з ЛОТА, а не з форми: продати можна лише те, що є, і
   // окреме поле валюти тут дозволяло б відповісти неправильно.
   currency: refAttr(f, "lot_id", "data-cur") || CURRENCIES[0],
-  rate: f.rate.value.trim(),
   note: f.note.value.trim(),
 });
 
@@ -134,7 +145,7 @@ export function bondSaleFormHTML(ctx, lots) {
 }
 
 
-// Продажі правляться НА МІСЦІ, без модалки, і це не непослідовність.
+// Числа продажу правляться НА МІСЦІ, без модалки, і це не непослідовність.
 // Помилку в лоті видно одразу — він з'явився не з тим ISIN; у продажі не
 // видно, бо на екрані стоїть уже ЗВЕДЕНИЙ результат, і розходження з
 // випискою брокера на шість гривень не каже, котре з чотирьох полів набрано
@@ -144,7 +155,14 @@ export function bondSaleFormHTML(ctx, lots) {
 // Тіло збирається з усіх полів плюс lot_id і валюта з data-атрибутів:
 // часткового оновлення бекенд не знає, і надіслати саму кількість означало б
 // обнулити ціну.
+//
+// Модалка (✎) — для лота й нотатки, яких у рядку немає. Числа вона бере з
+// полів рядка в мить збереження: щойно виправлена там ціна інакше тихо
+// повернулась би до старої.
 function wireSales(ctx, main, lots, sales) {
+  const numbersOf = (row) => Object.fromEntries(
+    [...main.querySelectorAll(`[data-sale="${row.id}"] .sale-f`)].map((el) =>
+      [el.dataset.field, el.dataset.num ? Number(el.value) : el.value.trim()]));
   wireCrud(ctx, main, {
     resource: "sales", form: "#saleForm", title: "Продаж", rows: sales,
     // lots їдуть ЗАМИКАННЯМ, а не полем на ctx. Приліплене збоку поле тут
@@ -152,10 +170,10 @@ function wireSales(ctx, main, lots, sales) {
     // доки список вантажить рівно один розділ, а щойно їх двоє — котрийсь
     // мусить пам'ятати чуже правило.
     fields: (c, row) => saleFields(c, row, lots),
-    body: saleBody,
+    body: (f, row) => saleBody(f, row && numbersOf(row)),
     confirm: (row, question) => question
       + " Реалізований результат і залишок лота повернуться до стану до нього.",
-    msg: { add: "Продаж записано", del: "Продаж скасовано" },
+    msg: { add: "Продаж записано", edit: "Продаж виправлено", del: "Продаж скасовано" },
   });
   inlineEdit(ctx, main, {
     rows: "[data-sale]", fields: ".sale-f",

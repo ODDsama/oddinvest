@@ -97,9 +97,9 @@ function bondDetailHTML(p, lots, sales, gone = false) {
     caption: `Лоти ${esc(p.isin)}: кількість, ціна, комісія, дата, брокер`,
   }) : "";
 
-  // Продажі правляться НА МІСЦІ — чому саме так, написано у bonds.js біля
-  // wireSales. Тому колонка дій тут лише з ✕: другий вхід у правку через
-  // модалку означав би два способи змінити одне число.
+  // Числа продажу правляться НА МІСЦІ — чому саме так, написано у bonds.js
+  // біля wireSales. ✎ поруч — заради лота й нотатки: у рядку їх немає, і
+  // продаж, записаний не з того лота, доводилось видаляти.
   //
   // lot_id і валюта їдуть у data-атрибутах рядка: PUT замінює продаж
   // цілком, а в самому рядку їх не видно.
@@ -116,7 +116,7 @@ function bondDetailHTML(p, lots, sales, gone = false) {
       { key: "accrued", label: "Накопичений купон", num: true,
         cell: (v) => saleF("accrued", "Накопичений купон", `inputmode="decimal" value="${esc(v.accrued.amount)}"`) },
       { key: "result", label: "Результат", num: true, cell: (v) => fmtMoney(v.realized_result) },
-      actionsCol("sales", { edit: false, label: (v) => `продаж від ${dayMonth(v.sale_date)}, ${v.qty} шт. по ${
+      actionsCol("sales", { label: (v) => `продаж від ${dayMonth(v.sale_date)}, ${v.qty} шт. по ${
         fmtMoney(v.clean_per_bond)}` }),
     ],
     rows: mySales,

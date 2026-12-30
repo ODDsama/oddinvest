@@ -17,6 +17,7 @@ import { setFundOps } from "./internal/api/web/js/fund-ops.js";
 import { portfolioRows } from "./internal/api/web/js/master.js";
 import { npfDetailHTML, setNPF } from "./internal/api/web/js/npf.js";
 import { parseRoute } from "./internal/api/web/js/routes.js";
+import { saleBody, saleFields } from "./internal/api/web/js/views/bonds.js";
 import { closeFields } from "./internal/api/web/js/views/deposits.js";
 import { goalJournalHTML, goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
 import { hrefOf } from "./internal/api/web/js/views/journal.js";
@@ -116,6 +117,13 @@ if (`${debt.item}/${debt.pane}` !== "debts/journal"
   bad.push(`журнал: рух боргу веде на ${debt.item}/${debt.pane}/${debt.anchor}, а такої секції там немає`);
 }
 if (goneHTML({}, positions, [lots[0]], [], [deposits[0]])) bad.push("«Продані й погашені» є, хоч нічого не продано");
+if (!gone.includes('data-res="sales" data-edit="7"')) bad.push("продаж: лот і нотатку виправити нічим");
+// Правка лота й нотатки шле продаж цілком, тож числа мусять бути ті, що стоять у рядку.
+const edited = saleBody({ elements: { lot_id: { value: "2" } }, note: { value: "нова" } }, { qty: 10, clean_per_bond: "985.00" });
+if (edited.clean_per_bond !== "985.00" || edited.qty !== 10 || edited.lot_id !== 2 || edited.note !== "нова") {
+  bad.push(`продаж: правка нотатки загубила числа рядка — ${JSON.stringify(edited)}`);
+}
+if (/value="[13]"/.test(saleFields(ctx, sales[0], lots)[0])) bad.push("продаж: правка пропонує лот чужого паперу");
 if (!shows(goalOpFormHTML(ctx, { id: 1, name: "Ціль" }, []), "goals", 1)) bad.push("ціль: на її сторінці немає кнопки видалення");
 if (/\srequired/.test(closeFields(ctx, deposits[2], deposits[2]).join(""))) {
   bad.push("розірвання: форма не пропустить порожньої дати — вклад не відкрити назад");
