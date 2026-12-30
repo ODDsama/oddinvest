@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/imports"
 	money "github.com/Rhymond/go-money"
 )
@@ -106,11 +107,8 @@ type outRow struct {
 	Amount string `json:"amount"`
 	Tax    string `json:"tax,omitempty"`
 	Exists bool   `json:"exists"`
-	// Conflict — та сама сума вже лежить у гаманці ручним рухом.
-	// Поки обліку фондів не було, купівлі й продажі сертифікатів
-	// доводилось записувати як поповнення/зняття; тепер операція фонду
-	// теж рухає гаманець, тож стара пара стала б подвійним рахунком.
-	// Для купона тут же — розбіжність суми виписки з графіком на лоти.
+	// Conflict — що в рядку перевірити: сума купона не та, яку дає графік
+	// на лоти брокера.
 	Conflict string `json:"conflict,omitempty"`
 }
 
@@ -271,8 +269,14 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	// не беремо: та сама купівля, внесена вручну, могла бути округлена
 	// інакше, і розбіжність у копійці не робить її іншою купівлею.
 	lotSeen := newTwins()
+	// own — лоти брокера виписки, з ними звіряється купон. Той самий папір
+	// буває ще й в іншого брокера, але за нього платить інша виписка.
+	var own []domain.Lot
 	for _, l := range lots {
 		lotSeen.have(fmt.Sprintf("%s|%s|%d", l.ISIN, l.BuyDate, l.Qty))
+		if strings.EqualFold(l.Channel, broker) {
+			own = append(own, l)
+		}
 	}
 	// Операції фондів і позначки цін. Перші — щоб знати позицію фонду на
 	// дату конвертації, другі — щоб перевести її суму в сертифікати.
@@ -527,7 +531,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				// Купон цього ж файлу рахується й на лот, який файл щойно
 				// заводить, — у сухому прогоні теж, інакше перегляд
 				// показував би нестачу, якої справжній імпорт не матиме.
-				lots = append(lots, domain.Lot{ISIN: row.Fund, Qty: row.Qty, BuyDate: row.Date})
+				own = append(own, domain.Lot{ISIN: row.Fund, Qty: row.Qty, BuyDate: row.Date})
 				if !dry {
 					// Ціна за папір — сума ділена на кількість; залишок від
 					// ділення кладемо в комісію, щоб сумарна вартість лота
@@ -573,7 +577,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			// рахує графік на лоти, тож розбіжність тут означає, що лотів
 			// у журналі не стільки, скільки в брокера: зайвий, забутий чи
 			// не той продаж. Рядок не пропускаємо — гроші справді прийшли.
-			cf, cerr := domain.FuturePayments([]domain.Payment{pay}, lots, sales, pay.PayDate)
+			cf, cerr := domain.FuturePayments([]domain.Payment{pay}, own, sales, pay.PayDate)
 			if cerr != nil {
 				writeErr(w, http.StatusInternalServerError, cerr)
 				return
@@ -583,8 +587,8 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				want += c.Amount.Amount()
 			}
 			if want != row.Amount {
-				conflict = fmt.Sprintf("у виписці %s, а графік на твої лоти дає %s — перевір лоти %s",
-					money.New(row.Amount, cur).Display(), money.New(want, cur).Display(), row.Fund)
+				conflict = fmt.Sprintf("у виписці %s, а графік на лоти в «%s» дає %s — перевір лоти %s",
+					engine.MoneyText(money.New(row.Amount, cur)), broker, engine.MoneyText(money.New(want, cur)), row.Fund)
 			}
 
 		case "deposit", "withdrawal":

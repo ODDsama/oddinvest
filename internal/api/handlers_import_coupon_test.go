@@ -43,9 +43,13 @@ func TestImportCouponMarksPaymentReceived(t *testing.T) {
 	}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 1, PricePerBond: money.New(105480, money.UAH),
-		BuyDate: today.AddDays(-200)}); err != nil {
-		t.Fatal(err)
+	// Два папери в nord тут навмисно: за них платить інша виписка, і в звірку
+	// купона з Inzhur вони не йдуть.
+	for _, l := range []domain.Lot{{Qty: 1, Channel: "inzhur"}, {Qty: 2, Channel: "nord"}} {
+		l.ISIN, l.PricePerBond, l.BuyDate = isin, money.New(105480, money.UAH), today.AddDays(-200)
+		if _, err := st.AddLot(ctx, l); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	type result struct {
@@ -116,9 +120,16 @@ func TestImportCouponMarksPaymentReceived(t *testing.T) {
 		t.Errorf("повтор мав бути «вже є»: %+v", again)
 	}
 
-	// Сума не та, що графік дає на лоти, — рядок лишається, але з приміткою.
-	if bad := post(true, coupon(today, "156.8")); len(bad.Rows) != 1 || bad.Rows[0].Conflict == "" {
+	// Сума не та, що графік дає на лоти брокера, — рядок лишається, але з
+	// приміткою, і «вже є» з нього не зникає.
+	if bad := post(true, coupon(today, "156.8")); len(bad.Rows) != 1 || !bad.Rows[0].Exists ||
+		!strings.Contains(bad.Rows[0].Conflict, "на лоти в «inzhur» дає 78,40") {
 		t.Errorf("розбіжність із графіком мала бути названа: %+v", bad)
+	}
+	// Другий папір приносить цей самий файл — тепер та сама сума правильна.
+	buy := []string{excelSerial(today.AddDays(-100)), "Купівля 1 облігацій", "ОВДП " + isin, "", "1050"}
+	if both := post(true, buy, coupon(today, "156.8")); len(both.Rows) != 2 || both.Rows[1].Conflict != "" {
+		t.Errorf("лот із цього ж файлу мав рахуватись: %+v", both)
 	}
 	// Дата, біля якої в графіку купона немає, — пропуск із причиною.
 	if lost := post(true, coupon(today.AddDays(-60), "78.4")); len(lost.Rows) != 0 ||
