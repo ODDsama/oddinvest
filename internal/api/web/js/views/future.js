@@ -196,10 +196,8 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       ${opsGrid({
     cols: [
       { key: "date", label: "Дата", cell: (c) => esc(c.date) },
-      // Вклади мають синтетичний ISIN "deposit:<id>" — показуємо «вклад»,
-      // а не внутрішній ключ.
-      { key: "isin", label: "ISIN",
-        cell: (c) => esc(String(c.isin).startsWith("deposit:") ? "вклад" : c.isin) },
+      // Ключ вкладу чи фонду («deposit:<id>») — внутрішній: на екран іде label.
+      { key: "isin", label: "ISIN", cell: (c) => esc(c.label || c.isin) },
       { key: "type", label: "Тип", cell: (c) => `<span class="pill ${
         PAY_CLASS[c.type] || ""}">${PAY_TYPES[c.type] || c.type}</span>` },
       // Погашення приходить разом з останнім купоном одним рядком: скільки з
@@ -222,7 +220,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         const part = c.kept_in ? c.own || {} : c;
         const m = typeof part.amount === "object" && part.amount
           ? part.amount : { amount: part.amount, currency: part.currency };
-        const attrs = `data-isin="${esc(c.isin)}" data-date="${esc(c.date)}"
+        const attrs = `data-isin="${esc(c.isin)}" data-date="${esc(c.date)}" data-name="${esc(c.label || c.isin)}"
           data-amt="${esc(String(m.amount || ""))}" data-cur="${esc(m.currency || "UAH")}"
           data-principal="${esc(part.principal ? part.principal.amount : "")}"
           data-kept="${esc(c.kept_in || "")}"`;
@@ -260,7 +258,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       // Тіло погашення — окремо: розкладка не віддає подушці курс і знає,
       // що це повернення власних грошей, а не дохід.
       await openAllocate(ctx, {
-        amount: d.amt, currency: d.cur, title: d.isin, source: "portfolio",
+        amount: d.amt, currency: d.cur, title: d.name, source: "portfolio",
         principal: d.principal,
       });
       ctx.reload();

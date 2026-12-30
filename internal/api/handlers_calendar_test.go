@@ -444,6 +444,58 @@ func TestCalendarNamesWhatIsAlreadyKept(t *testing.T) {
 	}
 }
 
+// TestCalendarNamesDepositsAndFunds — вклад і фонд ходять у розкладі під
+// внутрішнім ключем, а вікно розкладки й примітка руху резерву беруть назву
+// саме з рядка календаря.
+func TestCalendarNamesDepositsAndFunds(t *testing.T) {
+	ctx := context.Background()
+	srv, st := testServer(t)
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 1,
+		PricePerBond: money.New(1000_00, money.UAH), BuyDate: today}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bank := range []string{"ПРУТ", ""} {
+		if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: money.UAH,
+			Principal: 10_000_00, RateBP: 1000, OpenDate: today, MaturityDate: today.AddDays(90),
+			Payout: domain.PayoutEnd}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(-60), Fund: "Inzhur REIT",
+		Kind: domain.FundBuy, Qty: 500, Amount: 500_000, Currency: money.UAH, Broker: "inzhur"}); err != nil {
+		t.Fatal(err)
+	}
+	funds, err := st.ListFunds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := funds[0]
+	f.ExpectedYieldBP, f.ExpectedYieldCur, f.PayoutDay = 950, money.UAH, 10
+	if err := st.RenameFund(ctx, f.ID, f); err != nil {
+		t.Fatal(err)
+	}
+
+	_, body := do(t, "GET", srv.URL+"/api/calendar", "")
+	var rows []struct {
+		ISIN  string `json:"isin"`
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatalf("розбір: %v (%s)", err, body)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.ISIN] = r.Label
+	}
+	want := map[string]string{"UA4000227748": "", "deposit:1": "вклад ПРУТ", "deposit:2": "вклад",
+		"fund:Inzhur REIT": "Inzhur REIT"}
+	if !maps.Equal(got, want) {
+		t.Errorf("назви %v, чекали %v", got, want)
+	}
+}
+
 // TestCalendarKeepsThePast — гортання архіву не зламалось.
 //
 // Вкладка тягне календар від 1970-го, щоб показати й минулі виплати.

@@ -230,9 +230,10 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type cfJSON struct {
-		Date string `json:"date"`
-		ISIN string `json:"isin"`
-		Type int    `json:"type"`
+		Date  string `json:"date"`
+		ISIN  string `json:"isin"`
+		Label string `json:"label,omitempty"`
+		Type  int    `json:"type"`
 		// Уся сума: стільки прийде в банк.
 		engine.PayoutPart
 		// KeptIn — у рядку є гроші резерву («reserve») чи цілі («goal»). Own —
@@ -274,8 +275,8 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 	out := make([]cfJSON, 0, len(days))
 	for _, d := range days {
 		cur := d.Amount.Currency().Code
-		row := cfJSON{Date: string(d.Date), ISIN: d.ISIN, Type: int(d.Type), KeptIn: d.KeptIn,
-			PayoutPart: engine.NewPayoutPart(d.Amount.Amount(), d.body, cur), Status: d.Status}
+		row := cfJSON{Date: string(d.Date), ISIN: d.ISIN, Label: d.Label, Type: int(d.Type),
+			PayoutPart: engine.NewPayoutPart(d.Amount.Amount(), d.body, cur), KeptIn: d.KeptIn, Status: d.Status}
 		if own := d.Amount.Amount() - d.Kept; d.KeptIn != "" && own > 0 {
 			p := engine.NewPayoutPart(own, d.body-d.keptBody, cur)
 			row.Own = &p

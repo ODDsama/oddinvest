@@ -240,7 +240,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 			Type:     payTypeStr(cf.Type),
 			Amount:   Of(cf.Amount),
 			Currency: cf.Amount.Currency().Code,
-			Label:    payLabel(cf.ISIN),
+			Label:    PayLabel(cf.ISIN),
 		}
 		break
 	}
@@ -283,7 +283,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 			Type:           payTypeStr(cf.Type),
 			Amount:         Of(cf.Amount),
 			Currency:       cf.Amount.Currency().Code,
-			Label:          payLabel(cf.ISIN),
+			Label:          PayLabel(cf.ISIN),
 			NativeAmount:   Of(cf.Amount),
 			NativeCurrency: cf.Amount.Currency().Code,
 		}
@@ -295,18 +295,18 @@ func Derive(doc *Doc, in DeriveInput) error {
 	return nil
 }
 
-// payLabel — людська назва виплати, коли ISIN сам по собі мовчить.
+// PayLabel — людська назва виплати, коли ISIN сам по собі мовчить.
 //
-// Один помічник на обидва місця, де будуються рядки виплат (next_payment
-// і calendar/top_payments): доти правило жило у фронтенді, і другий
-// споживач написав би його вдруге.
+// Один помічник на всі місця, де будуються рядки виплат (next_payment,
+// calendar/top_payments і /api/calendar): доти правило жило у фронтенді, і
+// другий споживач написав би його вдруге.
 //
 // Назви банку тут немає навмисно: domain.CashflowItem несе лише дату,
 // ключ, тип і суму, а тягти сюди перелік вкладів заради одного слова
 // означало б розширити вхід Derive заради оформлення. «Вклад» — рівно те,
 // що показував UI, і воно відрізняє потік від облігації, а більше від
 // цього поля нічого й не потрібно.
-func payLabel(isin string) string {
+func PayLabel(isin string) string {
 	if domain.IsDepositISIN(isin) {
 		return "вклад"
 	}

@@ -256,6 +256,8 @@ const (
 // CalendarItem — виплата розкладу разом із тим, чого сам потік не знає.
 type CalendarItem struct {
 	domain.CashflowItem
+	// Label — назва там, де ключ людині нічого не каже; у паперу порожньо.
+	Label  string
 	Status string // позначка «Отримано»
 	// Kept — скільки з Amount належить резерву чи цілі, KeptIn — кому саме.
 	// Ці гроші там і лишаються (earmark_pool.go), тож розкладати можна лише
@@ -309,18 +311,23 @@ func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]Calen
 	}
 	out := make([]CalendarItem, 0, len(sch.Cashflow))
 	for _, cf := range sch.Cashflow {
-		it := CalendarItem{CashflowItem: cf, Status: src.statuses[cf.ISIN+"|"+string(cf.Date)]}
+		it := CalendarItem{CashflowItem: cf, Label: state.PayLabel(cf.ISIN),
+			Status: src.statuses[cf.ISIN+"|"+string(cf.Date)]}
 		for _, r := range reserve {
 			if r.ISIN == cf.ISIN && r.Date == cf.Date && r.Type == cf.Type {
 				it.Kept, it.KeptIn = r.Amount.Amount(), keptReserve
 			}
 		}
 		for _, d := range src.termDeposits {
-			if d.Earmarked() && d.SyntheticISIN() == cf.ISIN {
+			if d.SyntheticISIN() != cf.ISIN {
+				continue
+			}
+			it.Label = depositLabel(d)
+			if d.Earmarked() {
 				it.Kept, it.KeptIn = cf.Amount.Amount(), keptReserve
-				if d.GoalID != 0 {
-					it.KeptIn = keptGoal
-				}
+			}
+			if d.GoalID != 0 {
+				it.KeptIn = keptGoal
 			}
 		}
 		out = append(out, it)

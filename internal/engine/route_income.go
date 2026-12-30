@@ -201,7 +201,7 @@ func futureIncome(src *sources, today domain.Date) (incomeAhead, error) {
 			continue
 		}
 		// Назву банку в підписі видно саме тут, і це навмисне розходження зі
-		// state.payLabel, де стоїть просто «вклад»: там перелік вкладів у
+		// state.PayLabel, де стоїть просто «вклад»: там перелік вкладів у
 		// функцію не передається, а тут він і є входом.
 		label := "вклад"
 		if dep.Bank != "" {
