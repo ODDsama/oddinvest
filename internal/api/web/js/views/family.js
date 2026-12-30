@@ -54,7 +54,8 @@ function itemHTML(it) {
 
 function untilHTML(it) {
   if (!it.until) return "—";
-  return it.kind === "npf" ? `виплати з ${onPaper(it.until)}` : onPaper(it.until);
+  if (it.kind === "npf") return `виплати з ${onPaper(it.until)}`;
+  return it.kind === "fund" ? `закриття фонду ${onPaper(it.until)}` : onPaper(it.until);
 }
 
 const noteHTML = (t) => (t ? `<div class="sheet-note">${esc(t)}</div>` : "");
@@ -139,8 +140,8 @@ export async function family(ctx, main) {
       || `<div class="note">Портфель порожній: записувати на аркуш ще нічого.</div>`}
     <section class="sheet-part"><h3 class="sheet-h">Борги</h3>${debtsHTML(d)}</section>
     <div class="note">Тут немає залишків на звичайних рахунках і картках: застосунок їх не веде.
-      Облігації вказано за номіналом, вклади — без нарахованих відсотків, тож точна сума в
-      установі може відрізнятись. Валюту перераховано в гривню за курсом НБУ.</div>
+      Облігації вказано за номіналом, а зовнішні й ті, що в запасі на чорний день, — за останньою
+      відомою ціною. Вклади — без нарахованих відсотків, тож точна сума в установі може відрізнятись. Валюту перераховано в гривню за курсом НБУ.</div>
   </div>
   <div class="card no-print">
     <h2>Примітки на аркуш</h2>

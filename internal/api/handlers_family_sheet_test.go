@@ -57,6 +57,11 @@ func TestFamilySheetMatchesConcentration(t *testing.T) {
 		_, err := st.AddFundOp(ctx, op)
 		must(err)
 	}
+	closes := string(day(900))
+	funds, err := st.ListFunds(ctx)
+	must(err)
+	funds[0].CloseDate = closes
+	must(st.RenameFund(ctx, funds[0].ID, funds[0]))
 	for _, op := range []store.ReserveOp{
 		{Date: day(-9), Amount: 50_000, Currency: money.EUR, Bank: "nord"},
 		{Date: day(-9), Amount: 300_000, Currency: money.UAH, Place: "сейф"},
@@ -93,13 +98,22 @@ func TestFamilySheetMatchesConcentration(t *testing.T) {
 	if len(got.Places) != len(want) || len(want) != 5 {
 		t.Fatalf("установ %d, у концентрації %d, чекали 5: %s", len(got.Places), len(want), body)
 	}
-	sum := 0.0
+	sum, closing := 0.0, 0
 	for _, p := range got.Places {
+		for _, it := range p.Items {
+			if it.Kind == "fund" && string(it.Until) == closes {
+				closing++
+			}
+		}
 		v := num(p.TotalUAH)
 		sum += v
 		if math.Abs(v-want[p.Name]) > 0.02 {
 			t.Errorf("%q: в аркуші %v, у концентрації %v", p.Name, v, want[p.Name])
 		}
+	}
+	// Коли фонд поверне гроші, видно в обох установах, де лежать сертифікати.
+	if closing != 2 {
+		t.Errorf("дата закриття фонду стоїть у %d рядках із 2: %s", closing, body)
 	}
 	if got.TotalUAH.Currency != money.UAH || math.Abs(sum-num(got.TotalUAH)) > 0.02 {
 		t.Errorf("підсумок %+v, а установи дають %v", got.TotalUAH, sum)
