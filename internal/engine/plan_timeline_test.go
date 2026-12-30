@@ -352,10 +352,11 @@ func TestPlanProfileEndsAtDeadline(t *testing.T) {
 }
 
 // Разова пенсійна виплата — одна подія під назвою рахунку: з розкладу вона
-// прийшла б удруге й під ключем «npf:1».
+// прийшла б удруге й під ключем «npf:1». У місяці доступу вона теж є: гроші ще
+// попереду, і календар їх показує.
 func TestProfileShowsPensionOnce(t *testing.T) {
 	const access = domain.Date("2027-05-20")
-	for today, want := range map[domain.Date]int{"2027-04-10": 1, "2027-05-10": 0} {
+	for today, want := range map[domain.Date]int{"2027-04-10": 1, "2027-05-10": 1, "2027-05-21": 0} {
 		events := profileEvents(
 			[]domain.CashflowItem{{Date: access, ISIN: "npf:1", Type: domain.PayRedemption, Amount: money.New(45_000_00, money.UAH)}},
 			nil, nil, []state.NPFPositionRow{{Name: "Дивокрай", AccessDate: string(access), ValueUAH: uahOf(50_000)}},

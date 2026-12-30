@@ -920,9 +920,6 @@ func profileEvents(cashflow []domain.CashflowItem, rows []state.FundPositionRow,
 			continue
 		}
 		closeM := MonthOffsetRaw(today, access)
-		if closeM < 1 {
-			continue
-		}
 		// Внески з плану — тим самим ядром, що живить проєкцію
 		// (PlanFlowMonthlyUAH), а не власною арифметикою: періодичність,
 		// індексація й відмітки надходжень мусять діяти однаково, інакше
@@ -951,6 +948,9 @@ func profileEvents(cashflow []domain.CashflowItem, rows []state.FundPositionRow,
 		// доведеться взяти. Виміряне витісняє обіцянку — те саме правило, що
 		// в самому рядку позиції.
 		rate := cmp.Or(r.NavReturnPct, r.ExpectedPct)
+		if closeM < 1 {
+			closeM, rate = 1, 0 // місяць доступу вже настав: як у календарі (buildSchedule)
+		}
 		v := domain.AccumCloseValue(domain.Accum{
 			Value0: r.ValueUAH.Major(), Cost0: r.CostUAH.Major(),
 			RatePct: rate, CloseM: closeM,
