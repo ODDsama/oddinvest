@@ -35,6 +35,7 @@ import { ANCHORS, parseRoute, routeFor, routeKnown, markerKind } from
 import { PATHS, TABS, HOME, panesFor } from "./internal/api/web/js/nav.js";
 import { applyOrder } from "./internal/api/web/js/navorder.js";
 import { KIND_ONE, KIND_MANY } from "./internal/api/web/js/master.js";
+import { entries, find } from "./internal/api/web/js/palette.js";
 
 const ROOT = "internal/api/web/js";
 
@@ -336,6 +337,59 @@ for (const f of texts) {
     if (!named[tabOf(m[1])].some((n) => rest.startsWith(n) && !/^[а-яіїєґ]/i.test(rest.slice(n.length)))) {
       bad.push(`${f}:${src.slice(0, m.index).split("\n").length}  текст «${m[1]} → ${rest.slice(0, 24)}…»  — такої сторінки там немає`);
     }
+  }
+}
+
+// ---------------------------------------------------------------------
+// 8. Пошук
+// ---------------------------------------------------------------------
+//
+// Сторінку шукають тим словом, яке памʼятають, а не тим, яким вона зветься:
+// «бекап», а не «Резервна копія». Перше місце — бо Enter іде саме туди.
+const places = entries({}, {});
+for (const e of places) {
+  const to = e.href.replace(/^#\//, "");
+  if (!routeKnown(to) || !land(to).live) bad.push(`пошук  «${e.label}» → ${to}  — такої адреси немає`);
+}
+for (const [q, want] of Object.entries({
+  "потрібні гроші": "portfolio/all/runway",
+  "якщо зникне дохід": "portfolio/all/runway",
+  "терміново": "portfolio/all/runway",
+  "балансир": "portfolio/all/structure/balancer",
+  "прийшли гроші": "portfolio/all/structure/balancer",
+  "карта грошей": "portfolio/all/structure",
+  "ліміт": "portfolio/all/limits",
+  "ліміти": "portfolio/all/limits",
+  "драбина": "portfolio/all/limits",
+  "порівняння": "portfolio/all/compare",
+  "історія": "portfolio/all/journal",
+  "записи": "portfolio/all/journal",
+  "податок": "portfolio/all/year",
+  "декларація": "portfolio/all/year",
+  "csv": "portfolio/all/year",
+  "купити": "portfolio/all/record/bond",
+  "фонд": "portfolio/all/record/fund",
+  "відкрити вклад": "portfolio/all/record/deposit",
+  "внесок": "portfolio/all/record/npf",
+  "подушка": "portfolio/all/record/reserve",
+  "ціль": "portfolio/all/record/goal",
+  "поповнити вклад": "topup",
+  "виписка": "portfolio/all/statement",
+  "купон": "plan/payouts/main",
+  "картка": "plan/debts/reconcile",
+  "планова витрата": "plan/expenses/main",
+  "аванс": "planflow",
+  "частки": "portfolio/all/structure",
+  "набір": "policy/strategy/main",
+  "інфляція": "policy/assumptions/main",
+  "курс": "settings/refs/main",
+  "бекап": "settings/backup/main",
+  "пароль": "settings/remote/main",
+  "вийти": "settings/remote/main",
+})) {
+  const got = find(places, q)[0];
+  if (!got || got.href !== routeFor(want)) {
+    bad.push(`пошук  «${q}» → ${got ? got.href : "нічого"}  — мало бути ${routeFor(want)}`);
   }
 }
 

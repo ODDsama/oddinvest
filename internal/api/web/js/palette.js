@@ -3,7 +3,9 @@
 //
 // Сторінок уже за тридцять, дерево — три рівні (вкладка → рядок →
 // панель), і «де та картка з податком» коштувало трьох кліків і памʼяті
-// про те, під якою вкладкою вона живе. Палітра не додає адрес: усе, що
+// про те, під якою вкладкою вона живе. Тому шукає вона не лише за назвою:
+// «податок», «бекап» і «купон» стоять у `words` дерева (nav.js), бо назви
+// карток і звичні слова сторінка у своїй назві не несе. Палітра не додає адрес: усе, що
 // вона знає, вона бере з тих самих таблиць, що й навігація (nav.js
 // TABS/panesFor, master.js рядки, routes.js форми), тож адреси в ній
 // відомі ЗА ПОБУДОВОЮ. web-routes-check динамічні посилання не бачить —
@@ -29,12 +31,21 @@ import { loadJSON, saveJSON } from "./uistate.js";
 const RECENT_KEY = "oddinvest.palette";
 const LIMIT = 12;
 
-// Форми — іменовані входи routes.js (FORM_ROUTE). Підписи тут, бо там
-// лише адреси: форма не знає, як її звуть.
+// Форми й картки, по які приходять прямо: [адреса, підпис, слова, що праворуч].
+// Адреса — те, що розуміє routeFor; підписи тут, бо там лише адреси: форма не
+// знає, як її звуть.
 const FORMS = [
-  ["buy", "Записати покупку паперу чи фонду"],
-  ["topup", "Поповнити вклад"],
-  ["planflow", "Додати джерело доходу"],
+  ["portfolio/all/record/bond", "Записати покупку паперу", "купити купівля овдп облігація лот"],
+  ["portfolio/all/record/fund", "Операція з фондом", "купити продати сертифікат дивіденд"],
+  ["portfolio/all/record/deposit", "Відкрити вклад", "новий депозит банк"],
+  ["topup", "Поповнити вклад", "депозит"],
+  ["portfolio/all/record/npf", "Внесок у НПФ", "пенсійний поповнити"],
+  ["portfolio/all/record/reserve", "Рух резерву", "подушка поповнити відкласти зняти"],
+  ["portfolio/all/record/goal", "Нова ціль накопичення", "завести збирати на"],
+  ["planflow", "Додати джерело доходу", "зарплата аванс"],
+  ["plan/debts/reconcile", "Звірити картку", "картка банк"],
+  ["plan/expenses/main", "Планова витрата", "заплатити"],
+  ["portfolio/all/structure/balancer", "Балансир", "прийшли гроші поділити розкласти вирівняти", "Структура"],
 ];
 
 const recent = () => loadJSON(RECENT_KEY, []);
@@ -43,8 +54,8 @@ const recent = () => loadJSON(RECENT_KEY, []);
 const remember = (entry) =>
   saveJSON(RECENT_KEY, [entry, ...recent().filter((e) => e.href !== entry.href)].slice(0, 5));
 
-/** Усі місця, куди можна піти: {label, sub, href}. */
-async function entries(ctx, posData) {
+/** Усі місця, куди можна піти: {label, sub, words, href}. */
+export function entries(ctx, posData) {
   const out = [];
   for (const t of TABS) {
     if (t.mark) continue;
@@ -61,18 +72,23 @@ async function entries(ctx, posData) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       const panes = panesFor(t.key, r.id);
+      const own = (t.items || []).find((it) => it.id === r.id) || {};
       for (const p of panes) {
         const name = r.id === "all" ? t.label : r.name;
+        // Група — теж слово: «ризики» знаходять і ті сторінки, що стоять під
+        // ними другим рядком. «Записати нове» — кнопка, а не група на рейці.
+        const head = panes.find((h) => h.key === p.of && !h.off);
         out.push({
           label: panes.length > 1 ? `${name} · ${p.off || !p.view ? p.label : `${p.label}: ${p.view}`}` : name,
           sub: r.id === "all" ? "" : t.label,
+          words: [own.sub, own.words, p.words, head && head.label].filter(Boolean).join(" "),
           href: `#/${t.key}/${seg(r.id)}/${p.key}`,
         });
       }
     }
   }
-  for (const [key, label] of FORMS) {
-    out.push({ label, sub: "форма", href: routeFor(key) });
+  for (const [what, label, words, sub = "форма"] of FORMS) {
+    out.push({ label, sub, words, href: routeFor(what) });
   }
   // Інші портфелі — дією, а не адресою: перемикання не веде нікуди, воно
   // міняє, ЧИЇ дані показує та сама сторінка (portfolio.js).
@@ -83,18 +99,38 @@ async function entries(ctx, posData) {
   return out;
 }
 
-/** Збіг: кожне слово запиту — початок слова або підрядок підпису.
- *  Початок підпису важить більше за початок слова, той — за підрядок. */
+// Останню літеру довгого слова не порівнюємо: «картку» й «картки» шукають те
+// саме, що «картка», а перелічувати відмінки в словах сторінки ніхто не буде.
+const stem = (w) => (w.length > 4 ? w.slice(0, -1) : w);
+
+/** Збіг: кожне слово запиту мусить знайтись — у підписі або, дешевше, серед
+ *  слів сторінки. Початок підпису важить більше за початок слова, той — за
+ *  підрядок, а будь-який із них — за збіг лише в словах: інакше точна назва
+ *  губилась би серед сторінок, де її просто згадано. */
 function score(entry, words) {
-  const hay = `${entry.label} ${entry.sub}`.toLowerCase();
+  const name = `${entry.label} ${entry.sub}`.toLowerCase();
+  const more = ` ${entry.words || ""}`.toLowerCase();
   let total = 0;
   for (const w of words) {
-    if (hay.startsWith(w)) total += 3;
-    else if (hay.includes(" " + w) || hay.includes("·" + w)) total += 2;
-    else if (hay.includes(w)) total += 1;
+    if (name.startsWith(w)) total += 4;
+    else if (name.includes(" " + w)) total += 3;
+    else if (name.includes(w)) total += 2;
+    else if (more.includes(" " + stem(w))) total += 1;
     else return 0;
   }
   return total;
+}
+
+/** Знайдене за запитом, найкраще першим. Одна адреса — один рядок: форма й
+ *  сторінка, на якій вона стоїть, ведуть туди ж. */
+export function find(all, q) {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const seen = new Set();
+  return all.map((e) => ({ e, s: score(e, words) })).filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.e.label.localeCompare(b.e.label, "uk"))
+    .map((x) => x.e)
+    .filter((e) => !e.href || (!seen.has(e.href) && seen.add(e.href)))
+    .slice(0, LIMIT);
 }
 
 function listHTML(items, active) {
@@ -120,7 +156,7 @@ export async function openPalette(ctx, pop, getPosData) {
   if (!posData) {
     try { posData = await loadPositionsData(ctx); } catch (_) { posData = {}; }
   }
-  const all = await entries(ctx, posData);
+  const all = entries(ctx, posData);
   let shown = [];
   let active = 0;
 
@@ -134,18 +170,15 @@ export async function openPalette(ctx, pop, getPosData) {
     window.location.hash = e.href;
   };
   const paint = () => {
-    const q = input.value.trim().toLowerCase();
-    if (!q) {
-      shown = recent();
+    if (!input.value.trim()) {
+      // Підпис — нинішній: сторінку могли перейменувати, відколи на неї ходили.
+      shown = recent().map((r) => all.find((e) => e.href === r.href) || r);
       list.innerHTML = shown.length
         ? `<div class="pal-h">Нещодавно</div>` + listHTML(shown, active)
-        : `<div class="pal-none">Набери назву сторінки, папера чи рахунку</div>`;
+        : `<div class="pal-none">Набери, що шукаєш: «купити», «податок» чи назву папера</div>`;
       return;
     }
-    const words = q.split(/\s+/).filter(Boolean);
-    shown = all.map((e) => ({ e, s: score(e, words) })).filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s || a.e.label.localeCompare(b.e.label, "uk"))
-      .slice(0, LIMIT).map((x) => x.e);
+    shown = find(all, input.value);
     list.innerHTML = listHTML(shown, active);
   };
   input.addEventListener("input", () => { active = 0; paint(); });
