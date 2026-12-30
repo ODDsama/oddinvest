@@ -219,4 +219,15 @@ func TestPeriodShareWithNegativeCash(t *testing.T) {
 	if fx, why := log.DigestFX(was); fx.Major() != 8_000 || is.Capital()-was.Capital() != 8_000_00 {
 		t.Errorf("курс зробив %v (%s), капітал змінився на %d", fx, why, is.Capital()-was.Capital())
 	}
+
+	// У доларовій звітності курс переоцінює саму гривню, і в мінусі теж: 500 $ стали 636,36 $.
+	if err := st.SetSetting(t.Context(), ReportCurrencyKey, money.USD); err != nil {
+		t.Fatal(err)
+	}
+	if log, err = eng.CashEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if fx, why := log.DigestFX(was); fx.Major() != 136.36 || !strings.HasPrefix(why, "гривня подешевшала: 40,00 → 44,00 ₴ за $") {
+		t.Errorf("у доларах курс зробив %v (%s), чекали 136,36", fx, why)
+	}
 }

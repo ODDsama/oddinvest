@@ -51,7 +51,7 @@ func (l CashLog) DigestFX(was Stand) (state.Money, string) {
 		cur string
 		uah float64
 	}{{money.UAH, capital - usd - eur}, {money.USD, usd}, {money.EUR, eur}} {
-		if part.cur == report || part.uah < 1 && !inside[part.cur] {
+		if part.cur == report || math.Abs(part.uah) < 1 && !inside[part.cur] {
 			continue
 		}
 		if !l.day.knows(part.cur, from) || !l.day.knows(report, from) {
