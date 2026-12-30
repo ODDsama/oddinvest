@@ -1214,6 +1214,10 @@ function bondCount(s, current) {
     && !String(c.key).startsWith("npf:")).length;
 }
 
+// Фонди, які Є: проданий цілком лишається в зведенні заради своїх операцій, і
+// анкета казала «ведеш 4 фонди» поруч зі списком із двох.
+const heldFunds = (s) => (s.funds || []).filter((f) => f.qty > 0);
+
 function factHTML(id, s, answers, current) {
   const a = answers[id];
   const out = [];
@@ -1253,14 +1257,14 @@ function factHTML(id, s, answers, current) {
   }
 
   // Три валютні питання поспіль, і факт під кожним відповідає на СВОЄ.
-  // Під «у чому витрачаєте» стоїть величина валютної частини; тут — її
-  // розклад, поточні цілі й те, чим відповідь розходиться з портфелем.
+  // Під «у чому витрачаєте» стоїть, скільки валюти є; тут — скільки задано й
+  // чим відповідь розходиться з портфелем. Те, що є, друге питання доти
+  // повторювало слово в слово на два рядки нижче.
   if (id === "fxmix") {
     const usd = s.usd_share_pct || 0, eur = s.eur_share_pct || 0;
     const tgt = (k, w) => (String(current[k] || "").trim() === ""
       ? `${w} не задана` : `${w} ${pct(Number(current[k]))}`);
-    out.push(line(`Зараз у валюті: USD <b>${pct(usd)}</b>, EUR <b>${pct(eur)}</b> капіталу; цілі — ${
-      tgt("usd_target_share_pct", "USD")}, ${tgt("eur_target_share_pct", "EUR")}.`));
+    out.push(line(`Цілі зараз: ${tgt("usd_target_share_pct", "USD")}, ${tgt("eur_target_share_pct", "EUR")}.`));
     // Розходження відповіді з фактом, і сказати про нього треба разом із
     // тим, чого застосунок НЕ пропонує. Ціль у нуль — це опис («ці гроші
     // поза цілями»), а не вимога продати: продавати він не радить ніде.
@@ -1319,7 +1323,7 @@ function factHTML(id, s, answers, current) {
 
   if (id === "effort") {
     const bonds = bondCount(s, current);
-    const funds = (s.funds || []).length, npf = (s.npf || []).length;
+    const funds = heldFunds(s).length, npf = (s.npf || []).length;
     if (bonds !== null) {
       return line(`Зараз ведеш <b>${bonds}</b> ${plural(bonds, "різний папір", "різні папери", "різних паперів")
       } ОВДП, ${funds} ${plural(funds, "фонд", "фонди", "фондів")} і ${npf} ${
@@ -1359,7 +1363,7 @@ function factHTML(id, s, answers, current) {
   }
 
   if (id === "exit") {
-    const funds = s.funds || [];
+    const funds = heldFunds(s);
     const term = funds.filter((f) => f.close_date);
     if (!funds.length) return line("Строкових фондів у портфелі немає.");
     if (!term.length) {

@@ -117,6 +117,10 @@ if (!/<details class="disclosure" data-fold="strategy-sets">/.test(full)) bad.pu
 const said = textOf(full);
 has("рядок стану", said, "Зараз стоїть «Спершу резерв» з невеликою часткою НПФ");
 has("рядок стану", said, "Питання про замок до 50 років лишилось без відповіді");
+has("анкета", said, "1 різний папір ОВДП, 1 фонд");
+not("анкета", said, "Фонд Б");
+if (said.split("38,6%").length !== 2) bad.push(`анкета: «38,6%» ${said.split("38,6%").length - 1} рази`);
+
 // Порожній портфель приходить саме по набір: секція відкрита, і памʼять про неї
 // окрема — інакше застосований набір лишив би її розгорнутою.
 const fresh = await strategyPage({ usd_target_share_pct: "", eur_target_share_pct: "0" });
