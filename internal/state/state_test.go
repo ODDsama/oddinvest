@@ -483,6 +483,31 @@ func TestDeriveNextPaymentSkipsPast(t *testing.T) {
 	}
 }
 
+// Відсотки з тілом вкладу чи останній купон із погашенням приходять однією сумою:
+// нею й названо наступну виплату, а тип у неї — погашення. Чужа виплата того ж дня
+// до неї не додається, а рядки календаря лишаються окремими: Home Assistant складає
+// їх сам.
+func TestDeriveNextPaymentIsWholeArrival(t *testing.T) {
+	row := func(isin string, typ domain.PayType, minor int64) domain.CashflowItem {
+		return domain.CashflowItem{Date: "2027-02-09", ISIN: isin, Type: typ, Amount: money.New(minor, money.UAH)}
+	}
+	interest, body := row("deposit:1", domain.PayCoupon, 797_42), row("deposit:1", domain.PayRedemption, 30_000_00)
+	other, later := row("UA4000196331", domain.PayCoupon, 500_00), row("deposit:1", domain.PayCoupon, 1_00)
+	later.Date = "2027-03-09"
+	for _, cf := range [][]domain.CashflowItem{{interest, other, body, later}, {body, interest, other, later}} {
+		doc := &Doc{}
+		if err := Derive(doc, DeriveInput{Now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC), Cashflow: cf}); err != nil {
+			t.Fatal(err)
+		}
+		if np := doc.NextPayment; np == nil || np.Amount.Minor() != 30_797_42 || np.Type != "redemption" || np.ISIN != "deposit:1" {
+			t.Errorf("наступна виплата %+v, чекали 30 797,42 погашенням", np)
+		}
+		if len(doc.Calendar) != 4 || len(doc.TopPayments) != 4 {
+			t.Errorf("рядків у календарі %d і %d, чекали по 4", len(doc.Calendar), len(doc.TopPayments))
+		}
+	}
+}
+
 // Фонд докуповує сам: у документі поруч уся рента й те, що ляже на рахунок. А
 // докуплене без остачі виплатою не є — сповіщати про 0,00 ₴ нема про що, — хоч
 // доходом місяця лишається.

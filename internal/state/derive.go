@@ -245,18 +245,26 @@ func Derive(doc *Doc, in DeriveInput) error {
 		return cf.OnAccount().IsZero() || in.Arrived != nil && in.Arrived(cf.ISIN, cf.Date)
 	})
 	for _, cf := range arrives {
-		if cf.Date.Before(nowDate) {
-			continue
+		switch np := doc.NextPayment; {
+		case cf.Date.Before(nowDate):
+		case np == nil:
+			doc.NextPayment = &NextPayment{
+				Date:     string(cf.Date),
+				ISIN:     cf.ISIN,
+				Type:     payTypeStr(cf.Type),
+				Amount:   Of(cf.OnAccount()),
+				Currency: cf.Amount.Currency().Code,
+				Label:    PayLabel(cf.ISIN),
+			}
+		case np.ISIN == cf.ISIN && np.Date == string(cf.Date):
+			// Останній купон із погашенням, відсотки з тілом вкладу — у банку це одна
+			// сума й одна відмітка, як і рядок «Виплат». Без складання «надійде»
+			// казало 797 ₴ у день, коли приходить 30 797.
+			np.Amount = np.Amount.Add(Of(cf.OnAccount()))
+			if cf.Type != domain.PayCoupon {
+				np.Type = payTypeStr(cf.Type)
+			}
 		}
-		doc.NextPayment = &NextPayment{
-			Date:     string(cf.Date),
-			ISIN:     cf.ISIN,
-			Type:     payTypeStr(cf.Type),
-			Amount:   Of(cf.OnAccount()),
-			Currency: cf.Amount.Currency().Code,
-			Label:    PayLabel(cf.ISIN),
-		}
-		break
 	}
 
 	// Складаємо, а не присвоюємо. Доки в драбині були самі облігації, на
