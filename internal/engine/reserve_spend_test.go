@@ -403,3 +403,127 @@ func TestReserveSwapOnScreens(t *testing.T) {
 		t.Errorf("внесено на стрічці %d, чекали %d", p.Put.Minor(), want)
 	}
 }
+
+// Те саме для кожного виду покупки: плитка місяця, «Рух грошей», стрічка й
+// суперники бачать одну пару — скільки вийшло з резерву, стільки ж зайшло туди,
+// куди куплено. Другою ногою, загубленою чи порахованою двічі, стали б нові гроші.
+func TestReserveSwapOfEveryKindOnScreens(t *testing.T) {
+	ctx := context.Background()
+	screens := func(t *testing.T, e *Engine, today domain.Date) map[string]int64 {
+		t.Helper()
+		doc := mustState(t, e)
+		log, err := e.CashEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tl, err := e.Timeline(ctx, time.Now(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rv, err := e.Rivals(ctx, doc, LevelAll)
+		if err != nil || rv.Why != "" {
+			t.Fatalf("суперники: %v %s", err, rv.Why)
+		}
+		sum := SummarizeCash(log, today, today)
+		var drawn int64
+		for _, ev := range tl.Points[tl.Today].Events {
+			if ev.Kind == eventDrawn {
+				drawn += ev.Amount.Minor()
+			}
+		}
+		return map[string]int64{
+			"місяць: внесено":         doc.MonthDepositedUAH.Minor(),
+			"місяць: в інструменти":   doc.MonthContributedUAH.Minor(),
+			"місяць: у резерв":        doc.Reserve.MovedMonthUAH.Minor(),
+			"резерв":                  doc.ReserveUAH.Minor(),
+			"цілі":                    doc.GoalsUAH.Minor(),
+			"дохід чекає":             doc.UninvestedUAH.Minor(),
+			"рух грошей: своїх":       sum.Own(),
+			"рух грошей: інструменти": sum.Contrib(),
+			"стрічка: внесено":        tl.Points[tl.Today].Put.Minor(),
+			"стрічка: за резерв":      drawn,
+			"суперники: внесено":      rv.InUAH.Minor(),
+		}
+	}
+	deposit := func(st *store.Store, today domain.Date, set func(*domain.Deposit)) error {
+		dep := reserveDeposit("ПРУТ", 10_000_00, today, today.AddDays(200))
+		set(&dep)
+		_, err := st.AddTermDepositFrom(ctx, dep, fromSpot(today, dep.Principal, "nord", ""))
+		return err
+	}
+	for _, c := range []struct {
+		name string
+		buy  func(st *store.Store, today domain.Date, goal int64) error
+		want func(worth int64) map[string]int64 // решта чисел не рушиться
+	}{
+		{"вклад портфеля", func(st *store.Store, today domain.Date, _ int64) error {
+			return deposit(st, today, func(d *domain.Deposit) { d.IsReserve = false })
+		}, func(int64) map[string]int64 {
+			return map[string]int64{"місяць: в інструменти": 10_000_00, "рух грошей: інструменти": 10_000_00,
+				"місяць: у резерв": -10_000_00, "резерв": -10_000_00, "стрічка: за резерв": 10_000_00}
+		}},
+		{"вклад під ціль", func(st *store.Store, today domain.Date, goal int64) error {
+			return deposit(st, today, func(d *domain.Deposit) { d.IsReserve, d.GoalID = false, goal })
+		}, func(int64) map[string]int64 {
+			return map[string]int64{"місяць: у резерв": -10_000_00, "резерв": -10_000_00, "цілі": 10_000_00,
+				"стрічка: за резерв": 10_000_00}
+		}},
+		{"вклад резерву", func(st *store.Store, today domain.Date, _ int64) error {
+			return deposit(st, today, func(*domain.Deposit) {})
+		}, func(int64) map[string]int64 { return nil }},
+		// Папір куплено портфелю й того ж дня переведено: у резерв вернулась його
+		// ціна викупу, а різниця з ціною купівлі лишилась в інструментах.
+		{"лот, переведений у резерв", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := reserveLot(today)
+			lot.ReserveSince = today
+			_, err := st.AddLotFrom(ctx, lot, fromSpot(today, 10_105_00, "nord", ""))
+			return err
+		}, func(worth int64) map[string]int64 {
+			lost := 10_105_00 - worth
+			return map[string]int64{"місяць: в інструменти": lost, "рух грошей: інструменти": lost,
+				"місяць: у резерв": -lost, "резерв": -lost, "стрічка: за резерв": 10_105_00}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st, e, today := reserveBondStore(t)
+			if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-200), Amount: 90_000_00, Currency: money.UAH, Bank: "nord"}); err != nil {
+				t.Fatal(err)
+			}
+			own := reserveLot(today.AddDays(-30)) // купон уже прийшов і чекає
+			own.IsReserve = false
+			if _, err := st.AddLot(ctx, own); err != nil {
+				t.Fatal(err)
+			}
+			goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 900_000_00, Currency: money.UAH})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.SaveSnapshot(ctx, store.Snapshot{Date: today.AddDays(-1), ReserveUAH: 90_000_00}); err != nil {
+				t.Fatal(err)
+			}
+			was := screens(t, e, today)
+			if was["дохід чекає"] != 800_00 {
+				t.Fatalf("дохід чекає %d — купона немає, тест нічого не перевіряє", was["дохід чекає"])
+			}
+			if err := c.buy(st, today, goal); err != nil {
+				t.Fatal(err)
+			}
+			want := c.want(buyback(t, e, reserveLot(today), today))
+			for what, v := range screens(t, e, today) {
+				if d := v - was[what]; d != want[what] {
+					t.Errorf("%s: %+d, чекали %+d", what, d, want[what])
+				}
+			}
+			// «Не пішло в діло» місяця й року читає кожну покупку окремо.
+			log, err := e.CashEvents(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, ev := range SummarizeCash(log, today, today).Rows {
+				if (ev.Bought || ev.Kind == FlowPurchase) && !ev.FromReserve {
+					t.Errorf("покупка за резерв читається зробленою за дохід: %+v", ev)
+				}
+			}
+		})
+	}
+}

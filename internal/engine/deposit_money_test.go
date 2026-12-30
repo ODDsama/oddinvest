@@ -353,6 +353,87 @@ func TestWithdrawnPoolIsGone(t *testing.T) {
 	}
 }
 
+// Пул дає новому вкладові рівно те, що від погашеного лишилось у цьому місці, у цій
+// валюті й у цього призначення на день нового вкладу. Рухи поруч його не чіпають, а
+// забраного вони не повертають: інакше свої ж гроші ставали б новими чи зникали.
+func TestPoolIgnoresNeighbours(t *testing.T) {
+	ctx := context.Background()
+	type move struct {
+		days   int
+		goal   int // 0 — резерв, 1 — «Авто», 2 — «Ремонт»
+		amount int64
+		cur    string
+		place  string
+	}
+	const uah, usd = money.UAH, money.USD
+	// Скрізь nord, і в кожного призначення: 20 днів тому надійшли 10 000 ₴ і 100 $
+	// (4 000 ₴), 3 дні тому — ще 5 000 ₴. Новий вклад на 10 000 ₴ — 5 днів тому, тож
+	// разом 19 000 ₴, коли він увесь із пулу.
+	for _, c := range []struct {
+		name  string
+		goal  int // призначення нового вкладу
+		moves []move
+		want  int64 // разом у призначенні
+	}{
+		{"зняте вже після вкладу", 0, []move{{-2, 0, -3_000_00, uah, ""}}, 16_000_00},
+		{"долари резерву", 0, []move{{-10, 0, -100_00, usd, ""}}, 15_000_00},
+		{"долари цілі", 1, []move{{-10, 1, -100_00, usd, ""}}, 15_000_00},
+		// Забрано весь пул, і новий вклад — за нові: 1 000 у скрині пулу не повертає.
+		{"скриня того самого банку", 0, []move{{-90, 0, 1_000_00, uah, "скриня"}, {-10, 0, -10_000_00, uah, ""}}, 20_000_00},
+		// «Авто» забрало своє, а поклав туди ж «Ремонт».
+		{"інша ціль", 1, []move{{-90, 2, 10_000_00, uah, ""}, {-10, 1, -10_000_00, uah, ""}}, 19_000_00},
+		{"зняття з резерву, а вклад — цілі", 1, []move{{-10, 0, -10_000_00, uah, ""}}, 19_000_00},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st, e, today := reserveBondStore(t)
+			if err := st.SaveRate(ctx, usd, 400000, today); err != nil {
+				t.Fatal(err)
+			}
+			goals := []int64{0}
+			for _, name := range []string{"Авто", "Ремонт"} {
+				id, err := st.AddGoal(ctx, store.Goal{Name: name, TargetAmount: 900_000_00, Currency: uah})
+				if err != nil {
+					t.Fatal(err)
+				}
+				goals = append(goals, id)
+			}
+			add := func(goal int, cur string, minor int64, on, until int) {
+				t.Helper()
+				dep := reserveDeposit("nord", minor, today.AddDays(on), today.AddDays(until))
+				dep.Currency, dep.IsReserve, dep.GoalID = cur, goal == 0, goals[goal]
+				if _, err := st.AddTermDeposit(ctx, dep); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, goal := range []int{0, 1} {
+				add(goal, uah, 10_000_00, -100, -20)
+				add(goal, usd, 100_00, -100, -20) // є що знімати доларами
+				add(goal, uah, 5_000_00, -100, -3)
+			}
+			for _, m := range c.moves {
+				on, err := today.AddDays(m.days), error(nil)
+				if m.goal == 0 {
+					_, err = st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: m.amount, Currency: m.cur, Bank: "nord", Place: m.place})
+				} else {
+					_, err = st.AddGoalOp(ctx, store.GoalOp{GoalID: goals[m.goal], Date: on, Amount: m.amount, Currency: m.cur, Bank: "nord", Place: m.place})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			add(c.goal, uah, 10_000_00, -5, 200)
+			doc := mustState(t, e)
+			got := doc.ReserveUAH.Minor()
+			if c.goal != 0 {
+				got = doc.Goals[0].CollectedUAH.Minor()
+			}
+			if got != c.want {
+				t.Errorf("разом %d, чекали %d", got, c.want)
+			}
+		})
+	}
+}
+
 // Вклад резерву чи цілі — відкладені гроші, а не куплений папір, і плитка
 // «Цей місяць» каже про це те саме, що «Рух грошей».
 //
