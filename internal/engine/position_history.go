@@ -439,17 +439,7 @@ func npfHistory(src *sources, name string, today domain.Date) (historySource, er
 		return historySource{}, err
 	}
 	return historySource{moves: moves, value: func(on domain.Date) map[string]int64 {
-		// Рахунок із ЧВОПА, яка була відома ТОГО дня: сьогоднішня в минулому
-		// намалювала б зростання, якого тоді ще не було.
-		then := *acc
-		if then.NavDate.After(on) {
-			then.Nav, then.NavDate = 0, ""
-		}
-		for _, n := range src.npfNav {
-			if n.NPFID == acc.ID && n.Nav > 0 && !n.Date.After(on) && n.Date.After(then.NavDate) {
-				then.Nav, then.NavDate = n.Nav, n.Date
-			}
-		}
+		then := withNavOn(*acc, src.npfNav, on)
 		var ops []domain.NPFOp
 		for _, op := range in.npfOps {
 			if !op.Date.After(on) {
@@ -459,6 +449,24 @@ func npfHistory(src *sources, name string, today domain.Date) (historySource, er
 		p := domain.NPFPositions([]domain.NPFAccount{then}, ops)[acc.ID]
 		return map[string]int64{p.Currency: p.Value()}
 	}}, nil
+}
+
+// withNavOn — рахунок із ЧВОПА, яка була відома дня on: сьогоднішня в минулому
+// намалювала б зростання, якого тоді ще не було.
+//
+// Сьогоднішній капітал бере її звідси ж (loadSources): точка, вклеєна в історію й
+// новіша за число з кабінету, доти рахувалась лише в минулому, і різниця між двома
+// ЧВОПА читалась заробітком поточного місяця.
+func withNavOn(a domain.NPFAccount, history []domain.NPFNav, on domain.Date) domain.NPFAccount {
+	if a.NavDate.After(on) {
+		a.Nav, a.NavDate = 0, ""
+	}
+	for _, n := range history {
+		if n.NPFID == a.ID && n.Nav > 0 && !n.Date.After(on) && n.Date.After(a.NavDate) {
+			a.Nav, a.NavDate = n.Nav, n.Date
+		}
+	}
+	return a
 }
 
 // depositHistory — вклад сам по собі. Призначення (резерв, ціль) тут

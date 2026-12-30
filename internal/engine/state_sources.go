@@ -291,6 +291,13 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	if src.npfNav, err = e.st.ListNPFNav(ctx); err != nil {
 		return nil, err
 	}
+	for i, a := range src.npfAccounts {
+		if now := withNavOn(a, src.npfNav, today); now.NavDate != a.NavDate {
+			// Число з кабінету стає звичайною точкою: дні до новішої стоять за ним.
+			src.npfNav = append(src.npfNav, domain.NPFNav{NPFID: a.ID, Date: a.NavDate, Nav: a.Nav})
+			src.npfAccounts[i] = now
+		}
+	}
 	if src.fxHistory, err = e.FXHistorySince(ctx, today); err != nil {
 		return nil, err
 	}

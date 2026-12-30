@@ -345,3 +345,36 @@ func TestNavUpdateKeepsClosedMonths(t *testing.T) {
 		t.Errorf("в історії %+v, чекали 3.00, 3.10 і 3.20", points)
 	}
 }
+
+// Точка, вклеєна в історію ЧВОПА й новіша за число з кабінету, — остання відома і для
+// минулого, і для капіталу. Доти її знало лише минуле: місяць закінчувався за нею, а
+// «зараз» — за старішою, і різниця читалась збитком місяця, у якому не було нічого.
+func TestPastedNavCountsInCapital(t *testing.T) {
+	srv, st := testServer(t)
+	first := domain.Date(string(domain.NewDate(time.Now()))[:8] + "01")
+	opened := first.AddMonths(-6)
+	npf, err := st.AddNPFAccount(t.Context(), domain.NPFAccount{Name: "Дивокрай", Currency: money.UAH, Nav: 3_100_000, NavDate: opened.AddDays(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNPFOp(t.Context(), domain.NPFOp{NPFID: npf, Date: opened, Units: 10_000_000_000, Amount: 30_000_00}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNPFNavPoints(t.Context(), npf, []domain.NPFNav{{Date: first.AddDays(-1), Nav: 3_400_000}}); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Capital float64 `json:"capital_uah"`
+	}
+	spendGet(t, srv.URL+"/api/summary", &doc)
+	var b endsBody
+	spendGet(t, srv.URL+"/api/period?month="+string(first)[:7], &b)
+	if before, after, _ := b.row("npf"); doc.Capital != 34_000 || before != 34_000 || after != 34_000 {
+		t.Errorf("капітал %.2f, за місяць %.2f → %.2f; чекали скрізь 34 000", doc.Capital, before, after)
+	}
+	// Доти діяло кабінетне число, і новіша точка його з минулого не прибирає.
+	spendGet(t, srv.URL+"/api/period?month="+string(first.AddMonths(-1))[:7], &b)
+	if before, after, _ := b.row("npf"); before != 31_000 || after != 34_000 {
+		t.Errorf("попередній місяць %.2f → %.2f, чекали 31 000 → 34 000", before, after)
+	}
+}
