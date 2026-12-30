@@ -10,6 +10,7 @@
 // вшивається в бінарник директивою `//go:embed web`.
 
 import { inlineEdit } from "./internal/api/web/js/crud.js";
+import { dayShift, today } from "./internal/api/web/js/format.js";
 import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
@@ -20,6 +21,7 @@ import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { depositFormHTML, depositPrefill, topupFormHTML, wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { goalOpFormHTML, goalsEmptyHTML } from "./internal/api/web/js/views/goals.js";
+import { renderCalendar } from "./internal/api/web/js/views/future.js";
 import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
@@ -27,8 +29,10 @@ import { monthKeyOffset, openReceiptMonth, receiptsHTML, wirePlanReceipts } from
 import { record, showRecord } from "./internal/api/web/js/views/portfolio-view.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
 import { tasksHTML } from "./internal/api/web/js/views/tasks.js";
-import { bindBackup, bindCatalog } from "./internal/api/web/js/views/settings-view.js";
+import { bindBackup, bindCatalog, refs } from "./internal/api/web/js/views/settings-view.js";
 import { openAllocate } from "./internal/api/web/js/views/allocate.js";
+import { remote } from "./internal/api/web/js/views/remote.js";
+import { renderRoute } from "./internal/api/web/js/views/route.js";
 
 const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
@@ -55,7 +59,7 @@ const root = { getElementById: (id) => ({ confirmPop: pop, editPop: edit })[id] 
 class Button extends EventTarget {
   constructor(tag) {
     super();
-    this.attrs = Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    this.attrs = Object.fromEntries([...tag.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((m) => [m[1], m[2] ?? ""]));
     this.dataset = Object.fromEntries(Object.entries(this.attrs)
       .filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v]));
   }
@@ -78,6 +82,20 @@ class Page {
     const said = pop.parts[part].textContent;
     pop.parts[answer].dispatchEvent(new Event("click"));
     return said;
+  }
+}
+/** Сторінка, де кнопку ще й натискають: памʼятає розмітку й те, чого в неї питали. */
+class Live extends Page {
+  asked = new Set();
+  set innerHTML(html) { super.innerHTML = html; this.html = html; }
+  insertAdjacentHTML(_, html) { this.innerHTML = html; }
+  querySelectorAll(sel) { this.asked.add(sel); return super.querySelectorAll(sel); }
+  querySelector(sel) { return (sel[0] === "#" ? this.buttons.filter((b) => b.attrs.id === sel.slice(1)) : this.querySelectorAll(sel))[0] || null; }
+  async press(sel) {
+    const b = this.querySelector(sel);
+    if (!b) { bad.push(`немає кнопки ${sel}`); return; }
+    b.dispatchEvent(new Event("click"));
+    await tick();
   }
 }
 const tick = () => new Promise((r) => { setTimeout(r); });
@@ -170,6 +188,88 @@ const ctxOf = (data = {}, more = {}) => ({
   same("надходження, з задачі про минулий місяць", open(past, false), past);
   same("надходження, після запису", open("", true), past);
   same("надходження, відкрито заново", open("", false), now);
+}
+
+// --- «Отримано» ---
+// Позначка рухає гроші, тож кнопка стоїть рівно там, де виплата могла прийти, і
+// називає серверу ту саму виплату. Далі — розкладка саме цих грошей.
+const paid = (GET, more = {}) => {
+  const log = { sent: [], asked: [], got: [], toasts: [], ...more };
+  log.ctx = ctxOf({}, { toast: (t) => log.toasts.push(t),
+    api: async (m, path, body) => {
+      if (m === "GET") { log.got.push(path); return GET; }
+      log.sent.push(`${body.isin} ${body.pay_date} ${body.status}`);
+      return null;
+    },
+    store: { ask: async (_, q) => { log.asked.push(`${q.amount} ${q.currency} ${q.source}, тіло ${q.principal || 0}`); throw new Error("далі не йдемо"); } } });
+  log.take = () => [log.sent.splice(0).join("; ") || "нічого", log.asked.splice(0).join("; ") || "без вікна"].join(" → ");
+  return log;
+};
+{
+  const now = today(), day = (n) => dayShift(now, n);
+  const row = (isin, n, more) => ({ isin, date: day(n), type: 1, amount: uah("10.00"), ...more });
+  const cal = paid([row("давня", -40), row("учора", -1), row("сьогодні", 0, { type: 2, principal: uah("9.00") }), row("за 7 днів", 7), row("за 8 днів", 8),
+    row("fund:Фонд А", 0, { label: "Фонд А" }), row("deposit:3", 2, { label: "Банк А" }), row("у резерв", 1, { kept_in: "reserve" }), row("відмічена", 5, { status: "received" }), row("далека", 400)]);
+  const main = new Live();
+  await renderCalendar(cal.ctx, main);
+  const names = (st) => main.querySelectorAll(`[data-st="${st}"]`).map((b) => b.dataset.isin).join(", ");
+  same("календар, «Отримано»", names("received"), "давня, учора, сьогодні, у резерв, deposit:3, за 7 днів");
+  same("календар, «Скасувати»", names("none"), "відмічена");
+  same("календар, звідки дивиться", cal.got.join(), `calendar?from=${day(-90)}`);
+  if (!main.html.includes("Усі 2 прийшли")) bad.push("календар: двох виплат без відмітки разом не відмітити");
+  // Назвою, а не внутрішнім ключем, і купона у вкладу чи фонду не буває.
+  const text = main.html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  for (const want of ["Фонд А дивіденд оцінка", "Банк А відсотки", "сьогодні погашення", "отримано Скасувати"]) {
+    if (!text.includes(want)) bad.push(`календар: немає «${want}»`);
+  }
+  if (!main.asked.has("[data-fold]")) bad.push("календар: «Ще N виплат» не памʼятає, що його відкрили");
+  for (const [sel, want] of [
+    ["[data-missed]", `давня ${day(-40)} received; учора ${day(-1)} received → без вікна`],
+    // Двомісячної давнини гроші вже розкладено, а резервні в розкладку не йдуть зовсім.
+    ['[data-isin="давня"]', `давня ${day(-40)} received → без вікна`],
+    ['[data-isin="у резерв"]', `у резерв ${day(1)} received → без вікна`],
+    ['[data-isin="сьогодні"]', `сьогодні ${day(0)} received → 10.00 UAH portfolio, тіло 9.00`],
+    ['[data-isin="відмічена"]', `відмічена ${day(5)} none → без вікна`],
+  ]) { await main.press(sel); same(`календар, ${sel}`, cal.take(), want); }
+  if (!cal.toasts.includes("Позначено отриманим: гроші лишились у резерві")) bad.push("календар: не каже, що гроші лишились у резерві");
+}
+{
+  // Ноги двох місяців: номер кнопки — наскрізний, бо за ним шукають ногу в цілому
+  // році, і номер усередині квітня відмітив би березневу виплату.
+  const leg = (date, more) => ({ date, broker: "nord", currency: "UAH", label: "купон", amount: uah("10.00"), amount_uah: 10, inflow_uah: 10, lines: [], ...more });
+  const route = paid({ from: "2026-03-28", to: "2027-03-28", totals: ["2026-03", "2026-04"].map((month) => ({ month, inflow_uah: 20, parts: [{ key: "bonds", uah: 20 }] })),
+    legs: [leg("2026-03-28", { ref: "UA1" }), leg("2026-03-30", { ref: "UA2" }), leg("2026-04-02", { ref: "UA3", amount: uah("30.00") }),
+      leg("2026-04-20", { broker: "—", label: "Зарплата", basis: "plan", lines: [{ kind: "bond", label: "UA9", total_uah: 10 }] })] });
+  const main = new Live();
+  await renderRoute(route.ctx, main);
+  same("маршрут, кнопки", main.buttons.map((b) => Object.keys(b.dataset).filter((k) => k !== "info").map((k) => `${k} ${b.dataset[k]}`).join()).filter(Boolean).join(", "),
+    "arrived 0, arrived 1, arrived 2, pick 3");
+  const april = main.html.split('data-fold="route-2026-04')[1] || "";
+  const id = (april.match(/data-arrived="(\d+)"/) || [])[1];
+  await main.press(`[data-arrived="${id}"]`);
+  same("маршрут, перша квітнева виплата", route.take(), "UA3 2026-04-02 received → 30.00 UAH portfolio, тіло 0");
+  if (!main.asked.has("[data-fold]")) bad.push("маршрут: місяць не памʼятає, що його відкрили");
+  // «Інший папір»: сервер читає перше слово як ISIN, решту — як ногу.
+  const form = Object.assign(new EventTarget(), { elements: { isin: { value: "ua4000000009 " } }, querySelector: () => null, querySelectorAll: () => [] });
+  Object.assign(edit, { box: { querySelector: (sel) => (sel === "#editForm" ? form : new EventTarget()) } });
+  await main.press("[data-pick]");
+  form.dispatchEvent(new Event("submit"));
+  await tick();
+  await renderRoute(route.ctx, main);
+  same("маршрут, «Інший папір»", decodeURIComponent(route.got.at(-1)), "route?pick=UA4000000009|2026-04-20|—|UAH|Зарплата");
+}
+
+// --- кнопки службових сторінок ---
+// Обидві переїхали сюди з шапки, і на телефоні іншого «Вийти» й «Оновити» немає.
+{
+  const sent = [], main = new Live();
+  await refs(ctxOf({}, { api: async (m, path) => { sent.push(`${m} ${path}`); } }), main);
+  await main.press("#btnNBU");
+  same("«Оновити довідник і курс»", sent.splice(0).join(), "POST refresh");
+  globalThis.window = { location: { reload() { sent.push("перезавантаження"); } } };
+  await remote(ctxOf({ auth: { enabled: true } }, { store: { raw: async (path, { method }) => { sent.push(`${method} ${path}`); } } }), main);
+  await main.press("#btnLogout");
+  same("«Вийти»", sent.join(), "POST logout,перезавантаження");
 }
 
 // --- правка просто в рядку ---

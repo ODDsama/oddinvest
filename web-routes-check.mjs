@@ -448,6 +448,9 @@ for (const [q, want] of Object.entries({
   "пароль": "settings/remote/main",
   "вийти": "settings/remote/main",
 })) {
+  // Інакше обидва боки вгадали б ту саму сусідню сторінку: так «податок» без
+  // якоря вів би на початок «Року», і перевірка мовчала б.
+  if (!routeKnown(want)) bad.push(`пошук  «${q}» → ${want}  — такої адреси ніде не названо`);
   const got = find(places, q)[0];
   if (!got || got.href !== routeFor(want)) {
     bad.push(`пошук  «${q}» → ${got ? got.href : "нічого"}  — мало бути ${routeFor(want)}`);

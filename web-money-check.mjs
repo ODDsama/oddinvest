@@ -66,9 +66,10 @@ if (!(down.h > 0) || Math.abs(up.y + up.h - down.y) > 0.2) {
 
 // «Рік» із податком: вибрано торішній, звітність у доларах, а податок — у гривні.
 const asked = [];
-const page = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
+const csv = Object.assign(new EventTarget(), { dataset: { taxCsv: "2025" } });
+const page = { innerHTML: "", querySelectorAll: () => [], querySelector: (q) => (q === "[data-tax-csv]" ? csv : null) };
 globalThis.localStorage = { getItem: (k) => (k === "oi.year" ? "2025" : null), setItem() {}, removeItem() {} };
-await year({ soft: async (path) => {
+await year({ toast() {}, store: { raw: async (path) => { asked.push(path); return { ok: false, text: async () => "" }; } }, soft: async (path) => {
   asked.push(path);
   return path.startsWith("tax")
     ? { year: 2025, currency: "UAH", gross_uah: 500, tax_uah: 115, net_uah: 385, rate_pct: 23, fx_basis: "курс НБУ",
@@ -76,6 +77,8 @@ await year({ soft: async (path) => {
     : { year: 2025, years: [2026, 2025], default_year: 2026, from: "2025-01-01", to: "2025-12-31", money: {}, decisions: {} };
 } }, page);
 const said = page.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+csv.dispatchEvent(new Event("click"));
+if (asked.at(-1) !== "export/csv?year=2025") bad.push("податок: «Завантажити CSV» нічого не завантажує");
 if (!asked.includes("tax?year=2025") || !page.innerHTML.includes('data-tax-csv="2025"')) {
   bad.push(`податок: вибрано 2025, а сторінка питала ${asked.join(", ")}`);
 }
