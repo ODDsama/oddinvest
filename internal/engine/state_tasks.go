@@ -809,8 +809,10 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 }
 
 // hasPortfolio — портфель це БУДЬ-ЯКИЙ із чотирьох інструментів, не лише
-// ОВДП. Вільна готівка сюди НЕ входить: це не позиція, і сама по собі
-// «почав» не означає.
+// ОВДП.
+//
+// Дохід, що чекає, — теж: єдиний вклад погасився, капіталу вже немає, а гроші
+// чекають рішення, і «почни з першої покупки» ховало б саме задачу про них.
 //
 // Резерв і цілі накопичення входять, хоч жодне з них не інструмент. Довід
 // той самий, що робить їх частиною капіталу: це відкладені гроші, тобто
@@ -821,6 +823,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 func hasPortfolio(doc *state.Doc) bool {
 	return doc.NominalUAHEq.Major() > 0 || doc.FundsUAH.Major() > 0 ||
 		doc.DepositsUAH.Major() > 0 || doc.ReserveUAH.Major() > 0 || doc.GoalsUAH.Major() > 0 ||
+		doc.NPFUAH.Major() > 0 || doc.UninvestedUAH.Major() > 0 ||
 		// Борг — теж «портфель є»: людина, у якої лише картка й
 		// розстрочка, приходить сюди саме по чергу погашення, а порада
 		// «почни з першої покупки» була б знущанням.

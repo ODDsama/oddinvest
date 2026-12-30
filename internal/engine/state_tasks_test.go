@@ -49,6 +49,17 @@ func TestBuildTasksEmptyPortfolio(t *testing.T) {
 	if got[0].Action == "" {
 		t.Error("першій задачі потрібна дія — інакше почати нема з чого")
 	}
+	// Записано лише внесок у пенсійний фонд, або єдиний вклад погасився, а гроші з
+	// нього ще чекають: людина вже почала, і решта задач мусить бути видна.
+	src := &sources{planExpenses: []domain.PlanExpense{{ID: 1, Name: "Котел", Amount: 5_000_00, Currency: money.UAH, DueDate: "2026-08-13"}}}
+	for name, doc := range map[string]*state.Doc{
+		"лише НПФ":       {NPFUAH: state.Major(15_000, money.UAH)},
+		"вклад погашено": {UninvestedUAH: state.Major(10_000, money.UAH)},
+	} {
+		if got := buildTasks(doc, nil, src, "2026-08-19"); len(got) != 1 || !strings.Contains(got[0].Title, "Котел") {
+			t.Errorf("%s: чекали задачу про «Котел», маємо %+v", name, got)
+		}
+	}
 }
 
 // Резерв стоїть ПЕРЕД покупкою, і це не смак: гроші, які підуть у резерв,
