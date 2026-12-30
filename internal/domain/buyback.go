@@ -9,6 +9,7 @@ package domain
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	money "github.com/Rhymond/go-money"
@@ -27,6 +28,9 @@ import (
 //
 // Функцією, а не числом: історія питає ціну на кожен день, а дохідність
 // шукається перебором і потрібна раз на ціну.
+//
+// Графік без погашення — те саме, що без графіка: довідник інколи знає лише
+// купони, і ціна з них самих сходила б до нуля разом із папером.
 func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool, today Date) func(on Date) int64 {
 	cur := l.PricePerBond.Currency().Code
 	var own []Payment
@@ -34,6 +38,9 @@ func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool, today 
 		if p.ISIN == l.ISIN && p.PerBond != nil && p.PerBond.Currency().Code == cur && p.PayDate.After(l.BuyDate) {
 			own = append(own, p)
 		}
+	}
+	if !slices.ContainsFunc(own, func(p Payment) bool { return p.Type == PayRedemption }) {
+		own = nil
 	}
 	marks := append([]PriceMark{{Date: l.BuyDate, Minor: l.PricePerBond.Amount()}}, l.Quotes...)
 	rates := map[int]float64{}

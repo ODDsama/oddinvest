@@ -59,9 +59,27 @@ func TestBuybackPriceFollowsBrokerQuote(t *testing.T) {
 	}
 }
 
-// Без графіка виплат лишається сама ціна.
+// Без графіка виплат лишається сама ціна — і так само, коли в графіку є купони,
+// а погашення немає: інакше папір коштував би стільки, скільки лишилось купонів.
 func TestBuybackPriceWithoutSchedule(t *testing.T) {
-	if got := BuybackPrice(buybackLot("2026-12-24", 1041_17), nil, arrivedBy("2027-01-20"), "2027-01-20")("2027-01-20"); got != 1041_17 {
-		t.Errorf("%d, чекали 104117", got)
+	coupons := buybackPays()[:2]
+	for _, c := range []struct {
+		what string
+		pays []Payment
+		on   Date
+	}{
+		{"без графіка", nil, "2026-09-10"},
+		{"самі купони, до купона", coupons, "2026-09-10"},
+		{"самі купони, після купона", coupons, "2027-01-20"},
+		{"самі купони, після останнього", coupons, "2027-04-01"},
+	} {
+		lot := buybackLot("2026-08-24", 1041_17)
+		if got := BuybackPrice(lot, c.pays, arrivedBy(c.on), c.on)(c.on); got != 1041_17 {
+			t.Errorf("%s: %d, чекали 104117", c.what, got)
+		}
+		lot.Quotes = []PriceMark{{Date: "2026-09-01", Minor: 1035_00}}
+		if got := BuybackPrice(lot, c.pays, arrivedBy(c.on), c.on)(c.on); got != 1035_00 {
+			t.Errorf("%s, з ціною брокера: %d, чекали 103500", c.what, got)
+		}
 	}
 }
