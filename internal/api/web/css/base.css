@@ -1721,7 +1721,6 @@ td.num .sale-f { text-align: right; }
 
 .chart-grid { display: flex; flex-wrap: wrap; gap: var(--oi-gap-lg); margin-bottom: var(--oi-gap-lg); align-items: stretch; }
 .chart-grid > .card { flex: 1 1 300px; min-width: 0; }
-.chart-grid > .card.wide { flex: 2 1 420px; }
 .chart-grid .card h4 { display: flex; align-items: center; justify-content: space-between; }
 
 .lg { display: flex; gap: var(--oi-gap-lg); flex-wrap: wrap; margin-top: var(--oi-gap-sm); font-size: var(--oi-fs); color: var(--oi-text); }
@@ -2448,9 +2447,6 @@ label.row-h { flex-direction: row; flex-wrap: nowrap; }
 .tone { color: var(--oi-c, inherit); }
 /* Поле, що стоїть у рядку, а не колонкою форми. */
 .w-auto { width: auto; }
-/* Числове поле в клітинці таблиці: вирівняне праворуч, як і число, яке
-   воно заміщає, і завширшки з нього ж. */
-.num-in { width: 110px; text-align: right; }
 /* Три ширини полів, які стоять у рядку, а не колонкою форми: дата,
    назва, назва довша. Четвертої не заводити — щойно їх стане більше,
    ніж пам'ятає око, вони почнуть розходитись між собою. */

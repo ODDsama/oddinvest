@@ -130,8 +130,8 @@ export function seriesLegend(series) {
     `<span><i style="--oi-c:${s.color}"></i>${esc(s.name)}</span>`).join("");
 }
 
-/** Стовпчики. items: [{label, value, color?}]. showVals — підпис суми зверху. */
-export function svgBars(items, { showVals = false, W = W0, H = H0 } = {}) {
+/** Стовпчики з сумою над кожним. items: [{label, value, color?}]. */
+export function svgBars(items, { W = W0, H = H0 } = {}) {
   const Pl = 6, Pr = 6, Pt = 18, Pb = 30;
   const iw = W - Pl - Pr, ih = H - Pt - Pb, n = Math.max(1, items.length);
   const max = Math.max(1, ...items.map((i) => i.value));
@@ -143,7 +143,7 @@ export function svgBars(items, { showVals = false, W = W0, H = H0 } = {}) {
       + ` fill="${it.color || "var(--oi-series-invested)"}">`
       + `<title>${esc(it.label)}: ${uah0(it.value)}</title></rect>`;
     out += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${FS}" fill="${AXIS}">${esc(it.label)}</text>`;
-    if (showVals && it.value > 0) {
+    if (it.value > 0) {
       out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="${FS_SM}" fill="${AXIS}">${compact(it.value)}</text>`;
     }
   });

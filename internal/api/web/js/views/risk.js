@@ -22,7 +22,7 @@ function ladderBarsHTML(ctx) {
   const lad = (ctx.summary || {}).ladder_uah || [];
   if (!lad.length) return "";
   return fluid((w, h) => svgBars(
-    lad.map((r) => ({ label: String(r.year), value: r.uah })), { showVals: true, W: w, H: h }));
+    lad.map((r) => ({ label: String(r.year), value: r.uah })), { W: w, H: h }));
 }
 
 /** Скільки вкладено, скільки це приносить і що вже вийшло — над таблицею.
