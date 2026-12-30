@@ -775,6 +775,11 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		if f.BuyUntil != "" && f.BuyUntil < string(today) {
 			continue
 		}
+		// Закритий фонд — так само, хоч би вікно купівлі й не вказали: дати
+		// вводять руками й кожну окремо.
+		if f.CloseDate != "" && f.CloseDate <= string(today) {
+			continue
+		}
 		// Обіцянка йде в порівняння НЕТТО, як і ставка вкладу поруч.
 		// Купон ОВДП від податку звільнений, дохід фонду ні, і брутто
 		// поруч із ними робило фонд систематично кращим, ніж він є.

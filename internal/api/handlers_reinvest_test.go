@@ -40,7 +40,7 @@ func reinvestFund(t *testing.T, mutate func(*store.Fund)) []struct {
 	}
 	f := funds[0]
 	f.ExpectedYieldBP, f.ExpectedYieldCur = 2500, money.UAH
-	f.Kind, f.CloseDate = store.FundAccumulating, "2029-07-26"
+	f.Kind, f.CloseDate = store.FundAccumulating, string(domain.NewDate(time.Now()).AddDays(940))
 	mutate(&f)
 	if err := st.RenameFund(ctx, f.ID, f); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestReinvestSkipsFundAfterBuyUntil(t *testing.T) {
 	if strings.Contains(open[0].Reason, "без строку й погашення") {
 		t.Errorf("порада про строковий фонд каже «без строку й погашення»: %s", open[0].Reason)
 	}
-	if !strings.Contains(open[0].Reason, "2029-07-26") {
+	if !strings.Contains(open[0].Reason, "закривається "+string(domain.NewDate(time.Now()).AddDays(940))) {
 		t.Errorf("порада мовчить про дату закриття: %s", open[0].Reason)
 	}
 	if !strings.Contains(open[0].Reason, "2099-12-31") {
@@ -95,6 +95,12 @@ func TestReinvestSkipsFundAfterBuyUntil(t *testing.T) {
 	closed := reinvestFund(t, func(f *store.Fund) { f.BuyUntil = "2020-01-01" })
 	if len(closed) != 0 {
 		t.Errorf("фонд із закритим вікном лишився в порадах: %+v", closed)
+	}
+
+	// Закритий фонд — так само, хоч вікно купівлі й не вказане.
+	gone := reinvestFund(t, func(f *store.Fund) { f.CloseDate = string(domain.NewDate(time.Now())) })
+	if len(gone) != 0 {
+		t.Errorf("закритий фонд лишився в порадах: %+v", gone)
 	}
 }
 
