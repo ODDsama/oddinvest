@@ -351,6 +351,30 @@ func TestPlanProfileEndsAtDeadline(t *testing.T) {
 	}
 }
 
+// Точка кривої мети стоїть у своєму місяці й тоді, коли сьогодні 31-ше: доти
+// лютнева лягала на 3 березня, поруч із березневою, а лютого не було зовсім.
+func TestPlanCurveKeepsEveryMonth(t *testing.T) {
+	st, ctx := testStore(t), t.Context()
+	seed(t, st)
+	for k, v := range map[string]string{"goal_amount": "500000", "goal_date": "2028-02-15"} {
+		if err := st.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc, _, err := New(st, testLogger()).PlanTimeline(ctx, time.Date(2027, 1, 31, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Curve) != 13 {
+		t.Fatalf("точок %d, чекали 13", len(doc.Curve))
+	}
+	for i, p := range doc.Curve {
+		if want := MonthKeyAt("2027-01-31", i); p.Date[:7] != want {
+			t.Errorf("точка %d — %s, а її місяць %s", i, p.Date, want)
+		}
+	}
+}
+
 // Разова пенсійна виплата — одна подія під назвою рахунку: з розкладу вона
 // прийшла б удруге й під ключем «npf:1». У місяці доступу вона теж є: гроші ще
 // попереду, і календар їх показує.

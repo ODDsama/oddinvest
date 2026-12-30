@@ -1152,7 +1152,9 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 	if doc.Forecast != nil && doc.Forecast.Curve != nil {
 		for _, p := range doc.Forecast.Curve.Points {
 			out.Curve = append(out.Curve, timelineCurvePoint{
-				Date: string(today.AddMonths(p.Month)), Plan: p.Plan,
+				// Clamp: із 31-го точка лютого стоїть у лютому, а не в березні
+				// поруч із березневою.
+				Date: string(today.AddMonthsClamp(p.Month)), Plan: p.Plan,
 				Optimistic: p.Optimistic, Pessimistic: p.Pessimistic, Actual: p.Actual,
 			})
 		}
