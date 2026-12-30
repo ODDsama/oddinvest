@@ -61,6 +61,9 @@ type DeriveInput struct {
 	// погашень у нативних валютах.
 	Cashflow []domain.CashflowItem
 	Ladder   []domain.LadderEntry
+	// Arrived — чи виплата вже прийшла (domain.Arrived). Календар складено від
+	// сьогодні, але відмітити її можна й наперед, тож сама дата цього не каже.
+	Arrived func(isin string, on domain.Date) bool
 	// Резерв: те, чого в документі немає окремими полями (сам ReserveUAH
 	// будівник кладе прямо в Doc, і Derive читає його звідти).
 	ReserveByCur    map[string]Money
@@ -234,7 +237,13 @@ func Derive(doc *Doc, in DeriveInput) error {
 
 	// Рента, яку фонд докупив без остачі, — дохід (вона вже вище), але не
 	// виплата: на рахунок не прийде нічого, і сповіщати «0,00 ₴» нема про що.
-	arrives := slices.DeleteFunc(slices.Clone(in.Cashflow), func(cf domain.CashflowItem) bool { return cf.OnAccount().IsZero() })
+	//
+	// Відмічене «Отримано» наперед — теж не попереду: «наступною» ставала
+	// виплата, гроші якої вже перевкладено, а Home Assistant нагадував про неї
+	// ще раз у день графіка. Дохід місяця її при цьому бачить — вона в ньому є.
+	arrives := slices.DeleteFunc(slices.Clone(in.Cashflow), func(cf domain.CashflowItem) bool {
+		return cf.OnAccount().IsZero() || in.Arrived != nil && in.Arrived(cf.ISIN, cf.Date)
+	})
 	for _, cf := range arrives {
 		if cf.Date.Before(nowDate) {
 			continue

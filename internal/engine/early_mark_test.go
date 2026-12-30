@@ -2,12 +2,15 @@ package engine
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/state"
 )
 
 // Виплату відмітили раніше за графік і перевклали того ж дня. Гроші лягли в день
@@ -128,5 +131,67 @@ func TestEarlyMarkOfPaperKeepsItsDay(t *testing.T) {
 		if v := h.value(paid)[money.UAH]; v != 0 || h.moves[0].day != paid {
 			t.Errorf("через %d дн.: в історії паперу на день позначки ще %d, рухи %+v", days, v, h.moves)
 		}
+	}
+}
+
+// Відмічена наперед виплата вже прийшла: попереду її немає ніде. «Наступна» —
+// та, що справді попереду, календар документа (за ним Home Assistant нагадує про
+// день виплати) її не обіцяє, а «за 30 днів» і прогноз не рахують тих самих
+// грошей удруге — поруч із резервом, куди вони повернулись.
+func TestEarlyMarkIsNotAheadAnymore(t *testing.T) {
+	ctx := context.Background()
+	docOf := func(marked bool) (*state.Doc, domain.Date) {
+		st, e, today := reserveBondStore(t)
+		due, later := today.AddDays(3), today.AddDays(20)
+		for k, v := range map[string]string{"goal_amount": "2000000", "goal_currency": "UAH", "goal_date": string(today.AddMonths(60))} {
+			if err := st.SetSetting(ctx, k, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		own := reserveDeposit("ПРУТ", 5_000_00, today.AddDays(-100), due)
+		own.IsReserve = false
+		next := reserveDeposit("ПРУТ", 2_000_00, today.AddDays(-100), later)
+		next.IsReserve = false
+		if _, err := st.AddTermDeposit(ctx, next); err != nil {
+			t.Fatal(err)
+		}
+		if marked {
+			for _, d := range []domain.Deposit{own, reserveDeposit("nord", 10_000_00, today.AddDays(-100), due)} {
+				id, err := st.AddTermDeposit(ctx, d)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := st.SetPaymentStatus(ctx, domain.Deposit{ID: id}.SyntheticISIN(), due, domain.StatusReceived); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return mustState(t, e), later
+	}
+	doc, later := docOf(true)
+	without, _ := docOf(false)
+	if doc.NextPayment == nil || doc.NextPayment.Date != string(later) {
+		t.Errorf("наступна виплата %+v, чекали %s", doc.NextPayment, later)
+	}
+	if len(doc.Calendar) != 1 || len(doc.TopPayments) != 1 {
+		t.Errorf("попереду %d виплат і %d найближчих, чекали по одній", len(doc.Calendar), len(doc.TopPayments))
+	}
+	// 10 000 резерву, що вже повернулись, і 2 000 вкладу, що ще попереду.
+	if got := doc.Liquidity.In30UAH.Minor(); got != 12_000_00 {
+		t.Errorf("за 30 днів %d, чекали 12 000,00", got)
+	}
+	need := func(d *state.Doc) []string {
+		var out []string
+		for _, r := range d.Forecast.Rows {
+			out = append(out, r.Key+" "+strconv.FormatFloat(r.RequiredMonthly.Major(), 'f', 2, 64))
+		}
+		return out
+	}
+	if got, want := need(doc), need(without); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("прогноз спирається на гроші, що вже прийшли: вносити %v, чекали %v", got, want)
+	}
+	// Дохід місяця їх памʼятає: вони в ньому є.
+	if got := doc.MonthIncomingUAH.Minor(); later.Month() == domain.NewDate(time.Now()).Month() && got < 7_000_00 {
+		t.Errorf("дохід місяця %d забув відмічене", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"context"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -220,6 +221,15 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		}
 		ownCashflow = own.Cashflow
 	}
+	// І без того, що вже прийшло: виплату відмічають і раніше за графік, а
+	// погашене за позначкою тіло з портфеля вже вибуло. Лишити її попереду
+	// означало б порахувати ті самі гроші вдруге — у «під рукою за 30 днів» і в
+	// прогнозі, де погашення додало б готівки, не забравши паперу. Середній дохід
+	// на місяць (summarizeIncome) бере повний календар: від позначки портфель не
+	// починає платити менше.
+	ownCashflow = slices.DeleteFunc(slices.Clone(ownCashflow), func(cf domain.CashflowItem) bool {
+		return arrived(cf.ISIN, cf.Date)
+	})
 
 	// Тіло діючих вкладів у грн-екв: усього й по валютах — для капіталу й
 	// валютних часток. Розірвані/погашені не рахуємо: їхнє тіло вже не
@@ -1100,7 +1110,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		DebtCapsReserve: debtCaps, DebtCoverUAH: state.Major(debtCover, money.UAH),
 		DebtFloorUAH: state.Major(debtFloor, money.UAH),
 		Now:          now, Positions: positions, Rates: rates, Capital: capital,
-		Cashflow: cashflow, Ladder: ladder,
+		Cashflow: cashflow, Ladder: ladder, Arrived: arrived,
 		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(), ReserveRepaid: pools.repaid(0),
 		ReserveReturn: reserveReturn, ReserveReturnRealPct: reserveRealPct,
 		ReserveYieldPct: resPct, ReserveYieldRealPct: resReal,
