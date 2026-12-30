@@ -2257,8 +2257,10 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
    «зараз → після → ціль». */
 .split-strip { display: flex; gap: 2px; height: var(--oi-gap); margin-top: var(--oi-gap-xs); border-radius: var(--oi-radius-sm); overflow: hidden; }
 .split-strip > i { flex: 0 1 var(--oi-fill); min-width: 2px; background: var(--oi-c); }
-/* Маршрут: місяць одним рядком у підсумку розкриття. На телефоні — три поверхи:
-   місяць і сума, смуга, призначення. */
+/* Маршрут: місяць у підсумку розкриття — три поверхи: місяць і сума, смуга,
+   призначення. Одним рядком — лише від 1200px: від 900px ліворуч стоїть список
+   розділів, картці лишається 460px, і на пів екрана ноутбука смузі не було б
+   місця зовсім, а призначення вилазили б за край. */
 .route-month {
   flex: 1 1 auto;
   min-width: 0;
@@ -2273,7 +2275,7 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
 .route-sum > .fine-xs { display: block; }
 .route-month > .split-strip { grid-area: strip; margin-top: 0; }
 .route-top { grid-area: top; }
-@media (min-width: 640px) {
+@media (min-width: 1200px) {
   .route-month { grid-template: "when sum strip top" auto / 8rem 9rem minmax(0, 1fr) 15rem; }
 }
 .bal-row { padding: var(--oi-gap-sm) 0; }
