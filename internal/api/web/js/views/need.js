@@ -68,7 +68,7 @@ function facts(r) {
     deposit: [r.reserve && "резервний", r.goal && `ціль «${r.goal}»`, "розірвуть цілком, відсотки згорять"],
     bond: [r.broker, `дадуть ${r.spread_from === "bid" ? "" : "≈ "}${r.bid ? moneyText(r.bid) : "—"} за шт`,
       r.spread_from && SPREAD[r.spread_from](r),
-      r.spread_from !== "bid" && (r.quoted ? `ціна від ${dayMonth(r.quoted)}` : "ціни брокера немає, рахую від купівлі")],
+      r.spread_from !== "bid" && (r.quoted ? `ціна ${r.quoted_by ? r.quoted_by + " " : ""}від ${dayMonth(r.quoted)}` : "ціни брокера немає, рахую від купівлі")],
     fund: ["за останньою ціною, мінус податок"],
   }[r.kind] || [];
   return out.filter(Boolean).map(esc).join(" · ");

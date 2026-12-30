@@ -110,9 +110,10 @@ type NeedRow struct {
 
 	// Лише ОВДП портфеля. Bid — скільки дадуть за один папір; Quoted — від
 	// якої дати ціна брокера, з якої це пораховано, порожньо — від власної
-	// купівлі.
+	// купівлі; QuotedBy — чия вона, коли не мого брокера.
 	Bid        *MoneyJSON  `json:"bid,omitempty"`
 	Quoted     domain.Date `json:"quoted,omitempty"`
+	QuotedBy   string      `json:"quoted_by,omitempty"`
 	SpreadPct  float64     `json:"spread_pct,omitempty"`
 	SpreadFrom string      `json:"spread_from,omitempty"`
 
@@ -381,8 +382,11 @@ func (e *Engine) needMarket(ctx context.Context, src *sources, today domain.Date
 }
 
 // marks — ціни паперу після купівлі лота: свого брокера, а як він цін не
-// публікує — будь-чиї.
-func (m needMarket) marks(l domain.Lot, nominal int64) []domain.PriceMark {
+// публікує — будь-чиї, і тоді by каже, чия остання.
+//
+// Папір «без спреду» чужих цін не бере: без спреду викуповує лише той, хто
+// продав (markReserve). Без власних він рахується від купівлі, як у резерві.
+func (m needMarket) marks(l domain.Lot, nominal int64) (marks []domain.PriceMark, by string) {
 	cur := l.PricePerBond.Currency().Code
 	b := slices.IndexFunc(m.brokers, func(b store.Broker) bool { return strings.EqualFold(b.Name, l.Channel) })
 	var own, other []domain.PriceMark
@@ -395,13 +399,13 @@ func (m needMarket) marks(l domain.Lot, nominal int64) []domain.PriceMark {
 		if b >= 0 && quotesBroker(q, m.brokers[b]) {
 			own = append(own, mark)
 		} else {
-			other = append(other, mark)
+			other, by = append(other, mark), q.Source
 		}
 	}
-	if len(own) > 0 {
-		return own
+	if len(own) > 0 || m.noGap[NeedBidKey(l.ISIN, l.Channel)] {
+		return own, ""
 	}
-	return other
+	return other, by
 }
 
 // ownSpreads — спред кожного брокера з власних продажів: на скільки виручка
@@ -607,9 +611,9 @@ func needBonds(src *sources, m needMarket, hold domain.Holdings,
 		g := groups[k]
 		l := g.lot.Lot
 		cur := l.PricePerBond.Currency().Code
-		l.Quotes = m.marks(l, g.lot.Bond.Nominal.Amount())
-		ask := domain.BuybackPrice(l, src.pays, arrived, by)(by)
 		r := NeedRow{Kind: "bond", Name: l.ISIN, Broker: l.Channel, Until: g.lot.Bond.Maturity, HaveQty: g.qty}
+		l.Quotes, r.QuotedBy = m.marks(l, g.lot.Bond.Nominal.Amount())
+		ask := domain.BuybackPrice(l, src.pays, arrived, by)(by)
 		if n := len(l.Quotes); n > 0 {
 			r.Quoted = l.Quotes[n-1].Date
 		}

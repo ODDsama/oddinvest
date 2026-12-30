@@ -334,6 +334,50 @@ func TestNeedOwnSpread(t *testing.T) {
 	}
 }
 
+// Чужа ціна годиться лише для паперу зі спредом, і рядок каже, чия вона. Папір
+// «без спреду» викуповує тільки той, хто продав: без його ціни — від купівлі.
+func TestNeedForeignQuote(t *testing.T) {
+	ctx := context.Background()
+	st, e, now, _ := needFixture(t)
+	if _, err := st.AddBroker(ctx, "Мовчазний"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: needWeak, Qty: 5, PricePerBond: money.New(100_000, money.UAH),
+		BuyDate: "2026-12-10", Channel: "Мовчазний"}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (mine, silent NeedRow) {
+		t.Helper()
+		d, err := e.Need(ctx, now, NeedQuery{Amount: 0, Currency: money.UAH})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range d.Rows {
+			if r.Name == needWeak && r.Broker == "Мовчазний" {
+				silent = r
+			} else if r.Name == needWeak {
+				mine = r
+			}
+		}
+		return mine, silent
+	}
+	mine, silent := read()
+	if mine.QuotedBy != "" || mine.Quoted == "" {
+		t.Errorf("своя ціна підписана чужою: %+v", mine)
+	}
+	if silent.QuotedBy != "Inzhur" || silent.Quoted != mine.Quoted || *silent.Bid != *mine.Bid {
+		t.Errorf("за чужою ціною: %+v, а та сама в %+v", silent, mine)
+	}
+	if _, err := st.AddBuybackOffer(ctx, store.BuybackOffer{Broker: "Мовчазний", ISIN: needWeak}); err != nil {
+		t.Fatal(err)
+	}
+	// Куплено за 1 000 тиждень тому — і чужі 970 цього не міняють.
+	if _, silent = read(); silent.QuotedBy != "" || silent.Quoted != "" || silent.HaveUAH.Major() < 5_000 ||
+		silent.HaveUAH.Major() > 5_020 {
+		t.Errorf("без спреду: %+v, чекали трохи більше за сплачені 5 000", silent)
+	}
+}
+
 // Продаж сертифікатів, порахований руками.
 //
 // Куплено 100 шт. за 1 010 ₴ разом із комісією брокера, ціна тепер 12 ₴:
