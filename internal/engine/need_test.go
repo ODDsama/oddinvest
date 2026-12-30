@@ -263,3 +263,115 @@ func TestNeedOwnSpread(t *testing.T) {
 		t.Errorf("папір без спреду: %+v", r)
 	}
 }
+
+// Продаж сертифікатів, порахований руками.
+//
+// Куплено 100 шт. за 1 010 ₴ разом із комісією брокера, ціна тепер 12 ₴:
+//
+//	вартість      100 × 12,00            = 1 200,00
+//	дохід         1 200 − 1 010          =   190,00 (комісія дохід зменшує)
+//	податок 23 %  190 × 0,23             =    43,70
+//	на руки       1 200 − 43,70          = 1 156,30, за один — 11,563
+//
+// Доларовий фонд — те саме за курсом 40: 10 шт. за 105 $, ціна 12 $. Дохід 15 $,
+// податок 3,45 $, на руки 116,55 $ = 4 662,00 ₴, за один — 466,20 ₴.
+//
+// Збитковий: 100 шт. за 1 010 ₴, ціна 9 ₴ — податку немає, на руки 900 ₴.
+func TestNeedFundByHand(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for _, f := range []struct {
+		name, cur        string
+		qty, paid, price int64 // заплачено — копійки, ціна — 1/10000
+		asks             []needFundAsk
+	}{
+		{"прибутковий", money.UAH, 100, 101_000, 120_000, []needFundAsk{
+			// 300 / 11,563 = 25,9 → 26 цілих: 300,64, зайвих 0,64; податку 43,70 × 26/100.
+			{need: 300, qty: 26, take: 300.64, over: 0.64, loss: 11.36},
+			{need: 11.57, qty: 2, take: 23.13, over: 11.56, loss: 0.87},
+			// Рівно все — без зайвого й без нестачі.
+			{need: 1_156.30, qty: 100, take: 1_156.30, loss: 43.70},
+			// Понад усе: більше за сто не продати, решти бракує.
+			{need: 2_000, qty: 100, take: 1_156.30, short: 843.70, loss: 43.70},
+		}},
+		{"доларовий", money.USD, 10, 10_500, 120_000, []needFundAsk{
+			// Два по 466,20; податку 3,45 $ × 40 × 2/10.
+			{need: 500, qty: 2, take: 932.40, over: 432.40, loss: 27.60},
+		}},
+		{"збитковий", money.UAH, 100, 101_000, 90_000, []needFundAsk{
+			{need: 10, qty: 2, take: 18, over: 8},
+			{need: 1_000, qty: 100, take: 900, short: 100},
+		}},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := testStore(t)
+			if err := st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.AddFundOp(ctx, domain.FundOp{Date: "2026-11-01", Fund: "Фонд", Kind: domain.FundBuy,
+				Qty: f.qty, Amount: f.paid, Currency: f.cur}); err != nil {
+				t.Fatal(err)
+			}
+			funds, err := st.ListFunds(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := st.RenameFund(ctx, funds[0].ID, store.Fund{Name: "Фонд", Currency: f.cur, ExitTaxBP: 2300}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.AddFundPricePoints(ctx, funds[0].ID,
+				[]domain.FundPrice{{Date: "2026-12-16", Price: f.price}}); err != nil {
+				t.Fatal(err)
+			}
+			e := New(st, slog.New(slog.DiscardHandler))
+			for _, a := range f.asks {
+				d, err := e.Need(ctx, now, NeedQuery{Amount: int64(math.Round(a.need * 100)), Currency: money.UAH})
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := needRow(t, d, "fund", "Фонд")
+				got := needFundAsk{need: a.need, qty: r.TakeQty, take: r.TakeUAH.Major(), over: d.OverUAH.Major(),
+					short: d.ShortUAH.Major(), loss: d.LossUAH.Major()}
+				// Купити тут нема чого, тож ціна — самий податок.
+				if got != a || d.CostUAH != d.LossUAH || r.HaveQty != f.qty {
+					t.Errorf("узято %+v (ціна %.2f, є %d),\nчекали %+v", got, d.CostUAH.Major(), r.HaveQty, a)
+				}
+			}
+		})
+	}
+}
+
+type needFundAsk struct {
+	need                    float64
+	qty                     int64
+	take, over, short, loss float64
+}
+
+// Втрачене майбутнє фонду проти 5 % річних, порахований руками. Позиція та сама:
+// 1 200 ₴ проти заплачених 1 010.
+func TestNeedFundLaterByHand(t *testing.T) {
+	alt := &SwitchAlt{RealPct: 5}
+	pos := &domain.FundPosition{Fund: "Ф", Currency: money.UAH, Qty: 100, CostBasis: 101_000, LastPrice: 120_000}
+	for _, c := range []struct {
+		name  string
+		ref   store.Fund
+		later float64
+	}{
+		// Обіцяє 8 %, податок із виплат 25 % — на руки 6 %. За рік різниця
+		// 1 200 × (1,06/1,05 − 1).
+		{"розподільний", store.Fund{ExpectedYieldBP: 800, IncomeTaxBP: 2500}, 11.43},
+		// 3 % — менше за альтернативу: продавши, виграють.
+		{"слабший за альтернативу", store.Fund{ExpectedYieldBP: 300}, -22.86},
+		// Два роки по 10 %: 1 200 × 1,21 = 1 452. На закритті 10 % з доходу 442 —
+		// 44,20, лишиться 1 407,80; сьогодні це 1 407,80 / 1,05² = 1 276,92.
+		{"накопичувальний", store.Fund{Kind: store.FundAccumulating, CloseDate: "2028-12-17",
+			ExpectedYieldBP: 1000, IncomeTaxBP: 1000}, 76.92},
+		{"ставки не знаємо", store.Fund{}, 0},
+	} {
+		c.ref.ExitTaxBP = 2300
+		r := needFund(&sources{fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, alt, "2026-12-17")
+		near(t, c.name+": на руки", r.net, 1_156.30)
+		near(t, c.name+": втрачено зараз", r.loss, 43.70)
+		near(t, c.name+": втрачено далі", r.later, c.later)
+	}
+}
