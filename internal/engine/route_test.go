@@ -598,7 +598,7 @@ func TestRoutePickIsPerLeg(t *testing.T) {
 		bondSug("UA0002", 1500, money.UAH),
 	}
 	picks := map[routeKey]string{
-		{Date: "2026-09-10", Broker: "nord", Currency: money.UAH}: "UA0002",
+		{Date: "2026-09-10", Broker: "nord", Currency: money.UAH, Source: "UA0001"}: "UA0002",
 	}
 	got := buildRoute(doc, sug,
 		routeInc("nord", money.UAH,
@@ -624,6 +624,43 @@ func TestRoutePickIsPerLeg(t *testing.T) {
 	}
 	if len(second.Lines) != 1 || second.Lines[0].Ref != "UA0001" || second.Lines[0].Picked {
 		t.Errorf("друга нога: %+v — вибір першої ноги не мав на неї перейти", second.Lines)
+	}
+}
+
+// Дві виплати одного брокера того самого дня — дві ноги, і вибір стосується лише
+// названої. Доти ключем були дата, рахунок і валюта, тож обраний папір ставав в
+// обидві. Так само розрізняються планові доходи одного дня, у яких ключа немає, а є
+// назва, — з рискою включно.
+func TestRoutePickOneOfTwoSameDay(t *testing.T) {
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)}, nil)
+	sug := []suggestion{bondSug("UA0001", 1000, money.UAH), bondSug("UA0002", 1500, money.UAH)}
+	paper := func(ref string) readyFlow {
+		f := routeFlow("2026-09-10", 3000, "вклад nord")
+		f.Ref = ref
+		return f
+	}
+	for _, c := range []struct {
+		raw   string
+		flows []readyFlow
+	}{
+		{"UA0002|2026-09-10|nord|UAH|deposit:2", []readyFlow{paper("deposit:1"), paper("deposit:2")}},
+		{"UA0002|2026-09-10|nord|UAH|Премія | друга", []readyFlow{
+			routeFlow("2026-09-10", 3000, "Премія"), routeFlow("2026-09-10", 3000, "Премія | друга")}},
+	} {
+		picks, err := routePicks([]string{c.raw}, sug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := buildRoute(doc, sug, routeInc("nord", money.UAH, c.flows...),
+			routePlans(0), nil, allocRates, nil, picks, routeToday)
+		if len(got.Legs) != 2 {
+			t.Fatalf("ніг %d, чекали 2", len(got.Legs))
+		}
+		for i, want := range []string{"UA0001", "UA0002"} {
+			if l := got.Legs[i].Lines; len(l) != 1 || l[0].Ref != want || l[0].Picked != (i == 1) {
+				t.Errorf("%s, нога %d: %+v — чекали %s", c.raw, i+1, l, want)
+			}
+		}
 	}
 }
 
@@ -752,10 +789,10 @@ func TestRouteStopsAdvisingWhatMatured(t *testing.T) {
 func TestRoutePickMaturedBeforeLeg(t *testing.T) {
 	sug := []suggestion{bondSug("UA0001", 1000, money.UAH)}
 	sug[0].Maturity = "2026-09-15"
-	if _, err := routePicks([]string{"2026-09-10|nord|UAH|UA0001"}, sug); err != nil {
+	if _, err := routePicks([]string{"UA0001|2026-09-10|nord|UAH|UA0003"}, sug); err != nil {
 		t.Errorf("до погашення папір обрати можна: %v", err)
 	}
-	_, err := routePicks([]string{"2026-09-20|nord|UAH|UA0001"}, sug)
+	_, err := routePicks([]string{"UA0001|2026-09-20|nord|UAH|UA0003"}, sug)
 	if err == nil || !strings.Contains(err.Error(), "UA0001") || !strings.Contains(err.Error(), "15 вересня") {
 		t.Errorf("після погашення чекали відмову з папером і датою, маємо %v", err)
 	}
@@ -772,7 +809,7 @@ func TestRouteFirstLegEqualsAllocateWithPick(t *testing.T) {
 		bondSug("UA0002", 1500, money.UAH),
 	}
 	picks := map[routeKey]string{
-		{Date: "2026-08-28", Broker: "nord", Currency: money.UAH}: "UA0002",
+		{Date: "2026-08-28", Broker: "nord", Currency: money.UAH, Source: "UA0001"}: "UA0002",
 	}
 	got := buildRoute(doc, sug,
 		routeInc("nord", money.UAH, routeFlow("2026-08-28", 5000, "UA0001")),

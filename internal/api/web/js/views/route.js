@@ -55,7 +55,7 @@ import { refSuggest, wireSuggest } from "../refs.js";
 import { openEdit, failed } from "../forms.js";
 import { openAllocate } from "./allocate.js";
 
-// Папери, які людина обрала сама, по ногах: ключ — дата|рахунок|валюта
+// Папери, які людина обрала сама, по ногах: ключ — дата|рахунок|валюта|надходження
 // (той самий routeKey, за яким бекенд упізнає ногу), значення — ISIN.
 //
 // У ПАМʼЯТІ СТОРІНКИ, а не в базі, і це не тимчасове рішення. Маршрут —
@@ -66,7 +66,7 @@ import { openAllocate } from "./allocate.js";
 const picks = new Map();
 
 function legKey(leg) {
-  return `${leg.date}|${leg.broker}|${leg.currency}`;
+  return `${leg.date}|${leg.broker}|${leg.currency}|${leg.ref || leg.label}`;
 }
 
 // Шлях запиту з вибором. Кожна нога — свій параметр pick: бекенд читає їх
@@ -75,7 +75,7 @@ function legKey(leg) {
 function routePath() {
   if (!picks.size) return "route";
   const q = [...picks].map(([k, isin]) =>
-    "pick=" + encodeURIComponent(k + "|" + isin));
+    "pick=" + encodeURIComponent(isin + "|" + k));
   return "route?" + q.join("&");
 }
 

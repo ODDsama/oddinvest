@@ -228,16 +228,25 @@ type RouteLeg struct {
 	allocPlan
 }
 
-// routeKey — чим нога впізнається ззовні: дата, рахунок, валюта.
+// routeKey — чим нога впізнається ззовні: дата, рахунок, валюта й саме надходження.
 //
-// Сама дата не розрізняє три ноги одного дня в двох брокерів. Не індекс у масиві — порядок ніг контрактом не є, а вибір, що
-// пережив би зміну порядку, тихо перескочив би на чужу ногу.
+// Сама дата не розрізняє три ноги одного дня в двох брокерів, а дата з рахунком і
+// валютою — двох паперів одного брокера з виплатою того самого дня: доти «Інший
+// папір» на одній міняв обидві. Не індекс у масиві — порядок ніг контрактом не є, а
+// вибір, що пережив би зміну порядку, тихо перескочив би на чужу ногу.
 //
 // Єдиний читач сьогодні — вибір паперу (GET /api/route?pick=): людина
 // каже «ось цій нозі — цей ISIN», і ключ мусить назвати ногу так, як її
 // бачить людина в таблиці.
 type routeKey struct {
 	Date, Broker, Currency string
+	// Source — ключ виплати (readyFlow.Ref), а в планового доходу й фонду, де ключа
+	// немає, назва.
+	Source string
+}
+
+func (ev routeEvent) key() routeKey {
+	return routeKey{string(ev.Date), ev.bc.Broker, ev.bc.Currency, cmp.Or(ev.Ref, ev.Label)}
 }
 
 // RouteDoc — увесь маршрут.
@@ -969,7 +978,7 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 				ReserveUAH: float64(pot.eligible) / 100 * rate,
 				GoalsUAH:   float64(pot.goalsEligible) / 100 * rate,
 				Uses:       ev.Uses,
-				PickISIN:   picks[routeKey{string(ev.Date), ev.bc.Broker, cur}],
+				PickISIN:   picks[ev.key()],
 				CarryUAH:   carryInUAH,
 			}, cur, npfID)
 		carry.apply(plan, ev.Uses)
@@ -1187,9 +1196,10 @@ const routePickSep = "|"
 // не стан: у прогноз він не входить і в знімок не потрапляє, тож вибір
 // живе рівно доти, доки людина дивиться на сторінку.
 //
-// Формат одного значення — <дата>|<брокер>|<валюта>|<ISIN>, чотири частини
-// routeKey плюс сам вибір; кілька ніг — кілька параметрів pick. Брокер без
-// рахунку йде тим самим «—», яким його показує нога (NoBrokerLabel).
+// Формат одного значення — <ISIN>|<дата>|<брокер>|<валюта>|<надходження>: сам
+// вибір і чотири частини routeKey; кілька ніг — кілька параметрів pick. Брокер без
+// рахунку йде тим самим «—», яким його показує нога (NoBrokerLabel). Надходження
+// останнє, бо назву планового доходу пише людина, і риска в ній можлива.
 //
 // ISIN перевіряється проти порад тим самим PickSuggestion, що й у
 // POST /api/allocate: перша нога маршруту дорівнює розкладці, і відмова
@@ -1203,18 +1213,18 @@ func routePicks(raw []string, sug []suggestion) (map[routeKey]string, error) {
 	}
 	picks := make(map[routeKey]string, len(raw))
 	for _, v := range raw {
-		parts := strings.SplitN(v, routePickSep, 4)
-		if len(parts) != 4 {
-			return nil, BadRequestf("pick: чекали <дата>|<брокер>|<валюта>|<ISIN>, отримали %q", v)
+		parts := strings.SplitN(v, routePickSep, 5)
+		if len(parts) != 5 {
+			return nil, BadRequestf("pick: чекали <ISIN>|<дата>|<брокер>|<валюта>|<надходження>, отримали %q", v)
 		}
-		isin, err := PickSuggestion(sug, parts[3])
+		isin, err := PickSuggestion(sug, parts[0])
 		if err != nil {
 			return nil, err
 		}
 		if isin == "" {
 			return nil, BadRequestf("pick: порожній ISIN у %q", v)
 		}
-		date := strings.TrimSpace(parts[0])
+		date := strings.TrimSpace(parts[1])
 		for _, s := range sug {
 			if s.ISIN == isin && s.goneBy(domain.Date(date)) {
 				return nil, BadRequestf("папір %s погасять %s — до цього надходження його вже не буде",
@@ -1222,8 +1232,8 @@ func routePicks(raw []string, sug []suggestion) (map[routeKey]string, error) {
 			}
 		}
 		picks[routeKey{
-			Date: date, Broker: strings.TrimSpace(parts[1]),
-			Currency: cmp.Or(strings.TrimSpace(parts[2]), money.UAH),
+			Date: date, Broker: strings.TrimSpace(parts[2]),
+			Currency: cmp.Or(strings.TrimSpace(parts[3]), money.UAH), Source: parts[4],
 		}] = isin
 	}
 	return picks, nil

@@ -429,7 +429,7 @@ func TestRouteEndpointInReportCurrency(t *testing.T) {
 func TestRouteEndpointRejectsUnknownPick(t *testing.T) {
 	srv, _ := testServer(t)
 	resp, body := do(t, "GET",
-		srv.URL+"/api/route?pick=2026-09-10%7Cmono%7CUAH%7CUA0000000000", "")
+		srv.URL+"/api/route?pick=UA0000000000%7C2026-09-10%7Cmono%7CUAH%7CUA0000000001", "")
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("невідомий папір у виборі: %d %s — чекали 400", resp.StatusCode, body)
 	}
