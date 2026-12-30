@@ -239,6 +239,12 @@ func TestSensitivityWithoutPaceInPapers(t *testing.T) {
 			t.Errorf("темп %v: однакового кроку немає: %+v", pace, steps)
 		}
 	}
+	// Мету вже зібрано: внеску вона не просить, тож і рядків про нього немає.
+	done, little := idleInput(t), 1_000.0
+	done.Settings.GoalAmountUAH, done.AsideMonthly = &little, 2_000
+	if s := buildProjection(done).Sensitivity; s.BaseGoalMonths != -1 || s.Rows[0].Lever != "rate" {
+		t.Errorf("мета вже є (%d), а перший рядок %+v", s.BaseGoalMonths, s.Rows[0])
+	}
 	// Малий темп на малу мету — звичайний: множники лишаються.
 	in, small := idleInput(t), 30_000.0
 	in.Settings.GoalAmountUAH, in.ActualMonthly = &small, 300

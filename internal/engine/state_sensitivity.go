@@ -97,6 +97,8 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 	// чверть, половина й усе «Треба»; останній рядок приходить рівно в мету.
 	// Межа — та сама, нижче якої niceStep не дає кроку, і лише коли темп справді
 	// малий для цієї мети: на мету в пів тисячі на місяць чотириста — темп як темп.
+	// Чверть менша за гривню — теж ні: мета збереться сама, а «треба» тоді —
+	// мільярдна частка гривні з бісекції, і три рядки казали б «+0 ₴/міс».
 	scale, shares := in.ContribBase, []float64{0.5, 1.5, 2}
 	idle := false
 	if niceStep(in.ContribBase*0.10) == 0 {
@@ -104,7 +106,7 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 		// Копійка — вгору: на крихту меншого за потрібне внеску мета чекала б ще
 		// місяць, уже після дедлайну.
 		need := math.Ceil(domain.RequiredMonthlySleeves(build(1, 0), in.Deval, in.Goal, in.Deadline)*100) / 100
-		if need*quarters[0] > in.ContribBase {
+		if need*quarters[0] > max(in.ContribBase, 1) {
 			scale, shares, idle = need, quarters, true
 		}
 	}
