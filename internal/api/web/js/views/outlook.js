@@ -28,7 +28,7 @@ import {
 } from "../charts.js";
 import { range } from "../fields.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
-import { CONTRIB } from "../contrib.js";
+import { CONTRIB, investText } from "../contrib.js";
 import { routeFor } from "../routes.js";
 
 const KEY = "oi.outlook.months";
@@ -237,16 +237,20 @@ function setView(v) {
 function basisHTML(ctx) {
   const outside = outsideUAH(ctx.summary || {});
   const all = data.scope === "all";
-  const aside = data.pace.aside;
+  const { invest, monthly, aside } = data.pace;
+  // Внесок лінії — не весь темп із картки «Темп» нижче: кажемо, куди пішла чи
+  // звідки взялась різниця, інакше два «виміряні темпи» сперечаються.
+  const added = `${uah0(invest)}${Math.abs(invest - monthly) >= 1 ? " у папери" : ""}${
+    aside > 0 && all ? ` і ${uah0(aside)} у резерв і цілі` : ""} — виміряний темп за ${data.pace.months || "—"} міс${
+    aside > 0 && !all ? `; ще ${uah0(aside)} іде в резерв і цілі, тут їх немає` : ""}${
+    invest - monthly >= 1 ? `; усього додається ${uah0(monthly)}: решту взято з резерву чи цілей` : ""}`;
   const kv = (l, v) => `<div class="kv"><span class="muted fine">${l}</span><span class="fine">${v}</span></div>`;
   const gy = Math.round((data.glide_years || 0) * 12);
   const rows = [
     kv("Старт", `${uah0(data.start)} · ${all
       ? "увесь капітал, разом із резервом і цілями"
       : outside > 0 ? `без резерву й цілей (${uah0(outside)}): вони не інвестуються` : "те, що вже вкладено"}`),
-    kv("Щомісяця додається", hasPace()
-      ? `${uah0(data.pace.invest)}${aside > 0 ? ` у папери${all ? ` і ${uah0(aside)} у резерв і цілі` : ""}` : ""} — виміряний темп за ${
-        data.pace.months || "—"} міс${aside > 0 && !all ? `; ще ${uah0(aside)} іде в резерв і цілі, тут їх немає` : ""}`
+    kv("Щомісяця додається", hasPace() ? added
       : "лише те, що дає план доходу: нових грошей за пів року не додалось"),
     kv("Уже куплене", "купони, відсотки й погашення — за графіком виплат; фонди й НПФ — кожен за своєю ставкою"),
   ];
@@ -388,15 +392,15 @@ function paceCardHTML() {
   const bars = p.bars || [];
   if (!bars.some((b) => b.amount !== 0)) return "";
   const avg = p.monthly > 0 ? p.monthly : 0;
+  const invest = investText({ actual: p.monthly, invest: p.invest }, uah0);
   const days = p.window_days || 183;
   const dayWord = `${days} ${plural(days, "день", "дні", "днів")}`;
   return `<div class="card">
     <h2 class="h-row"><span>Темп ${infoBtn("pace")}</span></h2>
     <div class="tiles flush">${tile(`${CONTRIB.actual.label} — ${CONTRIB.actual.hint}`,
-    avg > 0 ? `${uah0(avg)}/міс` : "—",
-    `<div class="sub-xs">${avg > 0
-      ? `середнє за ${p.months || "—"} міс (вікно — останні ${dayWord})${
-        p.aside > 0 ? ` · з них у папери ${uah0(p.invest)}/міс` : ""}`
+    hasPace() ? `${uah0(avg)}/міс` : "—",
+    `<div class="sub-xs">${hasPace()
+      ? `середнє за ${p.months || "—"} міс (вікно — останні ${dayWord})${invest ? ` · ${invest}` : ""}`
       : `за останні ${dayWord} нових грошей нетто не додалось`}</div>`)}</div>
     <div class="chart-wrap">${fluid(
     (w, h) => svgPaceBars(bars.map((b) => ({
