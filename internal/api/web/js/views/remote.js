@@ -190,12 +190,13 @@ export async function remote(ctx, main) {
   // Тому не apply() з перезавантаженням сторінки, а власний запит — інакше
   // reload() стер би єдину копію токена з екрана.
   main.querySelector("#btnToken")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     if ((auth || {}).has_token
       && !await confirmDialog(ctx, "Старий токен перестане працювати. Видати новий?",
         { yes: "Видати", danger: false })) {
       return;
     }
-    e.target.disabled = true;
+    btn.disabled = true;
     try {
       const res = await ctx.api("POST", "auth/token");
       main.querySelector("#tokenOut").innerHTML = `<div class="sub-xs">Токен (показується один раз):</div>
@@ -205,7 +206,7 @@ export async function remote(ctx, main) {
     } catch (err) {
       ctx.toast(String(err.message || err), false);
     } finally {
-      e.target.disabled = false;
+      btn.disabled = false;
     }
   });
 
@@ -232,21 +233,22 @@ export async function remote(ctx, main) {
   // перевипуск питає підтвердження. Не apply(): відповідь буває довгою
   // (очікування поширення DNS), і кнопку треба вимкнути на цей час.
   main.querySelector("#btnCert")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     if ((st.cert || {}).have
       && !await confirmDialog(ctx, "Перевипустити сертифікат? Кожна видача рахується проти лімітів Let's Encrypt.",
         { yes: "Перевипустити", danger: false })) {
       return;
     }
-    e.target.disabled = true;
-    e.target.textContent = "Видається…";
+    btn.disabled = true;
+    btn.textContent = "Видається…";
     try {
       await ctx.api("POST", "remote/cert");
       ctx.toast("Сертифікат отримано");
       ctx.reload();
     } catch (err) {
       ctx.toast(String(err.message || err), false);
-      e.target.disabled = false;
-      e.target.textContent = "Спробувати ще раз";
+      btn.disabled = false;
+      btn.textContent = "Спробувати ще раз";
     }
   });
 

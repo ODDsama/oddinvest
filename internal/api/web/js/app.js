@@ -774,13 +774,16 @@ export class OddInvestApp extends HTMLElement {
     // _loadSummaryData перемкне символ до першого малювання.
     this.shadowRoot.getElementById("cur")?.addEventListener("click", async (e) => {
       const next = currency() === BOOK ? ALT : BOOK;
-      e.target.disabled = true;
+      // Кнопка — змінною: після await подія показує вже на застосунок (shadow
+      // DOM), і кнопка лишалась би вимкненою. Так само в решті таких місць.
+      const btn = e.currentTarget;
+      btn.disabled = true;
       try {
         await this._api("PUT", "settings", { report_currency: next });
         await this._loadPage({ warm: true });
       }
       catch (err) { this._toast(String(err.message || err), false); }
-      finally { e.target.disabled = false; }
+      finally { btn.disabled = false; }
     });
     window.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
@@ -790,7 +793,8 @@ export class OddInvestApp extends HTMLElement {
     });
     this._wireLogin();
     this.shadowRoot.getElementById("refresh")?.addEventListener("click", async (e) => {
-      e.target.disabled = true;
+      const btn = e.currentTarget;
+      btn.disabled = true;
       try {
         await this._api("POST", "refresh");
         this._toast("Довідник НБУ оновлено");
@@ -800,7 +804,7 @@ export class OddInvestApp extends HTMLElement {
         await this._loadPage({ warm: true });
       }
       catch (err) { this._toast(String(err.message || err), false); }
-      finally { e.target.disabled = false; }
+      finally { btn.disabled = false; }
     });
   }
 
