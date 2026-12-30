@@ -403,6 +403,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 					"рахує, окремий рух не потрібен.", dep.MaturityDate),
 				When:   string(dep.MaturityDate),
 				Action: actOpenDeposit,
+				Ref:    dep.SyntheticISIN(),
 			})
 		}
 	}
@@ -478,6 +479,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 					"уже рахує, окремий рух не потрібен.", dep.MaturityDate),
 				When:   string(dep.MaturityDate),
 				Action: actOpenDeposit,
+				Ref:    dep.SyntheticISIN(),
 			})
 		}
 	}
@@ -718,11 +720,16 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				continue
 			}
 			whose, id := "резерву", fmt.Sprintf("earmark-matured:reserve:%s:%s", k.bank, k.cur)
+			// Де лежать гроші, а не який вклад їх повернув: сюди збираються кілька
+			// вкладів, а в резерву ще й купони його паперів. З цього форма нового
+			// вкладу бере установу, валюту, суму й чиї вони.
+			ref := fmt.Sprintf("reserve:%s:%s", k.cur, k.bank)
 			// Папір пул теж бере, але лише в резерв: у цілей паперів немає.
 			orBond, elsewhere := " чи купи там папір у резерв", " Для іншої установи вибери їх у полі «Гроші»."
 			if k.goal != 0 {
 				whose, orBond, elsewhere = "цілі «"+goalName[k.goal]+"»", "", ""
 				id = fmt.Sprintf("earmark-matured:goal-%d:%s:%s", k.goal, k.bank, k.cur)
+				ref = fmt.Sprintf("goal:%d:%s:%s", k.goal, k.cur, k.bank)
 			}
 			title := fmt.Sprintf("Вклад %s у %s погашено — %s лежать готівкою", whose, k.bank,
 				mt.cur(float64(v)/100, k.cur))
@@ -741,6 +748,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 					"установі новий вклад того самого призначення" + orBond + " — ці гроші застосунок " +
 					"уже рахує, окремий рух не потрібен." + elsewhere + " Або лиши їх готівкою.",
 				Action: actOpenDeposit,
+				Ref:    ref,
 			})
 		}
 	}

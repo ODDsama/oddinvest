@@ -22,7 +22,8 @@ import { reserveCashField, reserveCashBody, reserveCashGone, wireReserveCash } f
 // самих трьох слів розійшлись би на першій же зміні формулювання.
 const PAYOUTS = Object.entries(PAYOUT_LABEL);
 
-/** Поля вкладу — один список і для відкриття, і для правки.
+/** Поля вкладу — один список і для відкриття, і для правки. Правку від
+ *  заповненої форми нового (depositPrefill) відрізняє id.
  *
  *  Правки вкладу доти не було: PUT існував, але кликали його рівно двома
  *  вузькими латками — перемикачем «поповнюваний» і закриттям. Одруківку в
@@ -38,11 +39,11 @@ export const depositFields = (ctx, row = null) => [
   moneyField("principal", "Тіло", {
     ph: "100000.00", required: true, value: row ? row.principal.amount : "",
   }),
-  row ? "" : reserveCashField(),
+  row && row.id ? "" : reserveCashField(),
   pctField("rate_pct", "Ставка, %", {
     ph: "16.5", required: true, value: row ? row.rate_pct : "",
   }),
-  dateField("open_date", "Відкрито", row ? { value: row.open_date } : {}),
+  dateField("open_date", "Відкрито", row && row.id ? { value: row.open_date } : {}),
   dateField("maturity_date", "Погашення", {
     required: true, value: row ? row.maturity_date : "",
   }),
@@ -137,8 +138,41 @@ function depositDeleteQuestion(row, question) {
 export const depositName = (d) => `вклад${d.bank ? ` «${d.bank}»` : ""} від ${
   dayMonth(d.open_date)}, ${fmtMoney(d.principal)}`;
 
-export function depositFormHTML(ctx) {
-  return formHTML({ id: "termDepForm", fields: depositFields(ctx), submit: "Додати" });
+/** Чим заповнити новий вклад, коли відомо, звідки гроші: установа, валюта, сума
+ *  й чиї вони. key — номер вкладу, що гаситься, або погашене, яке вже лежить
+ *  готівкою («reserve:UAH:nord», «goal:7:UAH:nord»; так само його називає задача,
+ *  state_tasks.go). Такого вже немає — null, тобто порожня форма.
+ *
+ *  Сума — та, що справді чекає в установі; доки вклад іще живий, це його тіло.
+ *  Ставки й строку не підставляємо: у нового вкладу вони свої, а скопійовані
+ *  старі лягли б у базу непоміченими. */
+export function depositPrefill(ctx, deposits, key) {
+  const { reserve, goals } = ctx.summary || {};
+  const lying = [["reserve", reserve], ...(goals || []).map((g) => [`goal:${g.id}`, g])]
+    .flatMap(([whose, x]) => ((x || {}).repaid || []).map((r) => ({ ...r, whose })));
+  const d = (deposits || []).find((x) => String(x.id) === key);
+  const alive = !!d && !d.matured;
+  const from = d && { whose: d.is_reserve ? "reserve" : `goal:${d.goal_id || ""}`, bank: d.bank, currency: d.principal.currency };
+  const id = (r) => `${r.whose}:${r.currency}:${r.bank || ""}`;
+  const cash = alive ? null : lying.find((r) => id(r) === (from ? id(from) : key));
+  const src = from || cash;
+  if (!src) return null;
+  return {
+    bank: src.bank || "", is_reserve: src.whose === "reserve", payout: "end",
+    goal_id: src.whose === "reserve" ? "" : src.whose.slice("goal:".length),
+    principal: { currency: src.currency, amount: cash ? cash.amount.toFixed(2) : alive ? d.balance.amount : "" },
+    rate_pct: "", maturity_date: "", tax_by_law: true, until: alive ? d.maturity_date : "",
+  };
+}
+
+export function depositFormHTML(ctx, prefill = null) {
+  // Вклад іще живий — попереджаємо до форми, а не після: записаний зараз новий
+  // порахував би ті самі гроші вдруге.
+  const early = prefill && prefill.until
+    ? `<div class="note">${prefill.bank ? `Вклад у ${esc(prefill.bank)}` : "Вклад"} гаситься ${
+      dayMonth(prefill.until)}. Новий на ці самі гроші записуй того дня чи пізніше, інакше вони порахуються двічі.</div>`
+    : "";
+  return early + formHTML({ id: "termDepForm", fields: depositFields(ctx, prefill), submit: "Додати" });
 }
 
 /** Поля поповнення. Валюти серед них немає навмисно: її задає вклад, і

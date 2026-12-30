@@ -17,7 +17,7 @@ import { fundPricePanelHTML } from "./internal/api/web/js/fund-prices.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
-import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
+import { depositFormHTML, depositPrefill, wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
 import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
@@ -25,6 +25,7 @@ import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { record, showRecord } from "./internal/api/web/js/views/portfolio-view.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
+import { tasksHTML } from "./internal/api/web/js/views/tasks.js";
 import { bindBackup, bindCatalog } from "./internal/api/web/js/views/settings-view.js";
 
 const YEAR = new Date().getFullYear();
@@ -409,6 +410,45 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   same("вклад, форми у «Що маю»", (await open("have")).join(), "-1,-1,-1");
 }
 
+// --- задача → форма ---
+// Кнопка веде туди, де справді роблять те, що радить задача, і до того самого
+// запису, про який мова.
+{
+  const href = (action, ref) => (tasksHTML(ctxOf(), [{ id: "t", sev: "now", title: "", why: "", action, ref }])
+    .match(/href="([^"]*)"/) || [])[1];
+  for (const [action, ref, want] of [
+    ["open-deposit", "", "#/portfolio/all/record/deposit"],
+    ["open-deposit", "deposit:12", "#/portfolio/all/record/deposit:12"],
+    ["open-deposit", "reserve:UAH:Банк А", "#/portfolio/all/record/deposit:reserve:UAH:Банк А"],
+    ["top-up-deposit", "deposit:12", "#/portfolio/deposit:12/record"],
+  ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
+}
+
+// --- новий вклад із задачі ---
+{
+  const ctx = ctxOf({}, { summary: { reserve: { repaid: [{ bank: "Банк А", currency: "USD", amount: 512.5 }] },
+    goals: [{ id: 7, repaid: [{ bank: "Банк Б", currency: "UAH", amount: 900 }] }] } });
+  const deposits = [
+    { id: 3, bank: "Банк Б", principal: uah("5000.00"), balance: uah("5500.00"), goal_id: 7, maturity_date: `${YEAR + 1}-02-01` },
+    { id: 4, bank: "Банк А", principal: { amount: "500.00", currency: "USD" }, balance: { amount: "500.00", currency: "USD" },
+      is_reserve: true, matured: true, maturity_date: `${YEAR}-01-05` }];
+  const said = (key) => {
+    const p = depositPrefill(ctx, deposits, key);
+    return p ? [p.bank, p.principal.amount, p.principal.currency, p.is_reserve ? "резерв" : `ціль ${p.goal_id}`, p.until].join(" ") : "порожня";
+  };
+  // Погашене сусіднім вкладом у тій самій установі — не його гроші.
+  same("вклад, що гаситься", said("3"), `Банк Б 5500.00 UAH ціль 7 ${YEAR + 1}-02-01`);
+  // Сума — та, що чекає в установі, разом із відсотками, а не тіло старого вкладу.
+  same("вклад уже погашено", said("4"), "Банк А 512.50 USD резерв ");
+  same("місце резерву", said("reserve:USD:Банк А"), "Банк А 512.50 USD резерв ");
+  same("погашене цілі", said("goal:7:UAH:Банк Б"), "Банк Б 900.00 UAH ціль 7 ");
+  same("погашене вже забрали", said("reserve:UAH:Банк А"), "порожня");
+  const html = depositFormHTML(ctx, depositPrefill(ctx, deposits, "3"));
+  if (!html.includes("гаситься 1 лютого")) bad.push("новий вклад замість живого: не попереджає, що ще рано");
+  if (!html.includes('name="from_reserve"')) bad.push("новий вклад із задачі: зникло поле «Гроші»");
+  if (depositFormHTML(ctx, depositPrefill(ctx, deposits, "4")).includes("гаситься")) bad.push("новий вклад замість погашеного: каже, що ще рано");
+}
+
 // --- валюта руху цілі ---
 // Відкладене на доларову ціль — долари, доки людина не сказала інше.
 for (const currency of ["USD", "UAH"]) {
@@ -445,7 +485,7 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
     forms = []; picks = [];
     set innerHTML(html) {
       this.html = html;
-      this.forms = [...html.matchAll(/data-form="(\w+)"/g)].map((m) => new Tag({ form: m[1] }));
+      this.forms = [...html.matchAll(/data-form="(\w+)"(?: data-from="([^"]*)")?/g)].map((m) => new Tag({ form: m[1], from: m[2] }));
       this.picks = [...html.matchAll(/data-pick="(\w+)"/g)].map((m) => new Tag({ pick: m[1] }));
     }
     querySelector(q) { return q === "[data-form]:not([hidden])" ? this.forms.find((f) => !f.hidden) || null : null; }
@@ -455,8 +495,10 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
         this.picks.filter((a) => a.attrs["aria-current"]).map((a) => a.dataset.pick)}`;
     }
   }
+  const summary = { goals: [{ id: 7, name: "Ремонт" }], reserve: {
+    repaid: [{ bank: "nord", currency: "USD", amount: 512.5 }] } };
   const open = async (main, anchor = "") => {
-    await record(ctxOf({}, { anchor, positions: {}, api: async () => [], summary: { goals: [{ id: 7, name: "Ремонт" }] } }), main);
+    await record(ctxOf({}, { anchor, positions: {}, api: async () => [], summary }), main);
     return main.seen;
   };
   const main = new RecordPage();
@@ -470,6 +512,12 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
   const fund = main.forms.find((f) => f.dataset.form === "fund");
   showRecord(main, "fund");
   same("записати нове, перемикання", `${main.seen}, форма ${main.forms.includes(fund) ? "та сама" : "нова"}`, "fund|fund, форма та сама");
+  // Сторінку перечитує й повернення на вкладку, і підставлене не мусить зникнути.
+  const from = new RecordPage();
+  for (const [when, anchor] of [["відкрили", "deposit:reserve:USD:nord"], ["перечитали", ""]]) {
+    same(`новий вклад із задачі, ${when}`, `${await open(from, anchor)} ${(from.html.match(/value="512.50"/) || ["порожня сума"])[0]}`,
+      'deposit|deposit value="512.50"');
+  }
   if (main.html.split("Рух резерву").length !== 2) bad.push("записати нове: «Рух резерву» стоїть двічі");
   if (!main.html.includes('href="#/portfolio/goal:7/record">Ремонт')) bad.push("записати нове: до сторінки заведеної цілі посилання немає");
 }

@@ -25,7 +25,7 @@ import { wireCrud } from "../crud.js";
 import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
 import { bondBuyFormHTML } from "./bonds.js";
-import { depositFormHTML } from "./deposits.js";
+import { depositFormHTML, depositPrefill } from "./deposits.js";
 import {
   reserveFormHTML, reserveFields, reserveBody, taxHTML, taxYears, TAX_KEY, importHTML, wireImport,
   fxWindowHTML,
@@ -253,6 +253,12 @@ export function showRecord(root, kind) {
   });
 }
 
+/** «deposit:reserve:UAH:nord» → ключ форми й те, що названо після нього. */
+function split(at) {
+  const i = at.indexOf(":");
+  return i < 0 ? [at, ""] : [at.slice(0, i), at.slice(i + 1)];
+}
+
 /** Внесок — у конкретний рахунок, тож форма на кожен. Майже завжди він один. */
 function npfRecordHTML(ctx) {
   if (!npfAccounts().length) {
@@ -279,6 +285,9 @@ function npfRecordHTML(ctx) {
  *  останню, яку вибрали руками. Прихід за посиланням вибором не є: інакше
  *  «+ Записати» завтра відкривав би ціль лише тому, що вчора її завели.
  *
+ *  Після ключа вкладу адреса може назвати, звідки гроші («deposit:12» —
+ *  depositPrefill): так задача «перевклади» відкриває форму вже заповненою.
+ *
  *  ЖОДНОЇ НОВОЇ ФОРМИ ТУТ НЕ ЗАВОДИТЬСЯ. Це ті самі bondBuyFormHTML,
  *  depositFormHTML, fundOpFormHTML, npfOpFormHTML і reserveFormHTML, які
  *  записують ті самі сутності з панелей позицій; різниця лише в тому, що сюди
@@ -293,13 +302,16 @@ function npfRecordHTML(ctx) {
 export async function record(ctx, main) {
   const d = ctx.positions || await loadPositionsData(ctx);
   const shown = main.querySelector("[data-form]:not([hidden])");
-  const at = ctx.anchor || (shown ? shown.dataset.form : "");
+  // Джерело вкладу живе на самій формі: якір спрацьовує раз, а сторінку
+  // перечитує й повернення на вкладку, і підставлене не мусить від цього зникати.
+  const [at, from] = split(ctx.anchor || (shown ? shown.dataset.from || shown.dataset.form : ""));
   const keys = RECORDS.map(([k]) => k);
   const kind = keys.includes(at) ? at : pref(RECORD_KEY, keys, "bond");
   const forms = {
     bond: `<div class="card"><h2>Купівля паперу</h2>${bondBuyFormHTML(ctx)}</div>`,
     fund: `<div class="card"><h2>Операція з фондом</h2>${fundOpFormHTML(ctx)}</div>`,
-    deposit: `<div class="card"><h2>Відкрити вклад</h2>${depositFormHTML(ctx)}
+    deposit: `<div class="card"><h2>Відкрити вклад</h2>${
+      depositFormHTML(ctx, at === "deposit" ? depositPrefill(ctx, d.deposits, from) : null)}
       <div class="sub">Поповнення й дострокове закриття — на сторінці самого вкладу.</div></div>`,
     npf: npfRecordHTML(ctx),
     reserve: reserveFormHTML(ctx),
@@ -309,7 +321,8 @@ export async function record(ctx, main) {
     `<a href="${routeFor("portfolio/all/record/" + k)}" data-pick="${k}">${label}</a>`).join("")}</nav>
     <div class="sub mb">Продаж — на сторінці паперу · картка —
       <a class="lnk" href="${routeFor("plan/debts/reconcile")}">Борги → Звірка</a></div>
-    ${RECORDS.map(([k]) => `<div data-form="${k}">${forms[k]}</div>`).join("")}`;
+    ${RECORDS.map(([k]) => `<div data-form="${k}"${
+    k === at && from ? ` data-from="${esc(`${k}:${from}`)}"` : ""}>${forms[k]}</div>`).join("")}`;
   showRecord(main, kind);
   main.querySelectorAll("[data-pick]").forEach((a) =>
     a.addEventListener("click", () => setPref(RECORD_KEY, a.dataset.pick)));

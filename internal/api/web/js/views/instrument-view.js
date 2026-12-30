@@ -48,7 +48,7 @@ import {
   positionsTableHTML, loadPositionsData, wirePositionRows, valuedOnHTML,
 } from "./positions.js";
 import { bondBuyFormHTML, bondSaleFormHTML, wireBonds } from "./bonds.js";
-import { depositFormHTML, topupFormHTML, closeFormHTML } from "./deposits.js";
+import { depositFormHTML, depositPrefill, topupFormHTML, closeFormHTML } from "./deposits.js";
 import { npfDetailHTML } from "../npf.js";
 import {
   reserveTilesHTML, reserveBondsHTML, reserveOffersHTML, wireReserveOffers, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody, reserveDeleteQuestion,
@@ -263,7 +263,8 @@ function writeHTML(ctx, spec, d) {
       : `<div class="sub">Поповнень цей вклад не приймає. Якщо банк їх бере, постав
         галочку «попов.» у «Що маю».</div>`}</div>
       <div class="card"><h3>Розірвати достроково</h3>${closeFormHTML(ctx, t)}</div>` : ""}
-      <div class="card"><h3>Відкрити новий вклад</h3>${depositFormHTML(ctx)}</div>`;
+      <div class="card"><h3>Відкрити новий вклад</h3>${
+  depositFormHTML(ctx, depositPrefill(ctx, d.deposits, ctx.key))}</div>`;
   }
   if (spec.kind === "npf") {
     // Форма НПФ не своя: внесок мусить цілитись у конкретний рахунок, тож

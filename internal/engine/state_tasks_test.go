@@ -619,8 +619,14 @@ func TestRolloverTasksOpenNewDeposit(t *testing.T) {
 	for _, x := range buildTasks(doc, nil, src, today) {
 		got[x.ID] = x
 	}
-	for _, id := range []string{"reserve-rung-deposit:1", "goal-rung-deposit:3",
-		"earmark-matured:reserve:ПРУТ:UAH", "earmark-matured:goal-7:ПРУТ:UAH"} {
+	// Форма відкривається заповненою з того, що назвала задача: вклад, який
+	// гаситься, а коли вже погашено — де й чиї гроші лежать.
+	for id, ref := range map[string]string{
+		"reserve-rung-deposit:1":           "deposit:1",
+		"goal-rung-deposit:3":              "deposit:3",
+		"earmark-matured:reserve:ПРУТ:UAH": "reserve:UAH:ПРУТ",
+		"earmark-matured:goal-7:ПРУТ:UAH":  "goal:7:UAH:ПРУТ",
+	} {
 		x, ok := got[id]
 		if !ok {
 			t.Errorf("задачі %s немає", id)
@@ -628,6 +634,9 @@ func TestRolloverTasksOpenNewDeposit(t *testing.T) {
 		}
 		if x.Action != actOpenDeposit {
 			t.Errorf("%s кличе %q, а перекласти вклад — це %q", id, x.Action, actOpenDeposit)
+		}
+		if x.Ref != ref {
+			t.Errorf("%s несе ref %q, чекали %q", id, x.Ref, ref)
 		}
 		if !strings.Contains(x.Why, "новий вклад") {
 			t.Errorf("%s не каже, що відкрити новий вклад: %q", id, x.Why)

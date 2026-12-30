@@ -29,7 +29,7 @@
 
 import { esc, dayMonth, cur2 as fmtCur } from "../format.js";
 import { empty } from "../components.js";
-import { routeFor } from "../routes.js";
+import { routeFor, seg } from "../routes.js";
 
 // Токен дії → куди веде й що написано на кнопці.
 //
@@ -41,7 +41,8 @@ const ACTIONS = {
   "record-buy": { to: "buy", label: "Записати покупку" },
   "top-up-deposit": { to: "topup", label: "Поповнити", pane: "record" },
   // Форма нового вкладу, а не рух резерву чи цілі: гроші погашеного вкладу
-  // вже пораховані, і рух на ту саму суму подвоїв би їх.
+  // вже пораховані, і рух на ту саму суму подвоїв би їх. Ref каже, звідки гроші,
+  // і форма відкривається заповненою (taskHref).
   "open-deposit": { to: "portfolio/all/record/deposit", label: "Відкрити новий вклад" },
   "fill-reserve": { to: "portfolio/reserve/record", label: "Записати рух" },
   // Задача цілі несе ref («goal:<id>») — і веде в панель запису САМЕ цієї
@@ -115,6 +116,9 @@ export function tasksOfKind(ctx, kind) {
 // називає (ref), інакше — у загальне місце дії.
 function taskHref(t, a) {
   if ((t.ref || "").startsWith("month:")) return `${routeFor(a.to)}/${t.ref.slice("month:".length)}`;
+  if (t.ref && t.action === "open-deposit") {
+    return `${routeFor("portfolio/all/record")}/${seg(t.ref.startsWith("deposit:") ? t.ref : `deposit:${t.ref}`)}`;
+  }
   if (t.ref && a.pane) return `#/portfolio/${encodeURIComponent(t.ref)}/${a.pane}`;
   return routeFor(a.to);
 }
