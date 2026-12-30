@@ -51,7 +51,7 @@ func statementXLSX() [][]string {
 	return [][]string{
 		{"Дата", "Тип операції", "Вид цінного паперу", "Дебет", "Кредит"},
 		{"46224.6", "Купівля 10 сертифікатів", "Inzhur REIT", "", "111.12"},
-		{"46223.4", "Купівля 1 облігації", "ОВДП UA4000237416", "", "1031.80"},
+		{"46223.4", "Купівля 1 облігації", "ОВДП UA4000227748", "", "1031.80"},
 		{"46221.5", "Поповнення брокерського рахунку", "-", "300", ""},
 		{"46213.00001157408", "Сплата податку", "Inzhur REIT", "", "2.33"},
 		{"46213", "Нарахування дивідендів", "Inzhur REIT", "16.62", ""},
@@ -255,6 +255,7 @@ func TestImportConversionTwiceDoesNotDouble(t *testing.T) {
 func TestImportTwiceIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
+	seed(t, st)
 
 	importSince(t, st, "2024-01-01")
 	_, body := postXLSX(t, srv.URL+"/api/import", statementXLSX())

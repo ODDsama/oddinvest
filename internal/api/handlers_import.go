@@ -107,9 +107,44 @@ type outRow struct {
 	Amount string `json:"amount"`
 	Tax    string `json:"tax,omitempty"`
 	Exists bool   `json:"exists"`
-	// Conflict — що в рядку перевірити: сума купона не та, яку дає графік
-	// на лоти брокера.
+	// Conflict — що в рядку перевірити: сума купона не та, яку дає графік на
+	// лоти брокера, або ціна паперу схожа на одруку. Рядка це не спиняє.
 	Conflict string `json:"conflict,omitempty"`
+}
+
+// statementLot — лот із рядка виписки в тих самих межах, що й у формі
+// (checkLot).
+//
+// Питати посеред файла нема де, тож питання (ask) стає приміткою в перегляді, а
+// згода на нього — кнопка «Імпортувати». Чого записати не можна, іде в пропуски
+// з причиною why, і водяний знак чекає на цей рядок (nextImportSince): виписка
+// каже, що гроші витрачено, тож мовчки загубити його не можна.
+func (s *Server) statementLot(ctx context.Context, row imports.Row, broker string, today domain.Date) (lot domain.Lot, ask doubts, why string, err error) {
+	b, err := s.st.GetBond(ctx, row.Fund)
+	switch {
+	case err != nil:
+		return lot, nil, "", err
+	case b == nil:
+		return lot, nil, "немає в довіднику НБУ: онови його й завантаж виписку ще раз, а погашений папір внеси руками", nil
+	case b.Nominal.Currency().Code != money.UAH:
+		// Ділити на курс нема чим: виписка його не називає, а курс НБУ дав би
+		// іншу ціну, ніж заплачено.
+		return lot, nil, "папір не гривневий, а сума в гривні: внеси руками з курсом брокера", nil
+	}
+	// Ціна за папір — сума ділена на кількість; залишок від ділення кладемо в
+	// комісію, щоб сумарна вартість лота збіглася з випискою до копійки.
+	// Зазвичай там і справді сидить комісія брокера, вшита в ціну.
+	per := row.Amount * domain.BondUnit(row.Fund) / row.Qty
+	lot = domain.Lot{ISIN: row.Fund, Qty: row.Qty, PricePerBond: money.New(per, money.UAH),
+		BuyDate: row.Date, Channel: broker, Note: "виписка"}
+	if fee := row.Amount - domain.MinorForQty(per, row.Qty, row.Fund); fee > 0 {
+		lot.Fee = money.New(fee, money.UAH)
+	}
+	ask, refused := checkLot(lot, b, today)
+	if refused != nil {
+		return lot, nil, refused.Error(), nil
+	}
+	return lot, ask, "", nil
 }
 
 // twins — дедуплікація ЛІЧИЛЬНИКОМ, а не множиною ключів.
@@ -439,6 +474,9 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	}{Rows: []outRow{}, Skipped: res.Skipped, Since: since}
 
 	parserSkipped := len(out.Skipped) // далі — пропуски самого імпорту, з датами
+	skip := func(row imports.Row, op, why string) {
+		out.Skipped = append(out.Skipped, imports.Skipped{Date: string(row.Date), Op: op, Reason: why})
+	}
 	for _, row := range res.Rows {
 		if since != "" && string(row.Date) < since {
 			out.Before++
@@ -448,6 +486,16 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			if d := string(row.Date); d > out.BeforeTo {
 				out.BeforeTo = d
 			}
+			continue
+		}
+		if row.Kind == "deposit" || row.Kind == "withdrawal" {
+			out.Cash++
+			continue
+		}
+		// Завтрашній рядок пересунув би водяний знак у майбутнє, і справжні
+		// рядки до того дня вже не зайшли б.
+		if err := notFuture("дата операції", row.Date, today); err != nil {
+			skip(row, row.Fund, err.Error())
 			continue
 		}
 		cur := money.UAH
@@ -490,8 +538,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 					if why, bad := pairSkip[row.Pair]; bad {
 						if !pairTold[row.Pair] {
 							pairTold[row.Pair] = true
-							out.Skipped = append(out.Skipped, imports.Skipped{
-								Date: string(row.Date), Op: row.Fund, Reason: why})
+							skip(row, row.Fund, why)
 						}
 						continue
 					}
@@ -528,28 +575,24 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			key := fmt.Sprintf("%s|%s|%d", row.Fund, row.Date, row.Qty)
 			exists = lotSeen.seen(key)
 			if !exists {
+				lot, ask, why, lerr := s.statementLot(ctx, row, broker, today)
+				if lerr != nil {
+					writeErr(w, http.StatusInternalServerError, lerr)
+					return
+				}
+				if why != "" {
+					// Кількість і сума теж: частину таких рядків вносять руками.
+					skip(row, fmt.Sprintf("%s, %d шт. за %s", row.Fund, row.Qty,
+						engine.MoneyText(money.New(row.Amount, cur))), why)
+					continue
+				}
+				conflict = strings.Join(ask, " ")
 				// Купон цього ж файлу рахується й на лот, який файл щойно
 				// заводить, — у сухому прогоні теж, інакше перегляд
 				// показував би нестачу, якої справжній імпорт не матиме.
-				own = append(own, domain.Lot{ISIN: row.Fund, Qty: row.Qty, BuyDate: row.Date})
+				own = append(own, lot)
 				if !dry {
-					// Ціна за папір — сума ділена на кількість; залишок від
-					// ділення кладемо в комісію, щоб сумарна вартість лота
-					// збіглася з випискою до копійки. Зазвичай там і справді
-					// сидить комісія брокера, вшита в ціну.
-					per := row.Amount * domain.BondUnit(row.Fund) / row.Qty
-					fee := row.Amount - domain.MinorForQty(per, row.Qty, row.Fund)
-					cur := money.UAH
-					if b, berr := s.st.GetBond(ctx, row.Fund); berr == nil && b != nil {
-						cur = b.Nominal.Currency().Code
-					}
-					var feeM *money.Money
-					if fee > 0 {
-						feeM = money.New(fee, cur)
-					}
-					if _, aerr := s.st.AddLot(ctx, domain.Lot{ISIN: row.Fund, Qty: row.Qty,
-						PricePerBond: money.New(per, cur), Fee: feeM, BuyDate: row.Date,
-						Channel: broker, Note: "виписка"}); aerr != nil {
+					if _, aerr := s.st.AddLot(ctx, lot); aerr != nil {
 						writeErr(w, http.StatusInternalServerError, aerr)
 						return
 					}
@@ -559,8 +602,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 		case "coupon":
 			pay, ok := matchCoupon(couponPays, row.Fund, row.Date)
 			if !ok {
-				out.Skipped = append(out.Skipped, imports.Skipped{Date: string(row.Date), Op: row.Fund,
-					Reason: fmt.Sprintf("купона %s біля %s немає в графіку НБУ — онови довідник", row.Fund, row.Date)})
+				skip(row, row.Fund, fmt.Sprintf("купона %s біля %s немає в графіку НБУ — онови довідник", row.Fund, row.Date))
 				continue
 			}
 			cur = pay.PerBond.Currency().Code
@@ -590,10 +632,6 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				conflict = fmt.Sprintf("у виписці %s, а графік на лоти в «%s» дає %s — перевір лоти %s",
 					engine.MoneyText(money.New(row.Amount, cur)), broker, engine.MoneyText(money.New(want, cur)), row.Fund)
 			}
-
-		case "deposit", "withdrawal":
-			out.Cash++
-			continue
 		}
 		if !exists {
 			out.New++

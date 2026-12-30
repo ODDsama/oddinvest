@@ -960,7 +960,7 @@ func TestImportInzhurIsIdempotent(t *testing.T) {
 		{"46213.00001157408", "Сплата податку", "Inzhur REIT", "", "2.33"},
 		{"46213", "Нарахування дивідендів", "Inzhur REIT", "16.62"},
 		{"46221.5", "Поповнення брокерського рахунку", "-", "300"},
-		{"46223.4", "Купівля 1 облігації", "ОВДП UA4000237416", "", "1031.80"},
+		{"46223.4", "Купівля 1 облігації", "ОВДП UA4000227748", "", "1031.80"},
 	})
 
 	post := func(dry bool) map[string]any {
@@ -1017,7 +1017,7 @@ func TestImportInzhurIsIdempotent(t *testing.T) {
 	}
 	// Облігація має стати лотом із ціною, виведеною із суми.
 	_, lotsBody := do(t, "GET", srv.URL+"/api/lots", "")
-	if !strings.Contains(lotsBody, "UA4000237416") || !strings.Contains(lotsBody, "1031.80") {
+	if !strings.Contains(lotsBody, "UA4000227748") || !strings.Contains(lotsBody, "1031.80") {
 		t.Errorf("облігація мала стати лотом: %s", lotsBody)
 	}
 
