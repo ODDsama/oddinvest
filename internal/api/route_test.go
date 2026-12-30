@@ -155,7 +155,7 @@ func TestRouteStopsBuyingClosedFund(t *testing.T) {
 
 // Папір у двох брокерів — дві ноги, але відмітка «Отримано» в них одна, тож
 // кожна несе всю виплату: ту саму портфельну суму, що й рядок календаря. Папір
-// резерву в неї не входить, а самотня нога поля не має.
+// резерву в неї не входить, а самотня нога без перенесеного поля не має.
 func TestRouteLegsOfOnePayoutShareItsSum(t *testing.T) {
 	srv, st := testServer(t)
 	today := domain.NewDate(time.Now())
@@ -174,7 +174,7 @@ func TestRouteLegsOfOnePayoutShareItsSum(t *testing.T) {
 	}
 	for _, l := range []domain.Lot{
 		{ISIN: shared, Qty: 1, Channel: "inzhur"}, {ISIN: shared, Qty: 2, Channel: "nord"},
-		{ISIN: shared, Qty: 4, Channel: "nord", IsReserve: true}, {ISIN: single, Qty: 1, Channel: "nord"},
+		{ISIN: shared, Qty: 4, Channel: "nord", IsReserve: true}, {ISIN: single, Qty: 1, Channel: "privat24"},
 	} {
 		l.PricePerBond, l.BuyDate = money.New(1000_00, money.UAH), today.AddDays(-60)
 		if _, err := st.AddLot(context.Background(), l); err != nil {
@@ -199,7 +199,7 @@ func TestRouteLegsOfOnePayoutShareItsSum(t *testing.T) {
 	}
 	// Портфельних три папери: 3 × 1 080, з них тіло 3 000.
 	const whole = "3240.00 з тілом 3000.00"
-	want := map[string]string{shared + " inzhur": whole, shared + " nord": whole, single + " nord": "<nil>"}
+	want := map[string]string{shared + " inzhur": whole, shared + " nord": whole, single + " privat24": "<nil>"}
 	if !maps.Equal(got, want) {
 		t.Errorf("виплати ніг %v, чекали %v", got, want)
 	}
@@ -215,6 +215,51 @@ func TestRouteLegsOfOnePayoutShareItsSum(t *testing.T) {
 	for _, r := range rows {
 		if r.ISIN == shared && part(r.Own) != whole {
 			t.Errorf("календар розкладає %s, маршрут — %s", part(r.Own), whole)
+		}
+	}
+}
+
+// «Отримано» розкладає рівно те, що прийшло. Залишок у горщику — з надходжень, які
+// ще не відмічені: вони відкриють свою розкладку самі, і сума цього вікна з
+// перенесеним радила б ті самі гроші двічі. Дві виплати одного брокера того
+// самого дня — саме той випадок: перенесене друга нога має завжди.
+func TestRouteReceivedMoneyIsSpentOnce(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	dir := make([]nbu.Security, 0, 2)
+	for _, isin := range []string{"UA4000999991", "UA4000999992"} {
+		dir = append(dir, nbu.Security{
+			Bond: domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(700)},
+			Payments: []domain.Payment{
+				{ISIN: isin, PayDate: today, Type: domain.PayCoupon, PerBond: money.New(80_00, money.UAH)},
+				{ISIN: isin, PayDate: today.AddDays(700), Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)},
+			}})
+	}
+	if err := st.ReplaceDirectory(context.Background(), dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range dir {
+		if _, err := st.AddLot(context.Background(), domain.Lot{ISIN: s.Bond.ISIN, Qty: 5, Channel: "nord",
+			PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-60)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := do(t, "GET", srv.URL+"/api/route", "")
+	var doc engine.RouteDoc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("маршрут не розбирається: %v — %s", err, body)
+	}
+	if len(doc.Legs) != 2 || doc.Legs[1].CarryInUAH.Major() != 400 {
+		t.Fatalf("чекали дві ноги, у другій 400 ₴ з попередньої: %s", body)
+	}
+	for _, leg := range doc.Legs {
+		// Те саме правило, що в кнопки (route.js): уся виплата, коли вона є, інакше нога.
+		sum := leg.Amount.Amount
+		if leg.Payout != nil {
+			sum = leg.Payout.Amount.Amount
+		}
+		if sum != "400.00" {
+			t.Errorf("%s: вікно розкладає %s, а прийшло 400.00", leg.Ref, sum)
 		}
 	}
 }

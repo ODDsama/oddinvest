@@ -208,10 +208,12 @@ type RouteLeg struct {
 	// та тіло в одній валюті, і гривневе число на нозі в доларах віддало б
 	// подушці рівно курс. Показує його ніхто — воно для запиту.
 	Principal *MoneyJSON `json:"principal,omitempty"`
-	// Payout — уся виплата, коли той самий папір лежить у кількох брокерів.
-	// Ноги в них окремі, а відмітка «Отримано» одна (ключ — Ref і дата), тож
-	// натиснута в будь-якій забирає всі, і розкладати треба всю суму. У
-	// самотньої ноги поля немає.
+	// Payout — скільки прийде за відміткою «Отримано», коли це не сума ноги.
+	// Папір у кількох брокерів: ноги окремі, а відмітка одна (ключ — Ref і
+	// дата), тож натиснута в будь-якій забирає всі. Горщик із перенесеним
+	// (CarryInUAH): ці гроші — з інших надходжень, які відмітять окремо, і
+	// розкласти їх тут означало б порадити ті самі гроші двічі. Нога без
+	// перенесеного в одного брокера поля не має: її сума і є виплатою.
 	Payout *PayoutPart `json:"payout,omitempty"`
 	// Basis — на чому стоять ГРОШІ ЦІЄЇ НОГИ, разом із перенесеними.
 	//
@@ -962,8 +964,9 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 	return out
 }
 
-// joinPayouts ставить ногам однієї виплати її загальну суму (RouteLeg.Payout).
-// Нога відповідає події за місцем: прохід дає рівно одну на кожну.
+// joinPayouts ставить ногам суму їхньої виплати, коли сама нога каже іншу
+// (RouteLeg.Payout). Нога відповідає події за місцем: прохід дає рівно одну на
+// кожну.
 func joinPayouts(legs []RouteLeg, events []routeEvent) {
 	type mark struct {
 		ref  string
@@ -980,7 +983,7 @@ func joinPayouts(legs []RouteLeg, events []routeEvent) {
 		sum[k] = payout{p.legs + 1, p.amount + ev.Amount, p.body + ev.Principal}
 	}
 	for i, ev := range events {
-		if p := sum[mark{ev.Ref, ev.Date}]; ev.Ref != "" && p.legs > 1 {
+		if p := sum[mark{ev.Ref, ev.Date}]; ev.Ref != "" && (p.legs > 1 || !legs[i].CarryInUAH.IsZero()) {
 			part := NewPayoutPart(p.amount, p.body, ev.bc.Currency)
 			legs[i].Payout = &part
 		}
