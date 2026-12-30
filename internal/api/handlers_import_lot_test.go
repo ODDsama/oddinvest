@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +112,62 @@ func TestImportChecksLotsLikeForm(t *testing.T) {
 	}
 	if len(lots) != 3 {
 		t.Errorf("лотів %d, чекали 3", len(lots))
+	}
+}
+
+// Стільки ж паперів того самого дня в іншого брокера — інша купівля: рядок
+// заходить, а примітка питає про випадок, коли її записали не на того. Лот без
+// брокера міг бути й цим, тож його виписка не повторює.
+func TestImportLotKnowsItsBroker(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	guardDirectory(t, st)
+	importSince(t, st, "2020-01-01")
+	today := domain.NewDate(time.Now())
+	for _, l := range []domain.Lot{
+		{Qty: 1, BuyDate: today.AddDays(-9), Channel: "nord"},
+		{Qty: 2, BuyDate: today.AddDays(-8)},
+	} {
+		l.ISIN, l.PricePerBond = gUAH, money.New(100_000, money.UAH)
+		if _, err := st.AddLot(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sheet := [][]string{
+		{"Дата", "Тип операції", "Вид цінного паперу", "Дебет", "Кредит"},
+		{excelSerial(today.AddDays(-9)), "Купівля 1 облігації", "ОВДП " + gUAH, "", "1000"},
+		{excelSerial(today.AddDays(-8)), "Купівля 2 облігацій", "ОВДП " + gUAH, "", "2000"},
+	}
+	for _, c := range []struct {
+		query string
+		fresh int
+	}{{"?dry=1", 1}, {"", 1}, {"", 0}} {
+		resp, body := postXLSX(t, srv.URL+"/api/import"+c.query, sheet)
+		if resp.StatusCode != 200 {
+			t.Fatalf("імпорт: %d %s", resp.StatusCode, body)
+		}
+		var out struct {
+			New  int `json:"new"`
+			Rows []struct {
+				Exists   bool   `json:"exists"`
+				Conflict string `json:"conflict"`
+			} `json:"rows"`
+		}
+		mustJSON(t, body, &out)
+		if out.New != c.fresh || len(out.Rows) == 0 || out.Rows[0].Exists != (c.fresh == 0) ||
+			strings.Contains(out.Rows[0].Conflict, "є в «nord»") != (c.fresh == 1) {
+			t.Errorf("%q: чекали нових %d і примітку про nord на новому: %s", c.query, c.fresh, body)
+		}
+	}
+	lots, err := st.ListLots(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var brokers []string
+	for _, l := range lots {
+		brokers = append(brokers, l.Channel)
+	}
+	if len(lots) != 3 || !slices.Contains(brokers, inzhurProfile) || !slices.Contains(brokers, "nord") {
+		t.Errorf("мало бути три лоти, один із них у виписки: %v", brokers)
 	}
 }

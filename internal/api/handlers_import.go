@@ -110,7 +110,8 @@ type outRow struct {
 	Tax    *engine.MoneyJSON `json:"tax,omitempty"`
 	Exists bool              `json:"exists"`
 	// Conflict — що в рядку перевірити: сума купона не та, яку дає графік на
-	// лоти брокера, або ціна паперу схожа на одруку. Рядка це не спиняє.
+	// лоти брокера, ціна паперу схожа на одруку або такий самий лот уже є в
+	// іншого брокера. Рядка це не спиняє.
 	Conflict string `json:"conflict,omitempty"`
 }
 
@@ -362,15 +363,27 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	//
 	// Лот вважаємо тим самим за папером, датою й кількістю. Ціну в ключ
 	// не беремо: та сама купівля, внесена вручну, могла бути округлена
-	// інакше, і розбіжність у копійці не робить її іншою купівлею.
+	// інакше, і розбіжність у копійці не робить її іншою купівлею. А брокер
+	// важить: стільки ж паперів того дня в іншого — інша купівля, і без нього
+	// вона губилась мовчки. Лот без брокера міг бути й цим.
+	lotKey := func(isin string, on domain.Date, qty int64) string { return fmt.Sprintf("%s|%s|%d", isin, on, qty) }
 	lotSeen := newTwins()
+	// elsewhere — у кого ще є такий лот: купівлю могли записати не на того
+	// брокера, тож рядок заходить із приміткою.
+	elsewhere := map[string]string{}
 	// own — лоти брокера виписки, з ними звіряється купон. Той самий папір
 	// буває ще й в іншого брокера, але за нього платить інша виписка.
 	var own []domain.Lot
 	for _, l := range lots {
-		lotSeen.have(fmt.Sprintf("%s|%s|%d", l.ISIN, l.BuyDate, l.Qty))
-		if strings.EqualFold(l.Channel, broker) {
+		key := lotKey(l.ISIN, l.BuyDate, l.Qty)
+		switch {
+		case strings.EqualFold(l.Channel, broker):
+			lotSeen.have(key)
 			own = append(own, l)
+		case l.Channel == "":
+			lotSeen.have(key)
+		default:
+			elsewhere[key] = l.Channel
 		}
 	}
 	// Операції фондів і позначки цін. Перші — щоб знати позицію фонду на
@@ -513,7 +526,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	inBase := func(row imports.Row) bool {
 		switch row.Kind {
 		case "bond_buy":
-			return lotSeen.seen(fmt.Sprintf("%s|%s|%d", row.Fund, row.Date, row.Qty))
+			return lotSeen.seen(lotKey(row.Fund, row.Date, row.Qty))
 		case "coupon":
 			// Без виплати в графіку позначати нема чого, тож і бракувати нічому.
 			pay, ok := matchCoupon(couponPays, row.Fund, row.Date)
@@ -673,6 +686,9 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 					skip(row, fmt.Sprintf("%s, %d шт. за %s", row.Fund, row.Qty,
 						engine.MoneyText(money.New(row.Amount, cur))), why)
 					continue
+				}
+				if other := elsewhere[lotKey(row.Fund, row.Date, row.Qty)]; other != "" {
+					ask = append(ask, fmt.Sprintf("Такий самий лот того дня є в «%s» — якщо це та сама купівля, видали зайвий.", other))
 				}
 				conflict = strings.Join(ask, " ")
 				// Купон цього ж файлу рахується й на лот, який файл щойно
