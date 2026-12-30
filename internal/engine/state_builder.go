@@ -1052,6 +1052,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		MonthDepositedUAH:   state.Of(monthDep),
 		MonthOutsideUAH:     state.Of(mth.OutsideUAH),
 		MonthContributedUAH: state.Of(mth.ContributedUAH),
+		MonthMovedUAH:       state.Of(mth.MovedUAH),
 		MonthTargetUAH:      state.Of(target),
 		MonthPlan:           mth.Plan,
 		// Чистий капітал — капітал мінус УСЕ, що винен, включно з пільговим

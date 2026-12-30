@@ -75,7 +75,8 @@ function heatmapHTML(y) {
     const what = v ? [
       v.outside_uah ? `у резерв і цілі ${signedUAH(v.outside_uah)}` : "",
       v.received_uah ? `надійшло ${uah0(v.received_uah)}` : "",
-      v.purchased_uah ? `покупки ${uah0(v.purchased_uah)}` : "",
+      v.purchased_uah ? `${v.purchased_uah > 0 ? "куплено" : "продано"} ${uah0(Math.abs(v.purchased_uah))}` : "",
+      v.moved_uah ? `переведено з портфеля в резерв ${uah0(v.moved_uah)}` : "",
     ].filter(Boolean).join(", ") : "без руху";
     cells.push(`<span class="heat-c" data-lvl="${v ? v.lvl : 0}" title="${esc(`${k} · ${what}`)}"></span>`);
   }

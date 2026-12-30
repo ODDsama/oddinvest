@@ -44,13 +44,17 @@ import (
 //
 // Залишку на початок і кінець, конвертацій і поповнень тут немає:
 // рахунків застосунок не веде (ревізія 2026-10-03). Тотожність тепер
-// така: внесено в інструменти = куплено − дохід − повернуте тіло.
+// така: внесено в інструменти = куплено − дохід − повернуте тіло −
+// переведене в резерв.
 type periodMoney struct {
 	// IncomeUAH — заробіток; тіло погашень і вкладів — поруч, своїм полем:
 	// гроші, що повернулись, доходом не є.
 	IncomeUAH    state.Money `json:"income_uah"`
 	PrincipalUAH state.Money `json:"principal_uah,omitzero"`
 	PurchaseUAH  state.Money `json:"purchased_uah"`
+	// MovedUAH — лоти портфеля, переведені в резерв: ні покупка, ні продаж.
+	// Ті самі гроші стоять плюсом в OutsideUAH.
+	MovedUAH state.Money `json:"moved_uah,omitzero"`
 	// ContribUAH — внесено в інструменти нетто; OutsideUAH — у подушку й
 	// цілі; OwnUAH — «внесено своїх» разом, те саме означення, що в плитки
 	// «Цей місяць».
@@ -65,13 +69,14 @@ func periodMoneyOf(sum interface {
 	Major(int64) float64
 	ContribUAH() int64
 	OwnUAH() int64
-}, income, principal, purchase, outside int64) periodMoney {
+}, income, principal, purchase, moved, outside int64) periodMoney {
 	return periodMoney{
 		IncomeUAH:    state.Major(sum.Major(income), money.UAH),
 		PrincipalUAH: state.Major(sum.Major(principal), money.UAH),
 		// Знак перевертається тут: у підсумку покупки віднімаються, і мінус
 		// на мінусі читався б як помилка.
 		PurchaseUAH: state.Major(sum.Major(-purchase), money.UAH),
+		MovedUAH:    state.Major(sum.Major(moved), money.UAH),
 		ContribUAH:  state.Major(sum.Major(sum.ContribUAH()), money.UAH),
 		OutsideUAH:  state.Major(sum.Major(outside), money.UAH),
 		OwnUAH:      state.Major(sum.Major(sum.OwnUAH()), money.UAH),
@@ -246,7 +251,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := engine.SummarizeCash(events, from, to)
 	out := periodResp{From: string(from), To: string(to),
-		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH)}
+		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.MovedUAH, sum.OutsideUAH)}
 
 	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(idleInputs(sum.Rows))), money.UAH)
 

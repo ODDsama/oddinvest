@@ -56,6 +56,11 @@ type monthPhase struct {
 	// мультивалютному округленні.
 	OutsideUAH     *money.Money
 	ContributedUAH *money.Money
+	// MovedUAH — лоти портфеля, переведені в резерв цього місяця: в
+	// OutsideUAH вони плюсом, у ContributedUAH мінусом, а куплене (InvestedUAH)
+	// від них не меншає. Без цього числа плитка не пояснить, чому куплено
+	// більше, ніж внесено в інструменти.
+	MovedUAH *money.Money
 	// ActualMonthlyUAH — темп нових грошей, ₴/міс; ActualMonths — на якій
 	// довжині історії він порахований (щоб було видно, наскільки вірити).
 	ActualMonthlyUAH float64
@@ -93,6 +98,7 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 		InvestedUAH:  money.New(0, money.UAH),
 		OutsideUAH:   money.New(0, money.UAH),
 		DepositedUAH: money.New(0, money.UAH),
+		MovedUAH:     money.New(0, money.UAH),
 	}
 
 	for _, l := range hold.Lots {
@@ -176,7 +182,15 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// записав її зняття — рухи гасять один одного. Переведений із портфеля
 	// лот — теж. У «внесено» він уже є (instrumentMoves вище).
 	for _, f := range flows {
-		if !f.aside() || f.Date.Year() != now.Year() || int(f.Date.Month()) != int(now.Month()) {
+		if f.Date.Year() != now.Year() || int(f.Date.Month()) != int(now.Month()) {
+			continue
+		}
+		if !f.aside() {
+			if u, cerr := fx.ToUAH(money.New(f.Amount, f.Currency), rates); cerr == nil && f.Moved {
+				if sum, aerr := out.MovedUAH.Add(u); aerr == nil {
+					out.MovedUAH = sum
+				}
+			}
 			continue
 		}
 		if u, cerr := fx.ToUAH(money.New(-f.Amount, f.Currency), rates); cerr == nil {

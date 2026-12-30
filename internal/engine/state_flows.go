@@ -53,6 +53,10 @@ type instrFlow struct {
 	// вклад під ціль. Гроші пішли в інструмент, але не в портфель (aside).
 	Reserve bool
 	GoalID  int64
+	// Moved — нога переведення лота портфеля в резерв (0080). Ніхто нічого не
+	// продавав і не купував: папір той самий, змінилось лише, чий він. Звіт
+	// мусить це розрізняти, інакше вихід лота з портфеля зменшує «куплено».
+	Moved bool
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
 	// виручку продаж-ноги (domain.FundBuyNew). Читає «дохід без діла».
@@ -150,7 +154,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			if l.ReserveSince != "" {
 				// Переведений лот нових грошей не взяв: поруч стоїть рівний
 				// йому вихід із портфеля.
-				f.New, f.Label, f.Origin = 0, "переведено в резерв "+l.ISIN, origin(-l.ID, l.Qty)
+				f.New, f.Moved, f.Label, f.Origin = 0, true, "переведено в резерв "+l.ISIN, origin(-l.ID, l.Qty)
 			}
 			add(f)
 		}
@@ -163,12 +167,13 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if serr != nil {
 			return nil, serr
 		}
-		label, from := "продаж ", lotOrigin{}
-		if sl.LotID < 0 && sl.ID == 0 {
+		// Продаж без запису — вихід переведеного лота (takeReserveLots).
+		label, moved, from := "продаж ", sl.LotID < 0 && sl.ID == 0, lotOrigin{}
+		if moved {
 			label, from = "переведено в резерв ", origin(sl.LotID, sl.Qty)
 		}
 		add(instrFlow{Instr: "bond", Date: sl.SaleDate, Amount: proceeds.Amount(), Currency: proceeds.Currency().Code,
-			Kind: flowExit, Origin: from, Label: label + lotISIN[sl.LotID]})
+			Kind: flowExit, Moved: moved, Origin: from, Label: label + lotISIN[sl.LotID]})
 	}
 
 	// Фонди. Купівля — повна сума: ноги конвертації йдуть покупкою з

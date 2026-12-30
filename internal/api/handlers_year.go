@@ -51,7 +51,7 @@ type yearMonth struct {
 }
 
 // yearDay — один день із рухом грошей. Lvl — рівень інтенсивності 1..4
-// за квартилями суми |подушка й цілі|+|надійшло|+|покупка| серед активних
+// за квартилями суми |подушка й цілі|+|надійшло|+|куплено| серед активних
 // днів року; нуль не буває (дні без руху в списку відсутні).
 //
 // OutsideUAH, а не «внесено»: з ревізії 2026-10-03 внесок — це нетто на
@@ -61,11 +61,16 @@ type yearMonth struct {
 //
 // ReceivedUAH — усе, що того дня надійшло, РАЗОМ із повернутим тілом:
 // хітмап міряє рух, а не заробіток, і день погашення — найбільший рух.
+//
+// PurchaseUAH — куплене мінус продане, той самий знак, що в periodMoney.
+// MovedUAH — переведене з портфеля в резерв; у резерві ті самі гроші вже
+// стоять в OutsideUAH, тож у рівень дня вони йдуть один раз.
 type yearDay struct {
 	Date        string      `json:"date" money:"asof"`
 	OutsideUAH  state.Money `json:"outside_uah,omitzero"`
 	ReceivedUAH state.Money `json:"received_uah,omitzero"`
 	PurchaseUAH state.Money `json:"purchased_uah,omitzero"`
+	MovedUAH    state.Money `json:"moved_uah,omitzero"`
 	Lvl         int         `json:"lvl"`
 }
 
@@ -146,7 +151,7 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		Year: year, From: string(from), To: string(to),
 		Partial: to.After(today),
 		Years:   yearsOf(events, snaps, today),
-		Money:   periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH),
+		Money:   periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.MovedUAH, sum.OutsideUAH),
 		Months:  []yearMonth{},
 		Days:    []yearDay{},
 	}
@@ -162,7 +167,9 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		case engine.FlowIncome:
 			d.ReceivedUAH = d.ReceivedUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowPurchase:
-			d.PurchaseUAH = d.PurchaseUAH.Add(state.Minor(e.UAH, money.UAH))
+			d.PurchaseUAH = d.PurchaseUAH.Add(state.Minor(-e.UAH, money.UAH))
+		case engine.FlowMoved:
+			d.MovedUAH = d.MovedUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowOutside:
 			// День, коли відклав у подушку чи ціль, — теж день із рухом.
 			d.OutsideUAH = d.OutsideUAH.Add(state.Minor(e.UAH, money.UAH))
@@ -209,8 +216,12 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 func heatDays(byDay map[string]*yearDay) []yearDay {
 	out := make([]yearDay, 0, len(byDay))
 	mags := make([]float64, 0, len(byDay))
+	magOf := func(d *yearDay) float64 {
+		return max(math.Abs(d.OutsideUAH.Major()), d.MovedUAH.Major()) +
+			math.Abs(d.ReceivedUAH.Major()) + math.Abs(d.PurchaseUAH.Major())
+	}
 	for _, d := range byDay {
-		mag := math.Abs(d.OutsideUAH.Major()) + math.Abs(d.ReceivedUAH.Major()) + math.Abs(d.PurchaseUAH.Major())
+		mag := magOf(d)
 		if mag == 0 {
 			continue
 		}
@@ -227,7 +238,7 @@ func heatDays(byDay map[string]*yearDay) []yearDay {
 	}
 	q1, q2, q3 := q(0.25), q(0.5), q(0.75)
 	for i := range out {
-		mag := math.Abs(out[i].OutsideUAH.Major()) + math.Abs(out[i].ReceivedUAH.Major()) + math.Abs(out[i].PurchaseUAH.Major())
+		mag := magOf(&out[i])
 		switch {
 		case mag > q3:
 			out[i].Lvl = 4

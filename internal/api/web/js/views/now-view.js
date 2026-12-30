@@ -180,10 +180,17 @@ export function monthTile(ctx, s) {
   //
   // Стоїть одразу під «внесено», перед метою: її відсоток міряє саме другу
   // половину цього рядка.
+  //
+  // Переведене — окремою частиною рядка, а не хвостом першої: перевів папір у
+  // резерв і забрав звідти стільки ж готівки — у резерв і цілі разом вийшов
+  // нуль, а куплено й далі більше, ніж внесено в інструменти.
   const outside = s.month_outside_uah || 0;
-  const split = outside
-    ? `<div class="sub-xs">з них ${signedUAH2(outside)} у резерв і цілі, ${
-      fmtUAH(s.month_contributed_uah || 0)} в інструменти</div>` : "";
+  const parts = [
+    outside ? `з них ${signedUAH2(outside)} у резерв і цілі, ${
+      fmtUAH(s.month_contributed_uah || 0)} в інструменти` : "",
+    s.month_moved_uah ? `з портфеля в резерв переведено паперів на ${fmtUAH(s.month_moved_uah)}` : "",
+  ].filter(Boolean);
+  const split = parts.length ? `<div class="sub-xs">${parts.join("; ")}</div>` : "";
   const bought = s.month_invested_uah > 0
     ? `<div class="sub">куплено паперів на ${fmtUAH(s.month_invested_uah)}</div>` : "";
 

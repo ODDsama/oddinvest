@@ -51,8 +51,8 @@ func TestPeriodIdleCountsReservePurchases(t *testing.T) {
 	}{
 		"вклад":   {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00, Bought: true}}, 300_00},
 		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, UAH: 700_00}}, 1_000_00},
-		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowPurchase, UAH: 5_000_00},
-			{Kind: engine.FlowOutside, UAH: 5_000_00, Bought: true}, {Kind: engine.FlowPurchase, UAH: -400_00}}, 600_00},
+		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowMoved, UAH: 5_000_00},
+			{Kind: engine.FlowOutside, UAH: 5_000_00}, {Kind: engine.FlowPurchase, UAH: -400_00}}, 600_00},
 	} {
 		rows := []engine.FlowEvent{coupon}
 		for _, r := range c.rows {

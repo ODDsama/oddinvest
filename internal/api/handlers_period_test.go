@@ -66,6 +66,79 @@ func TestPeriodMoneyIsNetAtInstrumentBoundary(t *testing.T) {
 	}
 }
 
+// Позначити старий лот резервом — не продаж: «куплено» місяця від цього не
+// меншає, переведене стоїть своїм рядком, а своїх грошей разом не більшає й не
+// меншає.
+//
+// Доти вихід лота з портфеля йшов у «куплено» мінусом: у грудні, коли куплено
+// на 30 000 ₴ і переведено на 7 000 ₴, «Місяць» показував 23 000 ₴.
+func TestTransferToReserveIsNotASale(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := t.Context()
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	first := domain.Date(string(today)[:8] + "01")
+	lot := domain.Lot{ISIN: "UA4000227748", Qty: 10, PricePerBond: money.New(1000_00, money.UAH),
+		BuyDate: first.AddDays(-20), Channel: "nord"}
+	id, err := st.AddLot(ctx, lot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Менше, ніж буде переведено: інакше «куплено» лишилось би додатним і без
+	// власного рядка. І менше, ніж надійшло: решта чекає діла, і переведений
+	// лот її не забирає.
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: first, Fund: "Тест",
+		Kind: domain.FundDividend, Amount: 6_000_00, Currency: "UAH"}); err != nil {
+		t.Fatal(err)
+	}
+	fundOp(t, st, first, domain.FundBuy, 4_000_00)
+	before := periodOf(t, srv.URL, string(today)[:7])
+
+	lot.ID, lot.IsReserve, lot.ReserveSince = id, true, first
+	if err := st.UpdateLot(ctx, lot); err != nil {
+		t.Fatal(err)
+	}
+	after := periodOf(t, srv.URL, string(today)[:7])
+	m, was := after.Money, before.Money
+	moved := m.MovedUAH
+	if moved.Major() < 9_000 {
+		t.Fatalf("переведено %v, а лот коштував 10 000", moved)
+	}
+	if m.PurchaseUAH != was.PurchaseUAH || m.PurchaseUAH.Major() != 4_000 || m.OwnUAH != was.OwnUAH {
+		t.Errorf("куплено %v → %v, своїх %v → %v — від переведення не мало змінитись нічого",
+			was.PurchaseUAH, m.PurchaseUAH, was.OwnUAH, m.OwnUAH)
+	}
+	if m.ContribUAH != was.ContribUAH.Sub(moved) || m.OutsideUAH != was.OutsideUAH.Add(moved) {
+		t.Errorf("в інструменти %v → %v, у резерв %v → %v, а переведено %v",
+			was.ContribUAH, m.ContribUAH, was.OutsideUAH, m.OutsideUAH, moved)
+	}
+	if got := m.PurchaseUAH.Sub(m.IncomeUAH).Sub(m.PrincipalUAH).Sub(moved); got != m.ContribUAH {
+		t.Errorf("виписка дає %v, а внесено в інструменти %v", got, m.ContribUAH)
+	}
+	if after.IdleUAH != before.IdleUAH || after.IdleUAH.Major() != 2_000 {
+		t.Errorf("дохід без діла %v → %v від переведення", before.IdleUAH, after.IdleUAH)
+	}
+
+	_, body := do(t, "GET", srv.URL+"/api/summary", "")
+	var doc state.Doc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.MonthMovedUAH != moved || doc.MonthContributedUAH != m.ContribUAH || doc.MonthInvestedUAH.Major() != 4_000 {
+		t.Errorf("плитка: куплено %v, переведено %v, в інструменти %v — у «Місяці» 4000, %v, %v",
+			doc.MonthInvestedUAH, doc.MonthMovedUAH, doc.MonthContributedUAH, moved, m.ContribUAH)
+	}
+	y := yearOf(t, srv.URL, string(today)[:4])
+	if y.Money.MovedUAH != moved {
+		t.Errorf("«Рік»: переведено %v, а в місяці %v", y.Money.MovedUAH, moved)
+	}
+	for _, d := range y.Days {
+		if d.Date == string(first) && (d.PurchaseUAH.Major() != 4_000 || d.MovedUAH != moved || d.OutsideUAH != moved) {
+			t.Errorf("день переведення: %+v — куплено 4000, а переведено %v", d, moved)
+		}
+	}
+}
+
 // Погашення — не дохід: купон іде в дохід місяця, а тіло стоїть поруч.
 //
 // Доти березень із купоном на 827,50 і погашенням на 10 000 показував

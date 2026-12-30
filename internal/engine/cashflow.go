@@ -24,7 +24,7 @@ import (
 // інструмент (покупка). У подушки й цілей — плюс відклав, мінус забрав.
 type FlowEvent struct {
 	Date  domain.Date
-	Kind  string // income | purchase | outside
+	Kind  string // income | purchase | moved | outside
 	UAH   int64
 	Label string
 	// Principal — цей «дохід» є поверненням ТІЛА: погашення ОВДП або
@@ -32,13 +32,19 @@ type FlowEvent struct {
 	// воно не є: гроші повернулись, а не прибули.
 	Principal bool
 	// Bought — на відкладене (FlowOutside) куплено папір чи вклад. «Дохід без
-	// діла» така покупка закриває, як і звичайна; готівка під матрацом — ні.
+	// діла» така покупка закриває, як і звичайна; готівка під матрацом і лот,
+	// переведений із портфеля, — ні.
 	Bought bool
 }
 
 const (
 	FlowIncome   = "income"
 	FlowPurchase = "purchase"
+	// FlowMoved — портфельний бік переведення лота в резерв, з плюсом: з
+	// інструментів вийшло рівно те, що тим самим днем прийшло в резерв
+	// (FlowOutside). Зворотного переведення не буває: зняти позначку резерву
+	// означає, що лот ним ніколи й не був.
+	FlowMoved = "moved"
 	// FlowOutside — рух ПОЗА інструментами: у подушку чи ціль накопичення й
 	// назад. Свої гроші, які людина відклала або забрала сама.
 	FlowOutside = "outside"
@@ -70,15 +76,18 @@ func (e *Engine) CashEvents(ctx context.Context) ([]FlowEvent, error) {
 	for _, f := range flows {
 		if f.aside() {
 			if v := uah(-f.Amount, f.Currency); v != 0 {
-				out = append(out, FlowEvent{Date: f.Date, Kind: FlowOutside, UAH: v, Label: f.Label, Bought: true})
+				out = append(out, FlowEvent{Date: f.Date, Kind: FlowOutside, UAH: v, Label: f.Label, Bought: !f.Moved})
 			}
 			continue
 		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
 		// позиції, а не заробіток на ній.
 		kind := FlowPurchase
-		if f.Kind == flowIncome {
+		switch {
+		case f.Kind == flowIncome:
 			kind = FlowIncome
+		case f.Moved:
+			kind = FlowMoved
 		}
 		if v := uah(f.Amount, f.Currency); v != 0 {
 			out = append(out, FlowEvent{Date: f.Date, Kind: kind, UAH: v, Label: f.Label, Principal: f.Principal})
@@ -375,14 +384,18 @@ type cashSummary struct {
 	IncomeUAH    int64
 	PrincipalUAH int64
 	PurchaseUAH  int64
+	// MovedUAH — лоти портфеля, переведені в резерв.
+	MovedUAH int64
 	// OutsideUAH — у подушку й цілі, нетто.
 	OutsideUAH int64
 	Rows       []FlowEvent
 }
 
-// ContribUAH — внесено в інструменти нетто: покупки мінус виплати й
-// виходи. Не поле, а вираз: збережене поле можна забути оновити.
-func (c cashSummary) ContribUAH() int64 { return -(c.IncomeUAH + c.PrincipalUAH + c.PurchaseUAH) }
+// ContribUAH — внесено в інструменти нетто: покупки мінус виплати, виходи й
+// переведене в резерв. Не поле, а вираз: збережене поле можна забути оновити.
+func (c cashSummary) ContribUAH() int64 {
+	return -(c.IncomeUAH + c.PrincipalUAH + c.PurchaseUAH + c.MovedUAH)
+}
 
 // OwnUAH — свої гроші за проміжок: інструменти плюс подушка й цілі. Те
 // саме означення, що в плитки «Цей місяць» (state_month.go).
@@ -407,6 +420,8 @@ func SummarizeCash(events []FlowEvent, from, to domain.Date) cashSummary {
 			}
 		case FlowPurchase:
 			out.PurchaseUAH += e.UAH
+		case FlowMoved:
+			out.MovedUAH += e.UAH
 		case FlowOutside:
 			out.OutsideUAH += e.UAH
 		}

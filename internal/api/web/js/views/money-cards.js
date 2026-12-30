@@ -682,23 +682,25 @@ export function wireImport(ctx, main) {
 // Питання «по операціях не видно, як і куди я перевклав» — це запит на
 // звіт про рух, а не на прив'язку купона до покупки. Рахунків застосунок
 // не веде (ревізія 2026-10-03), тож тотожність тепер на межі інструмента:
-// куплено − виплати й виходи = внесено в інструменти; плюс подушка й цілі
-// — своїх разом. Те саме означення, що в плитки «Цей місяць».
+// куплено − виплати − переведене в резерв = внесено в інструменти; плюс
+// подушка й цілі — своїх разом. Те саме означення, що в плитки «Цей місяць».
 //
 // Таблиця — виписка (.ledger): дві колонки, підпис і сума; на всю ширину
 // main сума відʼїжджала б від статті на пів монітора.
 export function flowHTML(f) {
   if (!f) return "";
-  // Рядки виписки — дані, а не розмітка: підпис, число і знак перед ним.
-  // Знак тут не арифметика, а НАПРЯМ.
+  // Рядки виписки — дані, а не розмітка: підпис і число з тим знаком, з яким
+  // воно входить у підсумок. Знак друкується З ЧИСЛА, а не літералом біля
+  // модуля: місяць, у якому продано більше, ніж куплено, інакше показує
+  // «Куплено» додатним, і виписка не сходиться.
+  const signed = (v, plus = "") => (v < 0 ? "−" : v > 0 ? plus : "") + fmtUAH(Math.abs(v || 0));
   const lines = [
-    { label: "Куплено (мінус продажі)", uah: f.purchased_uah, sign: "" },
-    { label: "− надійшло доходу", uah: f.income_uah, sign: "−" },
-    f.principal_uah ? { label: "− повернуто тіла", uah: f.principal_uah, sign: "−" } : null,
-    { label: "= внесено в інструменти", uah: f.contributed_uah, sign: f.contributed_uah < 0 ? "−" : "" },
-    f.outside_uah
-      ? { label: "± у резерв і цілі", uah: f.outside_uah, sign: f.outside_uah > 0 ? "+" : "−" }
-      : null,
+    { label: "Куплено (мінус продажі)", uah: signed(f.purchased_uah) },
+    { label: "− надійшло доходу", uah: signed(-f.income_uah) },
+    f.principal_uah ? { label: "− повернуто тіла", uah: signed(-f.principal_uah) } : null,
+    f.moved_uah ? { label: "− переведено в резерв", uah: signed(-f.moved_uah) } : null,
+    { label: "= внесено в інструменти", uah: signed(f.contributed_uah) },
+    f.outside_uah ? { label: "± у резерв і цілі", uah: signed(f.outside_uah, "+") } : null,
   ].filter(Boolean);
   const detail = (f.rows || []).filter((r) => r.kind === "purchase" && r.uah < 0);
   return `<div class="card">
@@ -709,13 +711,11 @@ export function flowHTML(f) {
     cls: "ledger",
     cols: [
       { key: "label", label: "Стаття", cell: (r) => r.label },
-      { key: "uah", label: "Сума", num: true,
-        cell: (r) => r.sign + fmtUAH(Math.abs(r.uah || 0)) },
+      { key: "uah", label: "Сума", num: true, cell: (r) => r.uah },
     ],
     rows: lines,
     caption: `Рух грошей ${esc(f.from)} — ${esc(f.to)}: стаття й сума`,
-    foot: [{ cell: "= своїх разом" }, {
-      cell: (f.own_uah < 0 ? "−" : "") + fmtUAH(Math.abs(f.own_uah || 0)), num: true }],
+    foot: [{ cell: "= своїх разом" }, { cell: signed(f.own_uah), num: true }],
   })}
     ${detail.length ? `<details class="disclosure" data-fold="flowbuys">
       <summary>Куди пішли<span class="hint">${detail.length} ${

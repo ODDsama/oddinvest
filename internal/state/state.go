@@ -268,6 +268,9 @@ type Doc struct {
 	// «Року» (cashflow.go), тільки з іншим порядком округлення.
 	MonthOutsideUAH     Money `json:"month_outside_uah,omitzero"`
 	MonthContributedUAH Money `json:"month_contributed_uah,omitzero"`
+	// MonthMovedUAH — лоти портфеля, переведені цього місяця в резерв: у
+	// першому вони плюсом, у другому мінусом.
+	MonthMovedUAH Money `json:"month_moved_uah,omitzero"`
 	// MonthTargetUAH — «бракує»: скільки до мети НЕ ВИСТАЧАЄ понад план доходу.
 	// Не «треба» (його дає MonthNeed) — міряти ним внесене не можна.
 	MonthTargetUAH Money `json:"month_target_uah"`

@@ -1178,6 +1178,11 @@
       "type": "number",
       "description": "Решта внесеного — нетто інструментів (покупки мінус виплати й виходи). month_deposited_uah = month_contributed_uah + month_outside_uah за побудовою: друге виводиться відніманням, а не окремим проходом (адитивне поле)"
     },
+    "month_moved_uah": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Папери портфеля, переведені цього місяця в резерв: у month_outside_uah вони плюсом, у month_contributed_uah мінусом, нових грошей у них немає (адитивне поле)"
+    },
     "accrued_uah": {
       "type": "number",
       "description": "Накопичений купонний дохід на сьогодні, грн-екв. (адитивне поле)"

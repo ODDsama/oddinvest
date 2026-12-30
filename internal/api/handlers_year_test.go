@@ -73,7 +73,7 @@ func TestYearMoneyAgreesWithMonthsAndDays(t *testing.T) {
 	for _, d := range got.Days {
 		contrib += d.OutsideUAH.Major()
 		received += d.ReceivedUAH.Major()
-		purchase -= d.PurchaseUAH.Major()
+		purchase += d.PurchaseUAH.Major()
 		if d.Lvl < 1 || d.Lvl > 4 {
 			t.Errorf("%s: рівень %d поза 1..4", d.Date, d.Lvl)
 		}
