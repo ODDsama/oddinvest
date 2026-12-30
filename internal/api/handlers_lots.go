@@ -33,6 +33,9 @@ type lotJSON struct {
 	ReserveSince string `json:"reserve_since,omitempty"`
 	// FromReserve — з якого місця резерву взято гроші; порожньо — за нові.
 	FromReserve string `json:"from_reserve,omitempty"`
+	// Maturity — погашення паперу за довідником. У проданого чи погашеного
+	// позиції вже немає, тож спитати про дату більше нема в кого.
+	Maturity string `json:"maturity,omitempty"`
 }
 
 type lotReq struct {
@@ -268,11 +271,20 @@ func (s *Server) handleListLots(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	isins := make([]string, 0, len(lots))
+	for _, l := range lots {
+		isins = append(isins, l.ISIN)
+	}
+	bonds, err := s.st.BondsFor(r.Context(), isins)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	out := make([]lotJSON, 0, len(lots))
 	for _, l := range lots {
 		out = append(out, lotJSON{l.ID, l.ISIN, l.Qty, domain.RemainingQtyNow(l, sales),
 			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve, string(l.ReserveSince),
-			spent[spendKey{lot: l.ID}]})
+			spent[spendKey{lot: l.ID}], string(bonds[l.ISIN].Maturity)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

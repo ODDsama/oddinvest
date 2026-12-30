@@ -3,10 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 )
@@ -61,6 +63,64 @@ func TestUpdateDepositTopup(t *testing.T) {
 	}
 	if resp, _ = do(t, "DELETE", bad, ""); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("видалення чужого поповнення мало дати 404, маємо %d", resp.StatusCode)
+	}
+}
+
+// TestTermDepositMatured — погашений вклад не позиція: його тіла в капіталі
+// вже немає, і список мусить сказати це тим самим правилом, що й капітал.
+func TestTermDepositMatured(t *testing.T) {
+	srv, _ := testServer(t)
+	today := domain.NewDate(time.Now())
+	matured := func() map[string]bool {
+		t.Helper()
+		var rows []struct {
+			Bank    string `json:"bank"`
+			Matured bool   `json:"matured"`
+		}
+		_, b := do(t, "GET", srv.URL+"/api/term-deposits", "")
+		if err := json.Unmarshal([]byte(b), &rows); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, r := range rows {
+			out[r.Bank] = r.Matured
+		}
+		return out
+	}
+	id := ""
+	for bank, on := range map[string]domain.Date{"учора": today.AddDays(-1), "сьогодні": today, "завтра": today.AddDays(1)} {
+		resp, b := do(t, "POST", srv.URL+"/api/term-deposits", fmt.Sprintf(
+			`{"bank":%q,"currency":"UAH","principal":"1000.00","rate_pct":"10","open_date":%q,"maturity_date":%q,"payout":"end"}`,
+			bank, on.AddDays(-90), on))
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("вклад: %d %s", resp.StatusCode, b)
+		}
+		if on == today {
+			id = strings.Trim(strings.TrimPrefix(strings.TrimSpace(b), `{"id":`), "}")
+		}
+	}
+	if got := matured(); !got["учора"] || got["сьогодні"] || got["завтра"] {
+		t.Errorf("погашені за датою: %v", got)
+	}
+	if resp, b := do(t, "POST", srv.URL+"/api/payments/status",
+		fmt.Sprintf(`{"isin":"deposit:%s","pay_date":%q,"status":"received"}`, id, today)); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("позначка: %d %s", resp.StatusCode, b)
+	}
+	if got := matured(); !got["сьогодні"] || got["завтра"] {
+		t.Errorf("погашені після позначки «Отримано»: %v", got)
+	}
+}
+
+// TestLotsCarryMaturity — дата погашення їде з лотом: у паперу, якого вже
+// немає, позиції немає, і сказати, коли він скінчився, більше нікому.
+func TestLotsCarryMaturity(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	if resp, b := do(t, "POST", srv.URL+"/api/lots", seedLot(1, "1000.00")); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("лот: %d %s", resp.StatusCode, b)
+	}
+	if _, b := do(t, "GET", srv.URL+"/api/lots", ""); !strings.Contains(b, `"maturity":"`+string(seedMaturity())+`"`) {
+		t.Errorf("лот без дати погашення: %s", b)
 	}
 }
 

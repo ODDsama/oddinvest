@@ -7,7 +7,7 @@
 // частина капіталу, і питання «що я маю» без нього неповне.
 
 import {
-  esc, curSym, dayMonth, pct, daysUntil,
+  esc, curSym, dayMonth, pct, daysUntil, plural,
   uah2 as fmtUAH, money as fmtMoney,
 } from "../format.js";
 import { PAYOUT_LABEL, bondLabel } from "../constants.js";
@@ -19,10 +19,10 @@ import { routeFor } from "../routes.js";
 import { fundTable, setFundOps, wireFundOps } from "../fund-ops.js";
 import { npfDetailHTML, setNPF, wireNPF } from "../npf.js";
 import { isOpen, remember } from "../uistate.js";
-import { wireDisclosures } from "../disclosure.js";
+import { disclosure, wireDisclosures } from "../disclosure.js";
 import { wireBonds } from "./bonds.js";
 import { setQuotes, quotesBarHTML, quotesTableHTML, wireQuotes } from "../quotes.js";
-import { wireDeposits, topupFormHTML, closeFormHTML, depositName } from "./deposits.js";
+import { wireDeposits, topupFormHTML, closeFormHTML, depositName, goneDepositHTML } from "./deposits.js";
 
 
 const POS_COLS = 7;
@@ -63,7 +63,9 @@ export const valuedOnHTML = (p) => (p.valued_on
 const reserveQtyText = (p) => (!p.reserve_qty ? ""
   : p.reserve_qty === p.qty ? " · у резерві" : ` · з них ${p.reserve_qty} у резерві`);
 
-function bondDetailHTML(p, lots, sales) {
+/** Лоти й продажі паперу. gone — папера вже немає: непродане в лоті тоді не
+ *  залишок, а те, що погасили; у проданого цілком такого немає. */
+function bondDetailHTML(p, lots, sales, gone = false) {
   const myLots = lots.filter((l) => l.isin === p.isin);
   const mySales = sales.filter((s) => s.isin === p.isin);
   const next = p.next_pay_date
@@ -75,7 +77,8 @@ function bondDetailHTML(p, lots, sales) {
     cols: [
       { key: "id", label: "ID", cell: (l) => String(l.id) },
       { key: "qty", label: "К-сть", num: true, cell: (l) => String(l.qty) },
-      { key: "remaining", label: "Залишок", num: true, cell: (l) => String(l.remaining) },
+      ...(gone && !myLots.some((l) => l.remaining > 0) ? [] : [
+        { key: "remaining", label: gone ? "Погашено" : "Залишок", num: true, cell: (l) => String(l.remaining) }]),
       { key: "price", label: "Ціна", num: true, cell: (l) => fmtMoney(l.price_per_bond) },
       { key: "fee", label: "Комісія", num: true, prio: 3, cell: (l) => fmtMoney(l.fee) },
       { key: "buy_date", label: "Куплено", cell: (l) => esc(l.buy_date) },
@@ -91,7 +94,7 @@ function bondDetailHTML(p, lots, sales) {
         fmtMoney(l.price_per_bond)}` }),
     ],
     rows: myLots,
-    caption: `Лоти ${esc(p.isin)}: кількість, залишок, ціна, комісія, дата, брокер`,
+    caption: `Лоти ${esc(p.isin)}: кількість, ціна, комісія, дата, брокер`,
   }) : "";
 
   // Продажі правляться НА МІСЦІ — чому саме так, написано у bonds.js біля
@@ -126,8 +129,8 @@ function bondDetailHTML(p, lots, sales) {
   }) : "";
   // Ціни продавців — під лотами: спершу «що я маю», далі «почім це
   // зараз». Зворотний порядок ставив би чуже число поперед власного
-  // факту.
-  return next + lotsTbl + salesTbl + quotesTableHTML(p.isin, p.currency);
+  // факту. У папера, якого вже немає, питання «почім зараз» не стоїть.
+  return next + lotsTbl + salesTbl + (gone ? "" : quotesTableHTML(p.isin, p.currency));
 }
 
 function fundDetailHTML(ctx, f) {
@@ -171,16 +174,11 @@ function fundDetailHTML(ctx, f) {
   ], "Купівель ще немає.", (o) => o.fund === f.fund)}`;
 }
 
-function depositDetailHTML(d) {
+// Ім'я ресурсу з номером вкладу: поповнення — вкладений ресурс, і на
+// сторінці таких таблиць стільки ж, скільки вкладів.
+function topupsHTML(d) {
   const topups = d.topups || [];
-  // Поповнення дозволяємо лише позначеному вкладу, а розірвання — будь-
-  // якому: закрити достроково можна який завгодно.
-  const topupForm = d.replenishable
-    ? `<h4>Поповнити</h4>` + topupFormHTML(null, d) : "";
-
-  // Ім'я ресурсу з номером вкладу: поповнення — вкладений ресурс, і на
-  // сторінці таких таблиць стільки ж, скільки вкладів.
-  const topupsTbl = topups.length ? `<h4 class="mt">Поповнення</h4>` + opsGrid({
+  return topups.length ? `<h4 class="mt">Поповнення</h4>` + opsGrid({
     cols: [
       { key: "date", label: "Дата", cls: "muted", cell: (t) => esc(t.date) },
       { key: "amount", label: "Сума", num: true, cell: (t) => fmtMoney(t.amount) },
@@ -189,10 +187,48 @@ function depositDetailHTML(d) {
     rows: topups,
     caption: `Поповнення вкладу #${d.id}: дата, сума`,
   }) : "";
+}
 
-  return `${topupForm}${topupsTbl}
+function depositDetailHTML(d) {
+  // Поповнення дозволяємо лише позначеному вкладу, а розірвання — будь-
+  // якому: закрити достроково можна який завгодно. І погашеному теж:
+  // записують його часто вже після того, як минув строк.
+  const topupForm = d.replenishable
+    ? `<h4>Поповнити</h4>` + topupFormHTML(null, d) : "";
+  return `${topupForm}${topupsHTML(d)}
     <h4 class="mt">Розірвати достроково</h4>
     ${closeFormHTML(null, d)}`;
+}
+
+const depositGone = (d) => !!(d.closed_date || d.matured);
+
+/** Продане, погашене й розірване — згорнутим блоком під позиціями; немає
+ *  такого — немає й блока.
+ *
+ *  Усередині ті самі деталі, що стояли в живій позиції, тож лот, продаж і
+ *  поповнення правляться тими самими кнопками. Правка може й повернути її:
+ *  скасований продаж — і папір знову в таблиці вище. */
+export function goneHTML(positions, lots, sales, deposits) {
+  const held = new Set(positions.map((p) => p.isin));
+  const items = [...new Set(lots.map((l) => l.isin))].filter((isin) => !held.has(isin)).map((isin) => {
+    const redeemed = lots.find((l) => l.isin === isin && l.remaining > 0);
+    return {
+      key: "bond:" + isin, pill: kindPill("bond", bondLabel(isin)), name: isin,
+      how: redeemed ? "погашено" : "продано",
+      on: redeemed ? redeemed.maturity
+        : sales.filter((s) => s.isin === isin).map((s) => s.sale_date).sort().pop(),
+      detail: bondDetailHTML({ isin }, lots, sales, true),
+    };
+  }).concat(deposits.filter(depositGone).map((d) => ({
+    key: "deposit:" + d.id, pill: kindPill("deposit"), name: d.bank || "—",
+    how: d.closed_date ? "розірвано" : "погашено", on: d.closed_date || d.maturity_date,
+    detail: goneDepositHTML(d) + (d.closed_date ? topupsHTML(d) : depositDetailHTML(d)),
+  }))).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
+  if (!items.length) return "";
+  return `<div class="card">${disclosure("gone", "Продані й погашені",
+    items.map((it) => disclosure(esc(it.key), `${it.pill} ${esc(it.name)}`, it.detail,
+      `${it.how} ${dayMonth(it.on)}`)).join(""),
+    `${items.length} ${plural(items.length, "позиція", "позиції", "позицій")}`)}</div>`;
 }
 
 // Усі сутності зводяться до одного вигляду рядка. sortBy — вкладене
@@ -271,7 +307,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
       };
     });
 
-  const deps = deposits.filter((d) => !d.closed_date).map((d) => {
+  const deps = deposits.filter((d) => !depositGone(d)).map((d) => {
     const topups = (d.topups || []).length;
     return {
       key: "deposit:" + d.id, kind: "deposit",

@@ -220,9 +220,13 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 		TaxByLaw     bool             `json:"tax_by_law,omitempty"`
 		ClosedDate   string           `json:"closed_date,omitempty"`
 		ClosedAmount engine.MoneyJSON `json:"closed_amount,omitempty"`
-		Note         string           `json:"note,omitempty"`
-		FromReserve  string           `json:"from_reserve,omitempty"`
-		Topups       []topupJSON      `json:"topups,omitempty"`
+		// Matured — тіло вже повернулось: строк минув, або погашення
+		// позначене «Отримано» в сам його день. Грошей у вкладі немає (так
+		// само рахує капітал), тож немає його й серед позицій.
+		Matured     bool        `json:"matured,omitempty"`
+		Note        string      `json:"note,omitempty"`
+		FromReserve string      `json:"from_reserve,omitempty"`
+		Topups      []topupJSON `json:"topups,omitempty"`
 		// NetPct — ставка після податку, але ДО знецінення: номінальний
 		// двійник до RealPct. Поруч уже є RatePct, але це ставка з
 		// договору, до податку, і показувати її як «номінальну дохідність»
@@ -242,6 +246,11 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 	deval := s.Devaluation(r.Context())
 	rc := s.NewRateContext(r.Context(), deval)
 	today := domain.NewDate(time.Now())
+	arrived, err := s.Arrived(r.Context(), today)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	// Імена цілей одним запитом на всю таблицю: цілей одиниці, а запит на
 	// кожен рядок був би N звернень на один екран.
 	goalNames := map[int64]string{}
@@ -279,6 +288,7 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 			TaxByLaw:      d.TaxBP == domain.TaxBPByLaw,
 			ClosedDate:    string(d.ClosedDate),
 			ClosedAmount:  engine.ToMoneyJSON(money.New(d.ClosedAmount, d.Currency)),
+			Matured:       arrived(d.SyntheticISIN(), d.MaturityDate),
 			Note:          d.Note, Topups: tj,
 			FromReserve: spent[spendKey{dep: d.ID}],
 		}

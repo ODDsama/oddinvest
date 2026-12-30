@@ -3,7 +3,7 @@
 // «Установа», а не «Банк»: сюди ж лягає роздрібна корпоративна облігація
 // (NovaPay), і емітент у неї не банк. Довід — у шапці domain/deposit.go.
 
-import { esc, plural, dayMonth, money as fmtMoney } from "../format.js";
+import { esc, dayMonth, money as fmtMoney } from "../format.js";
 import { onSubmit } from "../forms.js";
 import {
   money as moneyField, pct as pctField, date as dateField,
@@ -12,7 +12,6 @@ import {
 import { refSelect, refValue, wireRefs } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { opsGrid, actionsCol } from "../grid.js";
-import { disclosure } from "../disclosure.js";
 import { PAYOUT_LABEL } from "../constants.js";
 import { reserveCashField, reserveCashBody, reserveCashGone, wireReserveCash } from "./money-cards.js";
 
@@ -188,25 +187,28 @@ export function closeFormHTML(ctx, d) {
   });
 }
 
-// Розірвані вклади — вже не позиція, а історія: згорнуто.
-export function closedDepositsHTML(ctx, deposits) {
-  const closed = deposits.filter((d) => d.closed_date);
-  if (!closed.length) return "";
-  return `<div class="card">${disclosure("closeddep", "Закриті достроково", opsGrid({
+/** Сам запис вкладу, якого вже немає, — розірваного або погашеного. */
+export function goneDepositHTML(dep) {
+  return opsGrid({
     cols: [
-      { key: "bank", label: "Установа", cell: (d) => esc(d.bank || "—") },
       { key: "principal", label: "Тіло", num: true, cell: (d) => fmtMoney(d.principal) },
-      { key: "closed_date", label: "Розірвано", cell: (d) => esc(d.closed_date) },
-      { key: "closed_amount", label: "Отримано", num: true, cell: (d) => fmtMoney(d.closed_amount) },
-      // Власний ресурс, а не "term-deposits": правка тут — САМЕ розірвання
-      // (дата й отримана сума), а не повна форма вкладу. Доти правки не
-      // було зовсім, і одруківку в отриманій сумі виправляли лише
-      // видаленням вкладу разом з усією його історією.
-      actionsCol("closed-deposits", { label: (d) => "закритий " + depositName(d) }),
+      { key: "open_date", label: "Відкрито", cell: (d) => esc(d.open_date) },
+      ...(dep.closed_date ? [
+        { key: "closed_date", label: "Розірвано", cell: (d) => esc(d.closed_date) },
+        { key: "closed_amount", label: "Отримано", num: true, cell: (d) => fmtMoney(d.closed_amount) },
+        // Власний ресурс, а не "term-deposits": правка тут — САМЕ розірвання
+        // (дата й отримана сума), а не повна форма вкладу. Доти правки не
+        // було зовсім, і одруківку в отриманій сумі виправляли лише
+        // видаленням вкладу разом з усією його історією.
+        actionsCol("closed-deposits", { label: (d) => "закритий " + depositName(d) }),
+      ] : [
+        { key: "maturity_date", label: "Погашено", cell: (d) => esc(d.maturity_date) },
+        actionsCol("term-deposits", { label: depositName }),
+      ]),
     ],
-    rows: closed,
-    caption: "Закриті достроково вклади: банк, тіло, дата розірвання, отримано",
-  }), `${closed.length} ${plural(closed.length, "вклад", "вклади", "вкладів")}`)}</div>`;
+    rows: [dep],
+    caption: `Вклад ${esc(dep.bank || "")}, якого вже немає: тіло й дати`,
+  });
 }
 
 

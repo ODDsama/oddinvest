@@ -151,7 +151,7 @@ export function portfolioRows(ctx, d) {
   );
   // Резервні вклади — під рядком «Резерв», а не тут: у двох групах ті самі
   // гроші стояли б двічі.
-  const open = (d.deposits || []).filter((t) => !t.closed_date);
+  const open = (d.deposits || []).filter((t) => !t.closed_date && !t.matured);
   out.push(...open.filter((t) => !t.is_reserve).map((t) => deposit(t, "deposit")));
 
   const res = s.reserve;

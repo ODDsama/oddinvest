@@ -24,7 +24,7 @@ import { wireCrud } from "../crud.js";
 import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
 import { bondBuyFormHTML } from "./bonds.js";
-import { depositFormHTML, closedDepositsHTML } from "./deposits.js";
+import { depositFormHTML } from "./deposits.js";
 import {
   reserveFormHTML, reserveFields, reserveBody, taxHTML, taxYears, TAX_KEY, importHTML, wireImport,
   fxWindowHTML,
@@ -33,7 +33,7 @@ import { setFundOps, wireFundOps, fundStatementHTML, fundOpFormHTML } from "../f
 import { pref, setPref } from "../uistate.js";
 import { goalCreateFormHTML, goalFields, goalBody } from "./goals.js";
 import {
-  positionsTableHTML, loadPositionsData, wirePositionRows,
+  positionsTableHTML, goneHTML, loadPositionsData, wirePositionRows,
 } from "./positions.js";
 import {
   yieldTilesHTML, yieldMixCard,
@@ -66,23 +66,18 @@ export const year = yearView;
 /** Усе разом: та сама таблиця, що й була, з плитками дохідностей над нею.
  *  Єдина панель, де види стоять поруч і порівнюються.
  *
- *  ЖУРНАЛ ЗАКРИТИХ ВКЛАДІВ СТОЇТЬ САМЕ ТУТ, і це переїзд, а не новина.
- *  Доти він жив на сторінці виду «Вклади», під таблицею живих. Сторінки
- *  виду більше немає, а рядка в майстер-списку закритий вклад не має за
- *  визначенням — він уже не позиція. Лишити його там, де він був,
- *  означало б викинути його зовсім; покласти в рядок якогось живого
- *  вкладу — приписати одному вкладу історію іншого.
- *
- *  «Позиції» — те місце, куди приходять із питанням «а де той вклад,
- *  що я розірвав»: тут стоїть усе, що в портфелі є, і згорнутою секцією
- *  внизу — те, чого вже немає. */
+ *  ТЕ, ЧОГО ВЖЕ НЕМАЄ, СТОЇТЬ САМЕ ТУТ: рядка в майстер-списку проданий
+ *  папір чи погашений вклад не має за визначенням — він уже не позиція, —
+ *  а записи під ним лишились, і описка в них досі міняє податки, рік і
+ *  дохідність. Сюди приходять із питанням «а де той папір, що я продав»:
+ *  тут усе, що в портфелі є, і згорнутою секцією внизу — чого вже немає. */
 export async function positions(ctx, main) {
   const d = ctx.positions || await loadPositionsData(ctx);
   main.innerHTML = `
     ${yieldTilesHTML(ctx)}
     ${yieldMixCard(ctx)}
     ${positionsTableHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}
-    ${closedDepositsHTML(ctx, d.deposits || [])}`;
+    ${goneHTML(d.positions, d.lots, d.sales, d.deposits)}`;
   wirePositionRows(ctx, main, d);
   wireDisclosures(main);
 }
