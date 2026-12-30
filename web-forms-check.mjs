@@ -16,7 +16,7 @@ import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { fundPricePanelHTML } from "./internal/api/web/js/fund-prices.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
-import { wireLotCash } from "./internal/api/web/js/views/bonds.js";
+import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
@@ -381,6 +381,14 @@ class Select {
 }
 if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спершу візьме гроші погашеного")) {
   bad.push("зняття: питання обіцяє «нові гроші» й запису резерву, який спершу візьме погашене");
+}
+
+// --- курс брокера ---
+// Для гривневого паперу поле сховане: вписане в ньому раніше не мусить їхати в запит.
+for (const [cur, want] of [["USD", "44.5"], ["", "44.5"], ["UAH", ""]]) {
+  const elements = { rate: { value: "44.5" }, currency: { value: cur } };
+  const form = new Proxy({ elements }, { get: (t, k) => t[k] || elements[k] || { value: "" } });
+  same(`курс лота, валюта «${cur}»`, lotBody(form).rate, want);
 }
 
 // --- підписи ---
