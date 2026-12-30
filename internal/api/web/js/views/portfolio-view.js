@@ -77,7 +77,7 @@ export async function positions(ctx, main) {
     ${yieldTilesHTML(ctx)}
     ${yieldMixCard(ctx)}
     ${positionsTableHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}
-    ${goneHTML(d.positions, d.lots, d.sales, d.deposits)}`;
+    ${goneHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}`;
   wirePositionRows(ctx, main, d);
   wireDisclosures(main);
 }

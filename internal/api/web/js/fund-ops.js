@@ -36,19 +36,33 @@ export function setFundOps(ops) { fundOps = ops || []; }
 //
 // Форма кожного розділу працює і на «додати», і на «виправити»:
 // прихований id перемикає POST на PUT, і другого набору полів не треба.
-// Спільні будівельники таблиць операцій фонду: «Портфель» показує
-// позиції й лоти, «Імпорт» — продажі й дивіденди. Одна реалізація на
-// двох, бо дві копії однієї таблиці рано чи пізно розходяться.
-// filter — необов'язковий: «Портфель» показує лоти ОДНОГО фонду в рядку
-// його позиції, «Імпорт» — усі.
+// Спільний будівельник таблиць операцій фонду: «Портфель» показує все про
+// ОДИН фонд (filter), «Імпорт» — продажі й дивіденди всіх. Одна реалізація
+// на двох, бо дві копії однієї таблиці рано чи пізно розходяться.
 //
-// cols — СЕРЕДНІ колонки, ті, що різняться від виду до виду: у купівлі це
+// COLS — СЕРЕДНІ колонки, ті, що різняться від виду до виду: у купівлі це
 // кількість, ціна й сплачено, у дивіденда — нараховано, податок і чистими.
 // Обрамлення (номер, фонд, дата, брокер, нотатка, дії) однакове в усіх
-// трьох, тож і описане тут один раз. Доти виклик передавав шматок
-// <thead> рядком і окремо функцію клітинок, і тримати їх у злагоді мусив
-// сам викликач — розійшлись би вони тихо, зсувом на одну колонку.
-export function fundTable(ctx, kind, cols, empty, filter) {
+// трьох, тож і описане в самій таблиці один раз.
+const QTY_COLS = [
+  { key: "qty", label: "К-сть", num: true, cell: (o) => String(o.qty) },
+  { key: "price", label: "Ціна", num: true, cell: (o, c) => c.price(o) },
+];
+const TAX_COL = { key: "tax", label: "Податок", num: true, cell: (o, c) => c.tax(o) };
+const COLS = {
+  buy: [...QTY_COLS,
+    { key: "amount", label: "Сплачено", num: true, cell: (o, c) => c.money(o.amount) }],
+  sell: [...QTY_COLS,
+    { key: "amount", label: "Отримано", num: true, cell: (o, c) => c.money(o.amount) }, TAX_COL],
+  dividend: [
+    { key: "amount", label: "Нараховано", num: true, cell: (o, c) => c.money(o.amount) }, TAX_COL,
+    { key: "net", label: "Чистими", num: true,
+      cell: (o) => fmtCur(Number(o.amount.amount) - Number((o.tax || {}).amount || 0),
+        curSym(o.amount.currency)) },
+  ],
+};
+
+export function fundTable(ctx, kind, empty, filter) {
   const ops = fundOps || [];
   const money = (m) => (m ? fmtCur(m.amount, m.currency) : "—");
   // Найновіші зверху: дивишся майже завжди на щойно імпортоване.
@@ -63,8 +77,10 @@ export function fundTable(ctx, kind, cols, empty, filter) {
   return opsGrid({
     cols: [
       { key: "id", label: "ID", num: true, prio: 3, cell: (o) => String(o.id) },
-      { key: "fund", label: "Фонд", cell: (o) => esc(o.fund) },
-      ...cols.map((c) => ({ ...c, cell: (o) => c.cell(o, cellFmt) })),
+      // На сторінці одного фонду назва вже стоїть над таблицею, а на
+      // телефоні саме вона виштовхувала ✎ і ✕ за край.
+      ...(filter ? [] : [{ key: "fund", label: "Фонд", cell: (o) => esc(o.fund) }]),
+      ...COLS[kind].map((c) => ({ ...c, cell: (o) => c.cell(o, cellFmt) })),
       { key: "date", label: "Дата", cell: (o) => esc(o.date) },
       { key: "broker", label: "Брокер", prio: 3, cell: (o) => esc(o.broker || "") },
       { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (o) => esc(o.note || "") },
@@ -73,7 +89,7 @@ export function fundTable(ctx, kind, cols, empty, filter) {
       }),
     ],
     rows,
-    caption: `Операції з сертифікатами (${FUND_KIND[kind] || kind}): фонд, дата, суми`,
+    caption: `Операції з сертифікатами (${FUND_KIND[kind] || kind}): дата, суми`,
     empty,
   });
 }
@@ -171,6 +187,10 @@ export function fundLastBroker(fund) {
   return ops.length ? ops[ops.length - 1].broker : "";
 }
 
+/** День останнього продажу фонду: у розпроданого це день, коли він скінчився. */
+export const fundSoldOn = (fund) => (fundOps || [])
+  .filter((o) => o.fund === fund && o.kind === "sell").map((o) => o.date).sort().pop() || "";
+
 export const fundOpBody = (f) => ({
   fund: refValue(f, "fund"),
   kind: f.kind.value,
@@ -188,21 +208,10 @@ export function fundStatementHTML(ctx) {
   if (!(fundOps || []).length) return "";
   return `<div class="card"><h2>Продажі сертифікатів</h2>
       <div class="note">Що принесла виписка. Тут же ✎ і ✕, якщо принесла не те.</div>
-      ${fundTable(ctx, "sell", [
-    { key: "qty", label: "К-сть", num: true, cell: (o) => String(o.qty) },
-    { key: "price", label: "Ціна", num: true, cell: (o, c) => c.price(o) },
-    { key: "amount", label: "Отримано", num: true, cell: (o, c) => c.money(o.amount) },
-    { key: "tax", label: "Податок", num: true, cell: (o, c) => c.tax(o) },
-  ], "Продажів ще не було.")}
+      ${fundTable(ctx, "sell", "Продажів ще не було.")}
     </div>
     <div class="card"><h2>Дивіденди фондів</h2>
-      ${fundTable(ctx, "dividend", [
-    { key: "amount", label: "Нараховано", num: true, cell: (o, c) => c.money(o.amount) },
-    { key: "tax", label: "Податок", num: true, cell: (o, c) => c.tax(o) },
-    { key: "net", label: "Чистими", num: true,
-      cell: (o) => fmtCur(Number(o.amount.amount) - Number((o.tax || {}).amount || 0),
-        curSym(o.amount.currency)) },
-  ], "Дивідендів ще не було.")}
+      ${fundTable(ctx, "dividend", "Дивідендів ще не було.")}
     </div>`;
 }
 

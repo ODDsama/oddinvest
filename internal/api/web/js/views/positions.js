@@ -16,7 +16,7 @@ import { yieldPair, empty, kindPill } from "../components.js";
 import { opsGrid, actionsCol, rowActions } from "../grid.js";
 import { check as checkField } from "../fields.js";
 import { routeFor } from "../routes.js";
-import { fundTable, setFundOps, wireFundOps } from "../fund-ops.js";
+import { fundTable, fundSoldOn, setFundOps, wireFundOps } from "../fund-ops.js";
 import { npfDetailHTML, setNPF, wireNPF } from "../npf.js";
 import { isOpen, remember } from "../uistate.js";
 import { disclosure, wireDisclosures } from "../disclosure.js";
@@ -165,13 +165,12 @@ function fundDetailHTML(ctx, f) {
          = ${pct(f.expected_pct)} складних`
       : `фонд обіцяє ${pct(f.expected_pct)}`);
   }
+  const ops = (kind, title, none = "") => {
+    const table = fundTable(ctx, kind, none, (o) => o.fund === f.fund);
+    return table && `<h4 class="mt">${title}</h4>${table}`;
+  };
   return `<div class="sub">${bits.join(" · ")}</div>
-    <h4 class="mt">Лоти</h4>
-    ${fundTable(ctx, "buy", [
-    { key: "qty", label: "К-сть", num: true, cell: (o) => String(o.qty) },
-    { key: "price", label: "Ціна", num: true, cell: (o, c) => c.price(o) },
-    { key: "amount", label: "Сплачено", num: true, cell: (o, c) => c.money(o.amount) },
-  ], "Купівель ще немає.", (o) => o.fund === f.fund)}`;
+    ${ops("buy", "Лоти", "Купівель ще немає.")}${ops("sell", "Продажі")}${ops("dividend", "Дивіденди")}`;
 }
 
 // Ім'я ресурсу з номером вкладу: поповнення — вкладений ресурс, і на
@@ -201,6 +200,9 @@ function depositDetailHTML(d) {
 }
 
 const depositGone = (d) => !!(d.closed_date || d.matured);
+// Фонд із дірою в журналі розпроданим не є: він лишається на видноті саме
+// тому, що його числа неправильні.
+const fundGone = (f) => !(f.qty > 0 || f.short > 0);
 
 /** Продане, погашене й розірване — згорнутим блоком під позиціями; немає
  *  такого — немає й блока.
@@ -208,7 +210,7 @@ const depositGone = (d) => !!(d.closed_date || d.matured);
  *  Усередині ті самі деталі, що стояли в живій позиції, тож лот, продаж і
  *  поповнення правляться тими самими кнопками. Правка може й повернути її:
  *  скасований продаж — і папір знову в таблиці вище. */
-export function goneHTML(positions, lots, sales, deposits) {
+export function goneHTML(ctx, positions, lots, sales, deposits) {
   const held = new Set(positions.map((p) => p.isin));
   const items = [...new Set(lots.map((l) => l.isin))].filter((isin) => !held.has(isin)).map((isin) => {
     const redeemed = lots.find((l) => l.isin === isin && l.remaining > 0);
@@ -219,7 +221,10 @@ export function goneHTML(positions, lots, sales, deposits) {
         : sales.filter((s) => s.isin === isin).map((s) => s.sale_date).sort().pop(),
       detail: bondDetailHTML({ isin }, lots, sales, true),
     };
-  }).concat(deposits.filter(depositGone).map((d) => ({
+  }).concat(((ctx.summary || {}).funds || []).filter(fundGone).map((f) => ({
+    key: "fund:" + f.fund, pill: kindPill("fund"), name: f.fund,
+    how: "продано", on: fundSoldOn(f.fund), detail: fundDetailHTML(ctx, f),
+  })), deposits.filter(depositGone).map((d) => ({
     key: "deposit:" + d.id, pill: kindPill("deposit"), name: d.bank || "—",
     how: d.closed_date ? "розірвано" : "погашено", on: d.closed_date || d.maturity_date,
     detail: goneDepositHTML(d) + (d.closed_date ? topupsHTML(d) : depositDetailHTML(d)),
@@ -266,10 +271,10 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
   }));
 
   // Закритий фонд — не позиція: показувати «0 серт.» означає питати про
-  // те, чого вже немає. Виняток — фонд із дірою в журналі: він лишається
-  // на видноті саме тому, що його числа неправильні.
+  // те, чого вже немає. Але власна сторінка в нього є (рядок зліва), і на
+  // ній питають саме про нього — порожнеча там ховала б його операції.
   const funds = ((ctx.summary || {}).funds || [])
-    .filter((f) => f.qty > 0 || f.short > 0)
+    .filter((f) => only || !fundGone(f))
     .map((f) => {
       const pnl = f.market_value - f.cost_basis;
       // Клас, а не колір: знак прибутку — це СТАН, і називати його
