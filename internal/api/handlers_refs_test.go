@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -164,5 +165,30 @@ func TestFundCatalogEmptyPercentMeansUnset(t *testing.T) {
 	if got[0].ExpectedYieldBP != 0 || got[0].IncomeTaxBP != 0 {
 		t.Errorf("порожні відсотки дали %d/%d, очікували нулі",
 			got[0].ExpectedYieldBP, got[0].IncomeTaxBP)
+	}
+}
+
+// TestRenameToTakenNameSaysWhatToDo — зайнята назва відхиляється словами, а
+// не текстом SQLite: «UNIQUE constraint failed: brokers.portfolio_id,
+// brokers.name» людині не каже нічого, а дія тут одна — перенести записи.
+func TestRenameToTakenNameSaysWhatToDo(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	if _, err := st.AddBroker(ctx, "ПРУТ"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := st.AddBroker(ctx, "nord")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ПРУТ", "прут"} {
+		resp, out := do(t, "PUT", fmt.Sprintf("%s/api/brokers/%d", srv.URL, id),
+			fmt.Sprintf(`{"name":%q,"quote_source":""}`, name))
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%q: код %d, а не 400: %s", name, resp.StatusCode, out)
+		}
+		if !strings.Contains(out, "«ПРУТ» уже є") || strings.Contains(out, "UNIQUE") {
+			t.Errorf("%q: відмова не пояснює, що робити: %s", name, out)
+		}
 	}
 }

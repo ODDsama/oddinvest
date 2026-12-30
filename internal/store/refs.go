@@ -10,11 +10,87 @@ package store
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
 )
+
+// refName — рядок довідника для пошуку за назвою.
+type refName struct {
+	id   int64
+	name string
+}
+
+// refNames читає довідник для пошуку. ORDER BY id у запиті обов'язковий:
+// коли одна назва лежить у двох написаннях, третє мусить щоразу вести до
+// того самого рядка.
+func (s *Store) refNames(ctx context.Context, query string, args ...any) ([]refName, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []refName
+	for rows.Next() {
+		var r refName
+		if err := rows.Scan(&r.id, &r.name); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) brokerNames(ctx context.Context) ([]refName, error) {
+	return s.refNames(ctx, `SELECT id, name FROM brokers WHERE portfolio_id=? ORDER BY id`, s.pid)
+}
+
+func (s *Store) fundNames(ctx context.Context) ([]refName, error) {
+	return s.refNames(ctx, `SELECT id, name FROM funds ORDER BY id`)
+}
+
+// findRef — id рядка довідника за назвою, 0 — такого немає.
+//
+// Регістр не важить: «NORD», вписане замість «nord», заводило другого
+// брокера, і зведення по установах розпадалось надвоє. Порівнює Go, а не
+// SQL, бо NOCASE і LOWER у SQLite знають лише латинку, і «каштанбанк»
+// лишився б для них чужим «КаштанБанку».
+//
+// Точна назва — перша. У довіднику вже бувають обидва написання («прут» і
+// «ПРУТ»), і записи кожного мусять вести до свого.
+func findRef(refs []refName, name string) int64 {
+	var id int64
+	for _, r := range refs {
+		if r.name == name {
+			return r.id
+		}
+		if id == 0 && strings.EqualFold(r.name, name) {
+			id = r.id
+		}
+	}
+	return id
+}
+
+// refNameFree — чи можна дати рядкові id цю назву.
+//
+// Незмінена назва дозволена завжди: довідник зберігається рядком цілком, і
+// правка сусіднього поля приносить її разом із собою. Без цього «прут»
+// поруч із «ПРУТ» не можна було б навіть зіставити з джерелом цін.
+func refNameFree(refs []refName, id int64, name string) error {
+	taken := ""
+	for _, r := range refs {
+		if r.id == id && r.name == name {
+			return nil
+		}
+		if r.id != id && strings.EqualFold(r.name, name) {
+			taken = r.name
+		}
+	}
+	if taken != "" {
+		return fmt.Errorf("«%s» уже є: перенеси записи на нього й видали цей", taken)
+	}
+	return nil
+}
 
 // brokerRef повертає id брокера за назвою, заводячи його за потреби.
 //
@@ -28,19 +104,18 @@ func (s *Store) brokerRef(ctx context.Context, name string) (any, error) {
 	if name == "" {
 		return nil, nil
 	}
-	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM brokers WHERE portfolio_id=? AND name=?`, s.pid, name).Scan(&id)
-	switch {
-	case err == sql.ErrNoRows:
-		res, err := s.db.ExecContext(ctx, `INSERT INTO brokers(portfolio_id, name) VALUES(?,?)`, s.pid, name)
-		if err != nil {
-			return nil, err
-		}
-		return res.LastInsertId()
-	case err != nil:
+	refs, err := s.brokerNames(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return id, nil
+	if id := findRef(refs, name); id != 0 {
+		return id, nil
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO brokers(portfolio_id, name) VALUES(?,?)`, s.pid, name)
+	if err != nil {
+		return nil, err
+	}
+	return res.LastInsertId()
 }
 
 // fundRef повертає id фонду за назвою, заводячи його за потреби.
@@ -56,19 +131,18 @@ func (s *Store) fundRef(ctx context.Context, name, currency string) (int64, erro
 	if strings.TrimSpace(currency) == "" {
 		currency = "UAH"
 	}
-	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM funds WHERE name=?`, name).Scan(&id)
-	switch {
-	case err == sql.ErrNoRows:
-		res, err := s.db.ExecContext(ctx, `INSERT INTO funds(name, currency) VALUES(?,?)`, name, currency)
-		if err != nil {
-			return 0, err
-		}
-		return res.LastInsertId()
-	case err != nil:
+	refs, err := s.fundNames(ctx)
+	if err != nil {
 		return 0, err
 	}
-	return id, nil
+	if id := findRef(refs, name); id != 0 {
+		return id, nil
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO funds(name, currency) VALUES(?,?)`, name, currency)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // Broker — рядок довідника брокерів.
@@ -132,6 +206,13 @@ func (s *Store) RenameBroker(ctx context.Context, id int64, name string) error {
 	if name == "" {
 		return fmt.Errorf("вкажіть назву брокера")
 	}
+	refs, err := s.brokerNames(ctx)
+	if err != nil {
+		return err
+	}
+	if err := refNameFree(refs, id, name); err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx, `UPDATE brokers SET name=? WHERE id=? AND portfolio_id=?`, name, id, s.pid)
 	if err != nil {
 		return err
@@ -177,8 +258,12 @@ func (s *Store) SetBrokerEntry(ctx context.Context, id int64, entry string) erro
 // Брокера, якого немає, не заводить: файл без жодного рядка брокера не
 // створює, і вигадувати його тут було б побічним ефектом позначки.
 func (s *Store) MarkStatementBroker(ctx context.Context, name string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE brokers SET entry=? WHERE portfolio_id=? AND name=?`,
-		BrokerEntryStatement, s.pid, strings.TrimSpace(name))
+	refs, err := s.brokerNames(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE brokers SET entry=? WHERE portfolio_id=? AND id=?`,
+		BrokerEntryStatement, s.pid, findRef(refs, strings.TrimSpace(name)))
 	return err
 }
 
@@ -405,6 +490,13 @@ func (s *Store) RenameFund(ctx context.Context, id int64, f Fund) error {
 	// число, яке нічого не означає.
 	if f.YieldSimpleYears < 0 || f.YieldSimpleYears > 50 {
 		return fmt.Errorf("строк простої дохідності має бути від 1 до 50 років")
+	}
+	refs, err := s.fundNames(ctx)
+	if err != nil {
+		return err
+	}
+	if err := refNameFree(refs, id, name); err != nil {
+		return err
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE funds SET name=?, currency=?,
 		expected_yield_bp=?, expected_yield_currency=?, payout_day=?,
