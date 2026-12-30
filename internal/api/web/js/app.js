@@ -54,6 +54,9 @@ import * as plan from "./views/plan-view.js";
 import * as goals from "./views/goals.js";
 import { positionHistoryPane } from "./views/position-history.js";
 
+// Рядки, чий id — номер, а не назва: «4 більше немає в портфелі» не каже нічого.
+const NAMELESS = { deposit: "Цього вкладу", goal: "Цієї цілі" };
+
 // Знак: три квадрати, складені сходами. Один квадрат — один папір, і
 // саме так портфель і росте: по одному, коли назбиралось на наступний.
 // Три, а не чотири — це найменша кількість, яка вже показує напрямок.
@@ -1338,7 +1341,7 @@ export class OddInvestApp extends HTMLElement {
    *  Обидві поправки живуть тут, а не в parseRoute, з однієї причини:
    *  щоб їх зробити, треба знати РЯДКИ, а рядки приходять із даних.
    *  Маршрутизатор про дані нічого не знає й знати не повинен. */
-  _resolveItem(rows) {
+  _resolveItem(rows, warm) {
     const kind = markerKind(this._item);
     if (kind) {
       const hit = rows.find((r) => r.kind === kind);
@@ -1359,8 +1362,18 @@ export class OddInvestApp extends HTMLElement {
       // Закладка на папір, який продали, або на рахунок, який
       // перейменували. Мовчки підмінити його зведенням не можна: людина
       // прийшла за конкретною позицією і мусить дізнатись, що її немає.
-      this._toast(`«${this._item}» більше немає в списку`, false);
+      //
+      // Після запису (warm) вона прибрала її сама, і про це вже каже тост:
+      // червоне «немає» поверх зеленого «Продаж записано» читалось би як
+      // відмова.
+      if (!warm) {
+        const kind = kindOfItem(this._item);
+        this._toast(`${NAMELESS[kind] || this._ctx.key} більше немає в портфелі`, false);
+      }
       this._item = "all";
+      // Саме «Позиції», а не та сама панель зведення: «Записати» в нього —
+      // п'ять форм, і людина опинялась перед ними замість свого списку.
+      this._pane = "positions";
       return true;
     }
     return false;
@@ -1425,10 +1438,17 @@ export class OddInvestApp extends HTMLElement {
     // Розкриття маркера й підміна зниклого рядка міняють АДРЕСУ, тож
     // адресний рядок треба привести у відповідність — інакше «назад»
     // повернуло б на адресу, якої не існує.
-    if (this._resolveItem(this._allRows)) {
+    //
+    // Без зведення рядків немає зовсім, і «немає в портфелі» було б
+    // неправдою: про справжню причину скаже смуга нижче.
+    if (!broken && this._resolveItem(this._allRows, warm)) {
       const panes = panesFor(this._tab, this._item) || [];
       if (!panes.some((p) => p.key === this._pane)) this._pane = panes[0].key;
       window.location.replace(`#/${this._tab}/${seg(this._item)}/${this._pane}`);
+      // Це вже інша сторінка: зі своєю шапкою і згори.
+      warm = false;
+      this._place = undefined;
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
     this._paintHeader();

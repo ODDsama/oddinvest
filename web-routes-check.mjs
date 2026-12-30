@@ -219,6 +219,36 @@ for (const [name, tab, want] of [
 }
 
 // ---------------------------------------------------------------------
+// 6. Рядок, якого більше немає
+// ---------------------------------------------------------------------
+//
+// Повний продаж, розірвання вкладу й видалення цілі прибирають рядок, на
+// сторінці якого стоїть людина. Застосунок веде її в «Позиції», і червоний
+// тост тут означав би відмову в тому, що щойно записалось. А стара закладка
+// мусить сказати, чого немає, — назвою, а не внутрішнім кодом.
+let App;
+globalThis.HTMLElement = class {};
+globalThis.customElements = { get: () => undefined, define: (_, c) => { App = c; } };
+await import("./internal/api/web/js/app.js");
+for (const [item, warm, want] of [
+  ["bond:UA4000000001", true, ""],
+  ["bond:UA4000000001", false, "UA4000000001 більше немає в портфелі"],
+  ["fund:Inzhur OFFICE", false, "Inzhur OFFICE більше немає в портфелі"],
+  ["deposit:4", false, "Цього вкладу більше немає в портфелі"],
+  ["goal:2", false, "Цієї цілі більше немає в портфелі"],
+]) {
+  let said = "";
+  const app = Object.assign(Object.create(App.prototype),
+    { _tab: "portfolio", _item: item, _pane: "record", _toast: (m) => { said = m; } });
+  app._resolveItem([{ id: "all", kind: "all" }], warm);
+  const at = `${app._item}/${app._pane}`;
+  if (at !== "all/positions" || said !== want) {
+    bad.push(`зниклий рядок  ${item}${warm ? " після запису" : ""} → ${at}, тост «${said}»`
+      + `  — мало бути all/positions, «${want}»`);
+  }
+}
+
+// ---------------------------------------------------------------------
 
 console.log(`посилань у коді ${links.length}`
   + `, статичних адрес ${PATHS.size}, вкладок ${TABS.length}`);
