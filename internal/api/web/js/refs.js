@@ -160,6 +160,10 @@ const REFS = {
  *  першому ж збереженні. Той самий довід, що й у app.js:_brokerList, який
  *  бере об'єднання довідника з тим, що зустрічалось у лотах.
  *
+ *  Інший лише регістром — той самий запис: сервер шукає назви без нього, а
+ *  «Inzhur» і «inzhur» поруч читались би як два брокери. Точний збіг перший,
+ *  бо у старій базі тезки в довіднику бувають.
+ *
  *  items — дані для видів, які застосунок не тримає при собі (лот, вклад,
  *  потік). Для решти не передається. */
 export function refSelect(ctx, {
@@ -170,8 +174,10 @@ export function refSelect(ctx, {
   if (!spec) throw new Error("невідомий вид посилання: " + ref);
   const rows = spec.list(ctx, items);
   const withNew = allowNew == null ? spec.allowNew : allowNew;
-  const has = rows.some(([v]) => String(v) === String(value));
-  const all = (!has && value ? [[value, String(value)]] : []).concat(rows);
+  const low = (v) => String(v).toLowerCase();
+  const hit = rows.find(([v]) => String(v) === String(value)) || rows.find(([v]) => low(v) === low(value));
+  const picked = hit ? hit[0] : value;
+  const all = (!hit && value ? [[value, String(value)]] : []).concat(rows);
 
   // blank перекриває типовий підпис порожньої опції. Потрібне рівно там,
   // де порожньо означає не «не вказано», а щось змістовне: у формі купівлі
@@ -180,7 +186,7 @@ export function refSelect(ctx, {
   const blankLabel = blank == null ? spec.blank : blank;
   const opts = (blankLabel ? '<option value="">' + esc(blankLabel) + "</option>" : "")
     + all.map(([v, t, a]) => '<option value="' + esc(v) + '"'
-      + (String(v) === String(value) ? " selected" : "") + attrs(a) + ">"
+      + (String(v) === String(picked) ? " selected" : "") + attrs(a) + ">"
       + esc(t) + "</option>").join("")
     + (withNew ? '<option value="' + NEW + '">інший…</option>' : "");
 

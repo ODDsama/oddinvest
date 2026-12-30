@@ -13,6 +13,7 @@ import { inlineEdit } from "./internal/api/web/js/crud.js";
 import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
+import { refSelect } from "./internal/api/web/js/refs.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
@@ -211,6 +212,19 @@ const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) =
   openEdit(ctx, { title: "Лот", fields: "" }, () => ({ path: "lots/1", body: {} }));
   await refuse(editForm, save);
   if (focus !== save) bad.push("модалка: після «Скасувати» фокуса немає на кнопці");
+}
+
+// --- посилання на наявне ---
+// Джерело цін і довідник пишуть ту саму назву різним регістром; двох брокерів із
+// цього не виходить. А двоє тезок, які вже є в довіднику, — різні рядки.
+{
+  const ctx = ctxOf({}, { brokerList: () => ["Альфа", "альфа", "inzhur"] });
+  const list = (value) => [...refSelect(ctx, { name: "channel", ref: "broker", value })
+    .matchAll(/<option value="([^"]*)"( selected)?/g)].map((m) => m[1] + (m[2] ? "*" : "")).join(" ");
+  for (const [value, want] of [["Inzhur", " Альфа альфа inzhur* __new__"], ["альфа", " Альфа альфа* inzhur __new__"],
+    ["Старий", " Старий* Альфа альфа inzhur __new__"], ["", " Альфа альфа inzhur __new__"]]) {
+    same(`брокер «${value}» у списку`, list(value), want);
+  }
 }
 
 // --- підписи ---
