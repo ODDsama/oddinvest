@@ -156,15 +156,26 @@ func TestDebtTotalSkipsFreeInstallments(t *testing.T) {
 	if got := build(card, paid, free); got == nil || got.TotalUAH.Major() != 14_000 {
 		t.Errorf("під ставкою %+v, чекали 14 000: 5 000 картки й 9 000 розстрочки з комісією", got)
 	}
-	only := build(free)
-	if only == nil {
-		t.Fatal("блок боргу зник, хоч за розстрочкою ще платити")
+	// Комісія в договорі є, а не беруть її жодного разу: усі десять платежів
+	// припадають на місяці без комісії.
+	goods := free
+	goods.FeeMonthBp, goods.FeeFreeMonths = 300, 10
+	for name, d := range map[string]domain.Debt{"без комісії": free, "пільгова до кінця": goods} {
+		only := build(d)
+		if only == nil {
+			t.Fatalf("%s: блок боргу зник, хоч за розстрочкою ще платити", name)
+		}
+		if !only.TotalUAH.IsZero() || only.TopName != "" {
+			t.Errorf("%s: під ставкою %.2f, найдорожчий %q", name, only.TotalUAH.Major(), only.TopName)
+		}
+		if only.DueThisMonthUAH.Major() != 2_000 {
+			t.Errorf("%s: обовʼязкове цього місяця %.2f, чекали 2 000", name, only.DueThisMonthUAH.Major())
+		}
 	}
-	if !only.TotalUAH.IsZero() || only.TopName != "" {
-		t.Errorf("безвідсоткова розстрочка під ставкою: %.2f, найдорожчий %q", only.TotalUAH.Major(), only.TopName)
-	}
-	if only.DueThisMonthUAH.Major() != 2_000 {
-		t.Errorf("обовʼязкове цього місяця %.2f, чекали 2 000", only.DueThisMonthUAH.Major())
+	// Останній платіж уже з комісією — отже борг коштує грошей.
+	goods.FeeFreeMonths = 9
+	if got := build(goods); got.TotalUAH.Major() != 20_000 || got.TopName == "" {
+		t.Errorf("комісія лише в останньому платежі: під ставкою %.2f, чекали 20 000", got.TotalUAH.Major())
 	}
 }
 
