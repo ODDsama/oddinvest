@@ -38,7 +38,7 @@ func TestDigestFXNamesCurrenciesInOneOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 20 {
-		_, why := log.DigestFX(Stand{On: "2026-08-15", Reserve: 100_000_00, USDPct: 40, EURPct: 10})
+		_, why := log.DigestFX(Stand{On: "2026-08-15", Reserve: 100_000_00, USD: 40_000_00, EUR: 10_000_00})
 		if !strings.HasPrefix(why, "долар подорожчав: 40,00 → 44,00 ₴ за $; євро подорожчало: 45,00 → 50,00 ₴ за €. ") {
 			t.Fatalf("порядок валют поплив: %s", why)
 		}
@@ -160,7 +160,7 @@ func TestDigestFXNamesOnlyWhatMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		usd, eur float64
+		usd, eur int64 // тисяч гривень зі ста
 		from     domain.Date
 		want     string
 	}{
@@ -169,12 +169,54 @@ func TestDigestFXNamesOnlyWhatMoved(t *testing.T) {
 		{40, 10, "2026-07-01", "курсу на початок проміжку в базі немає"},
 		{0, 0, "2026-08-15", "усе лежить у валюті звітності"},
 	} {
-		v, why := log.DigestFX(Stand{On: c.from, Reserve: 100_000_00, USDPct: c.usd, EURPct: c.eur})
+		v, why := log.DigestFX(Stand{On: c.from, Reserve: 100_000_00, USD: c.usd * 1_000_00, EUR: c.eur * 1_000_00})
 		if !strings.HasPrefix(why, c.want) {
 			t.Errorf("частки %v/%v від %s: %q, хочемо %q", c.usd, c.eur, c.from, why, c.want)
 		}
 		if moved := strings.Contains(c.want, "→"); moved == v.IsZero() {
 			t.Errorf("частки %v/%v від %s: сума %v не в парі з поясненням %q", c.usd, c.eur, c.from, v, why)
 		}
+	}
+}
+
+// Гривню з резерву зняли раніше, ніж записали, що вона туди прийшла. Частка долара й на
+// початку проміжку рахується, як у зведенні: від того, що справді лежить, а не «400 %».
+// А курс переоцінює самі гроші, і тих 2 000 $ не менше від того, що гривня в мінусі.
+func TestPeriodShareWithNegativeCash(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := time.Now()
+	today := domain.NewDate(now)
+	for on, e4 := range map[domain.Date]int64{today.AddDays(-100): 400_000, today.AddDays(-3): 440_000} {
+		if err := st.SaveRate(t.Context(), money.USD, e4, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, op := range []store.ReserveOp{
+		{Date: today.AddDays(-80), Amount: 2_000_00, Currency: money.USD, Bank: "nord"},
+		{Date: today.AddDays(-70), Amount: -60_000_00, Currency: money.UAH, Bank: "nord"},
+	} {
+		if _, err := st.AddReserveOp(t.Context(), op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng := New(st, testLogger())
+	doc, err := eng.BuildState(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := eng.CashEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, is, ok := log.Ends(today.AddDays(-7), today, doc)
+	if !ok || was.USDPct != 100 || is.USDPct != 100 || was.EURPct != 0 {
+		t.Errorf("частка долара %v → %v, євро %v; чекали 100 → 100 і нуль", was.USDPct, is.USDPct, was.EURPct)
+	}
+	if fx, why := log.DigestFX(was); fx.Major() != 8_000 || is.Capital()-was.Capital() != 8_000_00 {
+		t.Errorf("курс зробив %v (%s), капітал змінився на %d", fx, why, is.Capital()-was.Capital())
 	}
 }

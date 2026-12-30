@@ -46,6 +46,9 @@ type Stand struct {
 	// USDPct, EURPct — частки валют за означенням state.Capital: сертифікати фондів
 	// стоять лише в знаменнику.
 	USDPct, EURPct float64
+	// USD, EUR — самі гроші в цих валютах, із мінусом: їх переоцінює курс (DigestFX).
+	// Із частки їх не вивести — мінус у неї не входить. Лише з журналів (standOn).
+	USD, EUR int64
 }
 
 // Capital — усе разом, те саме, що state.Capital.TotalUAH.
@@ -118,10 +121,14 @@ func standOn(src *sources, items []timelineItem, on, rateOn domain.Date) Stand {
 			s.Goals += sum
 		}
 	}
-	if total := s.Capital(); total > 0 {
-		s.USDPct = float64(byCur[money.USD]) * 100 / float64(total)
-		s.EURPct = float64(byCur[money.EUR]) * 100 / float64(total)
+	s.USD, s.EUR = byCur[money.USD], byCur[money.EUR]
+	// Частку рахує той самий Capital, що й у документі: власний поділ казав тут
+	// «261 %», коли гривня в мінусі. Їй байдуже, хто саме тримає валюту.
+	held := state.Capital{ReserveUAH: state.Minor(s.Capital(), money.UAH), ReserveByCur: map[string]state.Money{}}
+	for cur, v := range byCur {
+		held.ReserveByCur[cur] = state.Minor(v, money.UAH)
 	}
+	s.USDPct, s.EURPct = held.SharePct(money.USD), held.SharePct(money.EUR)
 	return s
 }
 
