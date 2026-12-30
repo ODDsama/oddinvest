@@ -73,7 +73,11 @@ func (src *sources) takeReserveLots(today domain.Date) {
 				s.LotID, qty = past.ID, qty-s.Qty
 			}
 		}
-		price := domain.BuybackPrice(l, src.pays, arrived, today)(since)
+		// Виплата в день переведення належить портфелю, прийшла вона вже чи
+		// ні: ціна з нею поклала б ті самі гроші ще й у резерв.
+		price := domain.BuybackPrice(l, src.pays, func(isin string, d domain.Date) bool {
+			return !d.After(since) || arrived(isin, d)
+		}, today)(since)
 		if qty <= 0 || price <= 0 {
 			// На день переведення від лота нічого не лишилось: продано чи
 			// погашено раніше.

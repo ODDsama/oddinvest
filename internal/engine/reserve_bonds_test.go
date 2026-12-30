@@ -362,6 +362,30 @@ func TestReserveBondMovedLater(t *testing.T) {
 	}
 }
 
+// Переведення в день купона, який ще не прийшов: купон лишається портфелю, тож
+// у резерв папір заходить за ціною вже без нього. Наступного дня — та сама ціна.
+func TestReserveBondMovedOnCouponDay(t *testing.T) {
+	const since = domain.Date("2026-09-23")
+	pay := func(d domain.Date, typ domain.PayType, v int64) domain.Payment {
+		return domain.Payment{ISIN: reserveISIN, PayDate: d, Type: typ, PerBond: money.New(v, money.UAH)}
+	}
+	moved := func(today domain.Date) int64 {
+		lot := reserveLot("2026-08-24")
+		lot.ID, lot.ReserveSince = 1, since
+		src := &sources{lots: []domain.Lot{lot}, pays: []domain.Payment{pay(since, domain.PayCoupon, 80_00),
+			pay("2027-03-24", domain.PayCoupon, 80_00), pay("2027-03-24", domain.PayRedemption, 1000_00)}}
+		src.takeReserveLots(today)
+		if len(src.reserveLots) != 1 {
+			t.Fatalf("лотів резерву %d", len(src.reserveLots))
+		}
+		return src.reserveLots[0].PricePerBond.Amount()
+	}
+	// 1 010 ₴ за місяць до купона 80 ₴: після нього папір вартий близько 960.
+	if got, next := moved(since), moved(since.AddDays(1)); got != next || got > 970_00 {
+		t.Errorf("у день купона %d, назавтра %d — чекали однакові, без купона 8000", got, next)
+	}
+}
+
 // Переведення паперу в резерв не виймає його зі зведеної дохідності, а
 // готівка резерву в неї не входить.
 func TestReserveBondStaysInBlendedYield(t *testing.T) {
