@@ -535,8 +535,11 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
     return main.seen;
   };
   const main = new RecordPage();
+  let said = "";
+  globalThis.window = { location: { hash: "#/portfolio/all/record" }, history: { state: null, replaceState: (_, __, to) => { said = to; } } };
   same("записати нове, уперше", await open(main), "bond|bond");
   main.picks.find((a) => a.dataset.pick === "reserve").dispatchEvent(new Event("click"));
+  same("записати нове, «назад» веде до форми, яку показували", said, "#/portfolio/all/record/bond");
   same("записати нове, вибір памʼятається", await open(new RecordPage()), "reserve|reserve");
   same("записати нове, посилання сильніше за вибір", await open(main, "goal"), "goal|goal");
   same("записати нове, після запису форма та сама", await open(main), "goal|goal");

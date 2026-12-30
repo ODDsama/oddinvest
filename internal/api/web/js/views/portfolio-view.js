@@ -325,7 +325,15 @@ export async function record(ctx, main) {
     k === at && from ? ` data-from="${esc(`${k}:${from}`)}"` : ""}>${forms[k]}</div>`).join("")}`;
   showRecord(main, kind);
   main.querySelectorAll("[data-pick]").forEach((a) =>
-    a.addEventListener("click", () => setPref(RECORD_KEY, a.dataset.pick)));
+    a.addEventListener("click", () => {
+      // Адреса без назви форми не каже, що було на екрані, і «назад» до неї
+      // нічого б не змінило. Тож, ідучи, дописуємо в неї форму, яку показували.
+      if (window.location.hash === routeFor("portfolio/all/record")) {
+        const { form } = main.querySelector("[data-form]:not([hidden])").dataset;
+        window.history.replaceState(window.history.state, "", routeFor("portfolio/all/record/" + form));
+      }
+      setPref(RECORD_KEY, a.dataset.pick);
+    }));
 
   // Ті самі проводки, що й у панелях позицій: форми ті самі, тож і
   // слухачі ті самі. Усі вони терплять відсутність своєї цілі, тож
