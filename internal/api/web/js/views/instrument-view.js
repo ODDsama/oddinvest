@@ -272,14 +272,17 @@ function writeHTML(ctx, spec, d, prices) {
     // це той самий npfDetailHTML, що й у рядку деталей. Саме тому на цій
     // сторінці таблиця малюється БЕЗ розкриття — інакше форма стояла б на
     // екрані двічі й обидві підв'язав би wireNPF.
-    const rows = (ctx.summary || {}).npf || [];
-    if (!rows.length) {
+    //
+    // Рахунок — лише той, чия це сторінка. Доти тут стояли всі, і на сторінці
+    // другого першою була форма першого: внесок лягав не туди.
+    const n = sourceOf(ctx, d, "npf", ctx.key);
+    if (!n) {
       return `<div class="card">${empty("Рахунків ще немає",
         "Пенсійний рахунок заводиться в довідниках — там задаються ставка, податок і дата доступу.",
         { href: routeFor("settings/refs/main"), label: "Довідники" })}</div>`;
     }
-    return rows.map((n) => `<div class="card"><h3>${esc(n.name)}</h3>
-      ${npfDetailHTML(ctx, n)}</div>`).join("");
+    return `<div class="card"><h3>${esc(n.name)}</h3>
+      ${npfDetailHTML(ctx, n)}</div>`;
   }
   // Фонди. Форма залежить від того, ХТО веде журнал цього фонду
   // (brokers.entry, 0072). Доти її не було за побудовою — брокер із фондами

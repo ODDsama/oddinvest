@@ -14,6 +14,7 @@ import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { fundPricePanelHTML } from "./internal/api/web/js/fund-prices.js";
+import { setNPF } from "./internal/api/web/js/npf.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
@@ -439,6 +440,17 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
     ["mark-fund-price", "fund:Фонд А", "#/portfolio/fund:Фонд А/record/price"],
     ["top-up-deposit", "deposit:12", "#/portfolio/deposit:12/record"],
   ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
+}
+
+// --- пенсійний рахунок ---
+// Рахунків буває два, і на сторінці кожного — лише його форма: внесок, записаний у
+// форму сусіда, ліг би не туди.
+{
+  const npf = [{ name: "НПФ А", currency: "UAH" }, { name: "НПФ Б", currency: "UAH" }];
+  setNPF({ accounts: npf.map((n, i) => ({ id: i + 1, name: n.name })) });
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  await positionPane(ctxOf({}, { item: "npf:НПФ Б", key: "НПФ Б", pane: "record", positions: {}, summary: { npf } }), main);
+  same("НПФ, чиї форми внеску на сторінці", [...main.innerHTML.matchAll(/data-npfop-form="(\d+)"/g)].map((m) => m[1]).join(), "2");
 }
 
 // --- ціна сертифіката ---
