@@ -296,6 +296,11 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 	repaid := [][2]string{{"term-deposits", dep("nord", "10000", "@-100", "@-60", "")}, move("@-5", "-8000")}
 	rolled := [][2]string{{"term-deposits", dep("nord", "10000", "@-100", "@-60", "")},
 		{"term-deposits", dep("nord", "10000", "@-50", "@200", "")}}
+	// Пролонгація з довнесенням: погашеного 10 000, решта 2 000 — нові гроші.
+	grown := [][2]string{{"term-deposits", dep("nord", "10000", "@-100", "@-60", "")},
+		{"term-deposits", dep("nord", "12000", "@-30", "@200", "")}}
+	regrown := [][2]string{move("@-100", "5000"), {"term-deposits", dep("nord", "5000", "@-90", "@-60", spend)},
+		{"term-deposits", dep("nord", "8000", "@-50", "@200", "")}}
 	topped := [][2]string{move("@-100", "500"), {"term-deposits", dep("nord", "3000", "@-90", "@-20", "")},
 		{"term-deposits/1/topups", `{"date":"@-60","amount":"500"` + spend + `}`}, move("@-5", "-3400")}
 	// Чотири продано ще з портфеля, решту переведено в резерв і там погашено.
@@ -330,6 +335,11 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 			guardCase{"забутий вклад забрав гроші пролонгації", "POST", "term-deposits", dep("nord", "8000", "@-55", "@-30", spend)}},
 		{append(rolled, move("@-20", "8000")), 201, "", 8000,
 			guardCase{"повернув ще до пролонгації", "POST", "term-deposits", dep("nord", "8000", "@-55", "@-52", spend)}},
+		{grown, 201, "", 0, guardCase{"повернув до пролонгації з довнесенням", "POST", "term-deposits", dep("nord", "4000", "@-55", "@-45", spend)}},
+		{append(grown, move("@-20", "5000")), 201, "", 5000,
+			guardCase{"те саме, коли готівка є", "POST", "term-deposits", dep("nord", "4000", "@-55", "@-45", spend)}},
+		{regrown, 204, "", 0, guardCase{"більший вклад, а пролонгація бере стільки ж", "PUT", "term-deposits/1", dep("nord", "8000", "@-90", "@-60", "")}},
+		{rolled, 204, "", 4000, guardCase{"менша сама пролонгація", "PUT", "term-deposits/2", dep("nord", "6000", "@-50", "@200", "")}},
 		{rolled, 400, "немає готівки", 0, guardCase{"усе забрала пролонгація", "POST", "term-deposits", dep("nord", "8000", "@-55", "@200", spend)}},
 
 		{topped, 204, "", 100, guardCase{"більше поповнення погашеного вкладу", "PUT", "term-deposits/1/topups/1", `{"date":"@-60","amount":"700"}`}},

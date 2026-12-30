@@ -46,7 +46,10 @@ func (c reserveCash) rows() []state.ReserveHolding {
 // SpotCash — готівка місця: за журналом і від погашених вкладів та паперів
 // (earmark_pool.go). Rolled — яку частину Pool лишили там самі зміни журналу: ці
 // гроші вже забирала пізніша пролонгація, а тепер вона куплена за нові.
-type SpotCash struct{ Journal, Pool, Rolled int64 }
+type SpotCash struct {
+	Journal, Pool, Rolled int64
+	given                 int64 // скільки Pool віддав купівлям (earmarkPools)
+}
 
 func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
@@ -72,7 +75,7 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 		for p, v := range pools.left {
 			if p.goal == 0 {
 				k := ReserveSpot{Bank: p.bank, Currency: p.cur}
-				out[k] = SpotCash{Journal: out[k].Journal, Pool: v}
+				out[k] = SpotCash{Journal: out[k].Journal, Pool: v, given: pools.given[p]}
 			}
 		}
 		return out, err
@@ -102,7 +105,8 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	}
 	// Скільки лишили самі рухи — проти тих самих нових записів зі старим
 	// журналом. Нове зняття стоїть у ньому нулем: купівля все одно оплачена не
-	// з пулу.
+	// з пулу. Але не більше, ніж пролонгації беруть зараз: решта їхньої суми й
+	// без того була новими грошима.
 	for _, op := range ops {
 		if op.ID == 0 {
 			op.Amount = 0
@@ -112,7 +116,7 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	src.reserveOps = journal
 	before, err := count()
 	for at, c := range will {
-		c.Rolled = c.Pool - before[at].Pool
+		c.Rolled = max(0, min(was[at].given, before[at].given)-c.given)
 		will[at] = c
 	}
 	return was, will, err

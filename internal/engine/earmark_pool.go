@@ -61,6 +61,8 @@ type earmarkPools struct {
 	// drawn — скільки з розміщення чи поповнення взято з пулу, а не з
 	// рахунку банку.
 	drawn map[earmarkDraw]int64
+	// given — те саме за місцем: скільки воно віддало всім купівлям разом.
+	given map[earmarkKey]int64
 	// lastIn — коли в пул востаннє надійшли гроші: від цієї дати задача
 	// «перевклади або лиши» живе обмежений час (state_tasks.go).
 	lastIn map[earmarkKey]domain.Date
@@ -171,7 +173,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		return events[i].amount > events[j].amount // надходження раніше за списання
 	})
 	out := earmarkPools{left: map[earmarkKey]int64{}, free: map[earmarkKey]int64{},
-		drawn: map[earmarkDraw]int64{}, lastIn: map[earmarkKey]domain.Date{}}
+		drawn: map[earmarkDraw]int64{}, given: map[earmarkKey]int64{}, lastIn: map[earmarkKey]domain.Date{}}
 	for _, ev := range events {
 		if ev.amount > 0 {
 			out.left[ev.key] += ev.amount
@@ -182,6 +184,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		if take > 0 {
 			out.left[ev.key] -= take
 			out.drawn[ev.draw] += take
+			out.given[ev.key] += take
 		}
 	}
 	for k, v := range out.left {
