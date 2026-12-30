@@ -72,7 +72,10 @@ export const lotBody = (f) => ({
  *  лишається у валюті, тож таке зняття записують окремо. */
 export const wireLotCash = (ctx, form) => wireReserveCash(ctx, form, (f) => {
   const cur = refValue(f, "currency");
-  return cur !== "UAH" && f.rate.value.trim() ? "" : cur;
+  return {
+    cur: cur !== "UAH" && f.rate.value.trim() ? "" : cur,
+    bank: refValue(f, "channel"), to: f.is_reserve.checked ? "reserve" : "",
+  };
 });
 
 // Аргумента lots тут більше немає: брокер приходить полем-посиланням, а
@@ -93,7 +96,8 @@ export function bondBuyFormHTML(ctx, prefill = null) {
     + `<div class="muted mt-sm" id="bondInfo"></div>
       <div class="note" id="lotReserveHint"${row && row.is_reserve ? "" : " hidden"}>Папір ляже в резерв за
         ціною викупу — тією, за якою цей брокер продає його сьогодні. Купони, погашення й виручка
-        попередніх таких паперів у цього брокера підуть у покупку самі, хіба що вибереш гроші з резерву.</div>`;
+        попередніх таких паперів і гроші погашених вкладів резерву в цього брокера підуть у покупку самі,
+        хіба що вибереш гроші з резерву.</div>`;
 }
 
 /** Поля продажу. lots потрібні для випадайки лота — це та сама

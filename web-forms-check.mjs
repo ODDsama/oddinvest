@@ -16,8 +16,10 @@ import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { fundPricePanelHTML } from "./internal/api/web/js/fund-prices.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
+import { wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
+import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
@@ -27,7 +29,8 @@ const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
 
 const bad = [];
-const same = (what, got, want) => { if (got !== want) bad.push(`${what}: «${got}», чекали «${want}»`); };
+// Між тисячами стоїть нерозривний пробіл.
+const same = (what, got, want) => { if (String(got).replace(/\s/g, " ") !== want) bad.push(`${what}: «${got}», чекали «${want}»`); };
 
 // --- двійники ---
 // Вікно питання (#confirmPop): запамʼятовує, що спитали й що написано на «так».
@@ -260,6 +263,90 @@ for (const text of ["{не json", "null", "[]", "5", '{"lots":[]}']) {
   await tick();
   same(`відновлення з «${text}»`, msg.textContent, "Помилка: це не файл резервної копії");
   if (pop.open) { bad.push(`відновлення з «${text}»: питає, чи замінити всі дані`); pop.close(); }
+}
+
+// --- «Гроші» ---
+// Погашене запис резерву чи цілі бере першим сам, і назвати його «нові» означало б
+// сховати, що резерв не побільшає. Готівка журналу такою не є: її беруть лише
+// вибором.
+globalThis.document = { createElement: () => ({}) };
+/** Випадайка: розмітку розбирає сама, як браузер. */
+class Select {
+  parentElement = {};
+  set innerHTML(html) {
+    this.options = [...html.matchAll(/<option value="([^"]*)">([^<]*)</g)]
+      .map((m) => ({ value: m[1].replace(/&quot;/g, '"'), text: m[2] }));
+    this.selectedIndex = 0;
+  }
+  get value() { return this.options[this.selectedIndex].value; }
+  set value(v) { this.selectedIndex = this.options.findIndex((o) => o.value === v); }
+  get text() { return this.parentElement.hidden ? "поля немає" : this.options[this.selectedIndex].text; }
+}
+{
+  const repaid = (amount) => [{ bank: "Банк А", currency: "UAH", amount }];
+  const ctx = ctxOf({}, { summary: {
+    reserve: { repaid: repaid(1234), holdings: [{ bank: "Банк А", currency: "UAH", amount: 2000 },
+      { bank: "Банк Б", currency: "UAH", amount: 500 }, { place: "готівка", currency: "USD", amount: 700 }] },
+    goals: [{ id: 7, repaid: repaid(300) }],
+  } });
+  const sel = new Select(), fields = { from_reserve: sel };
+  sel.innerHTML = '<option value="">нові</option>';
+  for (const name of ["currency", "channel", "rate", "is_reserve"]) fields[name] = { value: "", checked: false };
+  let hint;
+  const form = Object.assign(new EventTarget(), fields, { elements: fields, after(el) { hint = el; } });
+  /** Змінити поля й прочитати, що стоїть у «Гроші». */
+  const now = (values) => {
+    for (const [k, v] of Object.entries(values)) Object.assign(fields[k], typeof v === "boolean" ? { checked: v } : { value: v });
+    form.dispatchEvent(new Event("input"));
+    return sel.text;
+  };
+  const pick = (part) => {
+    sel.value = sel.options.find((o) => o.text.includes(part)).value;
+    const e = new Event("input");
+    Object.defineProperty(e, "target", { value: sel });
+    form.dispatchEvent(e);
+  };
+  wireLotCash(ctx, form);
+  same("гроші, валюти ще немає", sel.text, "поля немає");
+  same("гроші, лот портфеля", now({ currency: "UAH", channel: "Банк А" }), "нові");
+  same("гроші, підказка лота портфеля", hint.textContent, "");
+  same("гроші, лот резерву", now({ is_reserve: true }), "спершу 1 234,00 ₴ погашеного тут, решта нові");
+  if (!hint.textContent.includes("спершу поповни резерв") || hint.hidden) bad.push("гроші: як записати справді нові, не сказано");
+  same("гроші, лот резерву деінде", now({ channel: "Банк Б" }), "нові");
+  if (!hint.hidden) bad.push("гроші: підказка про погашене стоїть там, де його немає");
+  now({ channel: "Банк А" });
+  pick("Банк А");
+  same("гроші, вибраний резерв", sel.text, "з резерву: Банк А · 2 000,00 ₴");
+  if (!hint.hidden) bad.push("гроші: резерв уже вибрано, а підказка ще радить його вибрати");
+
+  // Вклад цілі бере погашене своєї цілі, а не резерву.
+  const to = (goal) => {
+    sel.innerHTML = '<option value="">нові</option>';
+    wireReserveCash(ctx, form, () => ({ cur: "UAH", bank: "банк а", to: goal }));
+    return sel.text;
+  };
+  same("гроші, вклад цілі", to("7"), "спершу 300,00 ₴ погашеного тут, решта нові");
+  same("гроші, вклад іншої цілі", to("8"), "нові");
+}
+{
+  // Поля форми вкладу: куди йде запис, каже вона сама.
+  const ctx = ctxOf({}, { summary: { goals: [{ id: 7, repaid: [{ bank: "Банк А", currency: "UAH", amount: 300 }] }] } });
+  const formOf = (values) => {
+    const sel = new Select();
+    sel.innerHTML = '<option value="">нові</option>';
+    const fields = { from_reserve: sel, ...values };
+    return Object.assign(new EventTarget(), fields, { elements: fields, sel, after() {}, querySelector: () => null });
+  };
+  const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" } });
+  const topup = formOf({}), page = { "#termDepForm": add, '[data-topup-form="3"]': topup };
+  const deposits = [{ id: 3, bank: "Банк А", goal_id: 7, principal: uah("5000.00") }];
+  wireDeposits(ctx, { querySelector: (sel) => page[sel] || null, querySelectorAll: () => [] }, deposits);
+  for (const [what, form] of [["новий вклад цілі", add], ["поповнення вкладу цілі", topup]]) {
+    same(`гроші, ${what}`, form.sel.text, "спершу 300,00 ₴ погашеного тут, решта нові");
+  }
+}
+if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спершу візьме гроші погашеного")) {
+  bad.push("зняття: питання обіцяє «нові гроші» й запису резерву, який спершу візьме погашене");
 }
 
 // --- підписи ---

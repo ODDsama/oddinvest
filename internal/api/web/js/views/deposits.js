@@ -231,7 +231,10 @@ export function wireDeposits(ctx, main, deposits = []) {
     confirm: depositDeleteQuestion,
     msg: { add: "Вклад додано", edit: "Вклад виправлено", del: "Вклад видалено" },
   });
-  wireReserveCash(ctx, main.querySelector("#termDepForm"), (f) => refValue(f, "currency"));
+  wireReserveCash(ctx, main.querySelector("#termDepForm"), (f) => ({
+    cur: refValue(f, "currency"), bank: refValue(f, "bank"),
+    to: f.is_reserve.checked ? "reserve" : refValue(f, "goal_id"),
+  }));
 
   // Перемикач «поповнюваний» просто на рядку: це властивість вкладу, яку
   // дізнаєшся вже після відкриття, і відкривати заради неї модалку було б
@@ -257,7 +260,10 @@ export function wireDeposits(ctx, main, deposits = []) {
   // вкладу: інакше проводка першого вкладу підв'язала б кнопки всіх.
   (deposits || []).forEach((d) => {
     const form = `[data-topup-form="${d.id}"]`;
-    wireReserveCash(ctx, main.querySelector(form), () => d.principal.currency);
+    wireReserveCash(ctx, main.querySelector(form), () => ({
+      cur: d.principal.currency, bank: d.bank || "",
+      to: d.is_reserve ? "reserve" : String(d.goal_id || ""),
+    }));
     wireCrud(ctx, main, {
       resource: "topups:" + d.id, title: "Поповнення", rows: d.topups || [],
       path: (id) => "term-deposits/" + d.id + "/topups/" + id,

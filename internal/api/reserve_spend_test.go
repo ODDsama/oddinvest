@@ -118,8 +118,9 @@ func TestBuyFromReserve(t *testing.T) {
 		`{"bank":"ПРУТ","currency":"USD","principal":"3000","rate_pct":"15","open_date":"@-8","maturity_date":"@300"}`})
 
 	path := "reserve/" + i64(lotOp.ID)
-	if text := send(http.StatusBadRequest, guardCase{"правка зняття", "PUT", path, `{"date":"@-6","amount":"-1","bank":"nord"}`}); !strings.Contains(text, "UA4000239040") {
-		t.Errorf("відмова не каже, що правити: %s", text)
+	if text := send(http.StatusBadRequest, guardCase{"правка зняття", "PUT", path, `{"date":"@-6","amount":"-1","bank":"nord"}`}); !strings.Contains(text, "UA4000239040") ||
+		!strings.Contains(text, "спершу візьме гроші погашеного вкладу") {
+		t.Errorf("відмова не каже, що правити або чим стане запис без зняття: %s", text)
 	}
 	send(http.StatusBadRequest, guardCase{"зняття на купівлю — не позика", "POST", "reserve/loans", `{"op_id":` + i64(lotOp.ID) + `,"rate_pct":"5"}`})
 

@@ -307,22 +307,42 @@ export const placeCell = (o) => (o.bank
  *  зняття в журналі резерву. */
 export const reserveCashField = () => selectOf("from_reserve", "Гроші", [["", "нові"]]);
 
-/** Місця з готівкою у валюті запису; жодного — поля не видно. currencyOf(form)
- *  каже, у чому платять, — порожньо, коли це ще не відомо. */
-export function wireReserveCash(ctx, form, currencyOf) {
+/** Місця з готівкою у валюті запису; вибирати нема з чого — поля не видно.
+ *
+ *  at(form) каже, куди йде запис: cur — валюта (порожньо, коли ще не відома),
+ *  bank — установа, to — "reserve", id цілі або порожньо, коли це портфель.
+ *
+ *  Погашене, що лежить у цій установі, запис резерву чи цілі бере першим і без
+ *  вибору (engine/earmark_pool.go). Назвати його «нові» означало б сховати, що
+ *  резерв від такого запису не побільшає. */
+export function wireReserveCash(ctx, form, at) {
   const sel = form && form.elements.from_reserve;
   if (!sel) return;
+  const hint = document.createElement("div");
+  hint.className = "note mt-sm";
+  form.after(hint);
   const sync = () => {
-    const cur = currencyOf(form);
-    const spots = (((ctx.summary || {}).reserve || {}).holdings || [])
-      .filter((h) => h.currency === cur && h.amount > 0);
+    const { cur, bank, to } = at(form);
+    const { reserve = {}, goals = [] } = ctx.summary || {};
+    const spots = (reserve.holdings || []).filter((h) => h.currency === cur && h.amount > 0);
+    const { repaid = [] } = (to === "reserve" ? reserve : goals.find((g) => String(g.id) === to)) || {};
+    const here = repaid.find((r) => r.currency === cur && (r.bank || "").toLowerCase() === bank.toLowerCase());
     const was = sel.value;
-    sel.innerHTML = [["", "нові"], ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
-      `з резерву: ${spotName(h)} · ${fmtCur(h.amount, cur)}`])]
+    sel.innerHTML = [["", here ? `спершу ${fmtCur(here.amount, cur)} погашеного тут, решта нові` : "нові"],
+      ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
+        `з резерву: ${spotName(h)} · ${fmtCur(h.amount, cur)}`])]
       .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
     sel.value = was;
     if (sel.selectedIndex < 0) sel.value = "";
-    sel.parentElement.hidden = !spots.length;
+    sel.parentElement.hidden = !spots.length && !here;
+    if (!here || sel.value) {
+      hint.textContent = "";
+    } else {
+      hint.textContent = `Тут лежить ${fmtCur(here.amount, cur)} погашеного: запис візьме їх першими. Якщо гроші справді нові, `
+        + (to === "reserve" ? "спершу поповни резерв у цій установі, а потім вибери «з резерву»."
+          : "а погашене лишається лежати, додай потім до цілі в цій установі стільки, скільки запис узяв.");
+    }
+    hint.hidden = !hint.textContent;
   };
   form.addEventListener("input", sync);
   sync();
@@ -451,7 +471,8 @@ export function reserveJournalHTML(ops) {
 }
 
 export const reserveDeleteQuestion = (o, question) => (o.spent_on
-  ? `Видалити зняття ${o.spent_on}? Сам запис лишиться, але вже як за нові гроші.`
+  ? `Видалити зняття ${o.spent_on}? Сам запис лишиться, але вже як за нові гроші. Якщо він у резерві чи цілі,`
+    + " то спершу візьме гроші погашеного вкладу в цій самій установі."
   : question);
 
 /** Папери резерву (0078): що лежить у брокера й за скільки він їх викупить.

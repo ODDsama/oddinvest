@@ -365,7 +365,7 @@ func (s *Server) ownReserveOp(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	return engine.BadRequestf("це зняття %s — виправ сам запис, і сума з датою підуть за ним. Якщо гроші були не звідси, видали зняття: запис лишиться як за нові", on[id])
+	return engine.BadRequestf("це зняття %s — виправ сам запис, і сума з датою підуть за ним. Якщо гроші були не звідси, видали зняття: запис лишиться як за нові, а коли він у резерві чи цілі, спершу візьме гроші погашеного вкладу в цій самій установі", on[id])
 }
 
 func (s *Server) handleDeleteReserveOp(w http.ResponseWriter, r *http.Request) {
