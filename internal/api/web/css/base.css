@@ -1075,6 +1075,10 @@ button.link { background: none; border: none; color: var(--oi-danger); padding: 
 .chart-grid > .card + .card { border-top: none; padding-top: 0; }
 
 .card h2 { font-size: var(--oi-fs-lg); font-weight: var(--oi-fw-medium); margin: 0 0 var(--oi-gap); }
+/* Заголовки, до яких веде посилання (routes.js, ANCHORS). Застосунок ставить
+   якір посередині екрана, а тут читають те, що ПІД ним: запас знизу піднімає
+   заголовок у верхню чверть. */
+#levers, #balancer { scroll-margin-bottom: 50vh; }
 /* Підзаголовок усередині блока стає підписом, а не другим заголовком:
    напівжирний того ж кольору, що й h2, робив із них два рівні одного
    голосу — і на «Портфелі» це давало вісімнадцять однакових вигуків. */

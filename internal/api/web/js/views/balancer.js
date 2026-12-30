@@ -246,7 +246,7 @@ function paint() {
 }
 
 /** Місце під картку; малює її drawBalancer після вставки сторінки. */
-export const balancerCard = () => `<div class="card"><h2 class="h-row">${TITLE}</h2><div data-balancer></div></div>`;
+export const balancerCard = () => `<div class="card"><h2 class="h-row" id="balancer">${TITLE}</h2><div data-balancer></div></div>`;
 
 export async function drawBalancer(c, main) {
   ctx = c;

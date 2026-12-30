@@ -74,9 +74,9 @@ const ACTIONS = {
   // стояли в черзі без кнопки.
   "pay-card": { to: "plan/debts/reconcile", label: "Звірити картку" },
   "review-limits": { to: "portfolio/all/limits", label: "Подивитись ліміти" },
-  // Картка валютного ребалансування живе лише в «Структурі»; з головної її
+  // Відхилення від часток показує «Балансир», і тільки він; з головної картку
   // прибрано, і черга кличе туди, коли відхилення можна виправити.
-  "review-rebalance": { to: "portfolio/all/structure", label: "Подивитись структуру" },
+  "review-rebalance": { to: "portfolio/all/structure/balancer", label: "Відкрити «Балансир»" },
   // Сама дія — кнопка на тій сторінці: оновлення триває, і чекати його в рядку
   // черги нема де.
   "refresh-nbu": { to: "settings/refs/main", label: "Відкрити довідники" },

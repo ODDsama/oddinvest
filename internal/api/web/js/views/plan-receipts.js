@@ -324,7 +324,7 @@ export function receiptsHTML(doc, monthSplit = null) {
     ${splitLegend(split)}${summary}${futureNote}
     ${split.size ? `<div class="sub-xs">Смуга — куди піде те, що з надходження доходить до портфеля.
       ${monthSplit.differs ? "Дозволи окремих надходжень змінюють поділ, тож у сумі він трохи інший, ніж у «Балансирі»."
-    : "У сумі це рівно «Балансир»."} <a class="lnk" href="${routeFor("portfolio/all/structure")}">Змінити поділ</a></div>` : ""}
+    : "У сумі це рівно «Балансир»."} <a class="lnk" href="${routeFor("portfolio/all/structure/balancer")}">Змінити поділ</a></div>` : ""}
     ${future ? "" : otherFormHTML(key)}</div>`;
 }
 
