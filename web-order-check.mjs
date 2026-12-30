@@ -15,6 +15,7 @@
 import { strategy } from "./internal/api/web/js/views/policy-view.js";
 import { positions } from "./internal/api/web/js/views/portfolio-view.js";
 import { balancerCard } from "./internal/api/web/js/views/balancer.js";
+import { concentrationCard, marketCurveCard } from "./internal/api/web/js/views/risk.js";
 import { ANCHORS } from "./internal/api/web/js/routes.js";
 
 const bad = [];
@@ -128,6 +129,15 @@ if (!/Зараз понад ліміт[\s\S]*?href="#\/portfolio\/all\/limits"/.
 has("анкета", said, "1 різний папір ОВДП, 1 фонд");
 not("анкета", said, "Фонд Б");
 if (said.split("38,6%").length !== 2) bad.push(`анкета: «38,6%» ${said.split("38,6%").length - 1} рази`);
+
+// Картка без лімітів кличе їх задати, а «Скільки платить ринок» — порівняти зі своєю
+// дохідністю: назване мусить стояти там, куди кличуть.
+const ask = concentrationCard({ summary: {} });
+if (!textOf(ask).includes("в «Стратегії», картка «Ліміти концентрації»") || !ask.includes('href="#/policy/strategy/main"')
+  || !/<h2[^>]*>Ліміти концентрації/.test(full)) bad.push("«Концентрація» без лімітів: не каже, де їх задати");
+const market = marketCurveCard({}, [{ currency: "UAH", bucket: "1y", pct: 16.4, date: "2026-12-01" }]);
+if (!market.includes('href="#/portfolio/all/positions">«Позиціях»')) bad.push("«Скільки платить ринок»: не веде до власної дохідності");
+has("«Позиції», те, з чим порівнюють", page, "Дохідність портфеля");
 
 const calm = textOf(await strategyPage({ ...CUSHION, strategy_answers: "" }, { ...state, concentration: [] }));
 not("усе в межах", calm, "понад ліміт:");

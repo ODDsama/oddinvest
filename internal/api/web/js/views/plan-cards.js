@@ -78,7 +78,8 @@ export function planVerdictHTML(ctx, doc = null) {
 
   if (!t.hasPlan && !t.hasGoal) {
     return `<div class="card"><h2 class="card-head"><span>План ${infoBtn("planFlows")}</span></h2>
-      ${empty("", "Заведи перше джерело доходу нижче — і побачиш, скільки план реально дає щомісяця.")}</div>`;
+      ${empty("", "Заведи перше джерело доходу — і побачиш, скільки план реально дає щомісяця.",
+    { href: routeFor("planflow"), label: "Додати джерело доходу" })}</div>`;
   }
 
   const tile = (label, val, sub = "", hero = false) =>
