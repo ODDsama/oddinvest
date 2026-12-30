@@ -148,14 +148,17 @@ func topupFits(d domain.Deposit, on domain.Date) error {
 // поменшає на всю суму (takenDoubts).
 //
 // Готівка — разом із грошима погашених вкладів і паперів, а не сумою рухів, і
-// по всій валюті: місце зняття часто не пишуть. op.ID — правка.
+// по всій валюті: місце зняття часто не пишуть. У поповнення воно відоме, тож
+// його правка (op.ID) питає про місце, як і видалення (askSource).
 func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	ops, err := s.st.ListReserveOps(r.Context())
 	if err != nil {
 		return err
 	}
-	if op.ID != 0 {
-		ops = slices.DeleteFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID })
+	source := false
+	if i := slices.IndexFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID }); i >= 0 {
+		source = ops[i].Amount > 0
+		ops = slices.Delete(ops, i, i+1)
 	}
 	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil, nil)
 	if err != nil {
@@ -174,6 +177,9 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 			out = append(out, fmt.Sprintf("Готівки в резерві %s, а після запису стане %s.",
 				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
 		}
+	}
+	if here := cashDoubts(was, will); source && len(here) > 0 {
+		out = here
 	}
 	return append(out, takenDoubts(will)...).ask(r)
 }

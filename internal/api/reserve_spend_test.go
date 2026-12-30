@@ -259,6 +259,14 @@ func TestReserveSourceAsksWhenSpent(t *testing.T) {
 			`{"isin":"UA4000227748","qty":9,"price_per_bond":"1000","buy_date":"@-5","from_reserve":{"bank":"nord"}}`}},
 		{204, "", guardCase{"вклад іде разом зі своїм зняттям", "DELETE", "term-deposits/2", ""}},
 		{409, "1 000,00 ₴, а стане −9 000,00 ₴", guardCase{"видалити поповнення", "DELETE", "reserve/3", ""}},
+		// Правка питає так само, хоч 5 000 є ще й без місця.
+		{409, "1 000,00 ₴, а стане −8 900,00 ₴", guardCase{"менше поповнення", "PUT", "reserve/3", `{"date":"@-60","amount":"100","bank":"nord"}`}},
+		{409, "1 000,00 ₴, а стане −9 000,00 ₴", guardCase{"поповнення в інше місце", "PUT", "reserve/3", `{"date":"@-60","amount":"10000","bank":"ПРУТ"}`}},
+		{204, "", guardCase{"рівно витрачене", "PUT", "reserve/3", `{"date":"@-60","amount":"9000","bank":"nord"}`}},
+		{204, "", guardCase{"повернути", "PUT", "reserve/3", `{"date":"@-60","amount":"10000","bank":"nord"}`}},
+		{201, "", guardCase{"зняття з місця, де бракує, а гроші є деінде", "POST", "reserve", `{"date":"@-1","amount":"-2000","bank":"nord"}`}},
+		{204, "", guardCase{"і його правка", "PUT", "reserve/6", `{"date":"@-1","amount":"-2500","bank":"nord"}`}},
+		{204, "", guardCase{"видалити зняття", "DELETE", "reserve/6", ""}},
 		{204, "", guardCase{"видалити лот", "DELETE", "lots/2", ""}},
 		{204, "", guardCase{"видалити поповнення, коли воно вільне", "DELETE", "reserve/3", ""}},
 	} {
