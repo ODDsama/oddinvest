@@ -156,6 +156,10 @@ export function svgBars(items, { showVals = false, W = W0, H = H0 } = {}) {
  *  derived позначає стовпчики, чиє число ВИВЕДЕНЕ, а не записане: такі
  *  малюються контуром.
  *
+ *  Відʼємне число йде ВНИЗ від нуля: план місяця, з якого витрата забрала
+ *  більше, ніж він дав, і місяць, коли забрали більше, ніж внесли. Доти такий
+ *  стовпчик мав нульову висоту, тобто місяць виглядав порожнім.
+ *
  *  keys/colors/fmt лишаються з типовими значеннями «факт vs ціль у
  *  відсотках»: обидва старі виклики (валютні частки, крива аукціонів) від
  *  узагальнення не змінились. Третій ряд знадобився «Плану проти факту»,
@@ -169,7 +173,9 @@ export function svgGrouped(groups, {
   const Pl = 6, Pr = 6, Pt = 14, Pb = 30;
   const iw = W - Pl - Pr, ih = H - Pt - Pb, n = Math.max(1, groups.length);
   const vals = (g) => (g.values || [g.a, g.b]).map((v) => v || 0);
-  const max = Math.max(1, ...groups.flatMap((g) => vals(g)));
+  const all = groups.flatMap(vals);
+  const max = Math.max(1, ...all), min = Math.min(0, ...all);
+  const Y = (v) => Pt + ((max - v) / (max - min)) * ih, y0 = Y(0);
   const k = Math.max(1, ...groups.map((g) => vals(g).length));
   const gap = iw / n, bw = Math.min(22, (gap * 0.72) / k);
   let out = "", hitRects = "";
@@ -178,16 +184,15 @@ export function svgGrouped(groups, {
     vals(g).forEach((v, j) => {
       // Стовпчики розходяться від центру групи: при двох це та сама
       // картинка, що й доти (−bw−2 / +2), при трьох середній стоїть на осі.
-      const h = (v / max) * ih;
-      const x = cx + (j - k / 2) * (bw + 2) + 1, y = Pt + ih - h;
+      const x = cx + (j - k / 2) * (bw + 2) + 1;
       // derived — стовпчик малюється контуром: це число не записане, а
       // виведене. Контур замість <pattern>: патерн у тіньовому дереві
       // вимагає власного <defs> з унікальним id на кожен графік, а різниця
       // «залите vs порожнє» читається й без нього.
       const col = colors[j % colors.length];
       const hollow = (g.derived || [])[j];
-      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}"`
-        + ` height="${Math.max(0, h).toFixed(1)}" fill="${col}"`
+      out += `<rect x="${x.toFixed(1)}" y="${Math.min(Y(v), y0).toFixed(1)}" width="${bw.toFixed(1)}"`
+        + ` height="${Math.abs(Y(v) - y0).toFixed(1)}" fill="${col}"`
         + (hollow ? ` fill-opacity="0.3" stroke="${col}" stroke-width="1"` : "")
         + `><title>${esc(fmt(v))}</title></rect>`;
     });
@@ -198,6 +203,11 @@ export function svgGrouped(groups, {
         width="${gap.toFixed(1)}" height="${ih}" fill="transparent"/>`;
     }
   });
+  // Нуль — лише коли є що малювати під ним: інакше він і так низ полотна.
+  if (min < 0) {
+    out += `<line x1="${Pl}" y1="${y0.toFixed(1)}" x2="${W - Pr}" y2="${y0.toFixed(1)}"`
+      + ` stroke="var(--oi-border)" stroke-width="1"/>`;
+  }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${out}${hitRects}</svg>`;
 }
 
