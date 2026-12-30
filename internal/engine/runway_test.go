@@ -279,3 +279,78 @@ func TestRunwayReinvestingFund(t *testing.T) {
 		near(t, doc.Rows[i].Month+" лишилось", doc.Rows[i].LeftUAH.Major(), w.left)
 	}
 }
+
+// Фонд, що закриється в межах розрахунку, віддає гроші сам, і рівно стільки, скільки
+// називають «Потрібні гроші» на той день: накопичувальний — із ростом до закриття й
+// податком закриття, а не дочасного виходу. Доки не закрився, він у черзі, як і був.
+func TestRunwayFundCloses(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, kind string
+		spend      string  // місячні витрати: резерву 60 000
+		from       string  // коли черга дійшла до фонду
+		left       float64 // яка частка лишилась до закриття
+	}{
+		{"накопичувальний закриється сам", store.FundAccumulating, "20000", "", 1},
+		{"той, що платить, — теж", store.FundDistributing, "20000", "", 1},
+		{"докуплене до закриття прийде з рештою", store.FundReinvesting, "20000", "", 1},
+		// Січень просить 70 000: ще 10 000 дає фонд, десяту частину себе.
+		{"частину встигли продати", store.FundAccumulating, "70000", "2027-01", 0.9},
+	} {
+		st := testStore(t)
+		if err := st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetSetting(ctx, "monthly_expenses", c.spend); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 6_000_000, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddFundOp(ctx, domain.FundOp{Date: "2026-11-01", Fund: "Фонд", Kind: domain.FundBuy,
+			Qty: 1000, Amount: 10_000_000, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+		funds, err := st.ListFunds(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RenameFund(ctx, funds[0].ID, store.Fund{Name: "Фонд", Currency: money.UAH, Kind: c.kind, PayoutDay: 10,
+			ExpectedYieldBP: 2400, IncomeTaxBP: 1400, ExitTaxBP: 2300, CloseDate: "2027-02-15"}); err != nil {
+			t.Fatal(err)
+		}
+		e := New(st, slog.New(slog.DiscardHandler))
+		run, err := e.Runway(ctx, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		need, err := e.Need(ctx, now, NeedQuery{Amount: 0, Currency: money.UAH, By: "2027-02-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		atClose := needRow(t, need, "fund", "Фонд").HaveUAH.Major()
+		if c.kind == store.FundAccumulating && atClose < 102_000 {
+			t.Fatalf("%s: на закритті %.2f — фонд не ріс, тест нічого не перевіряє", c.name, atClose)
+		}
+		s, feb := run.Steps[1], run.Rows[1]
+		if s.Kind != "fund" || !s.Matured || s.To != "2027-02" || s.Until != "2027-02-15" || s.From != c.from {
+			t.Fatalf("%s: крок фонду %+v", c.name, s)
+		}
+		hands := atClose
+		if c.from != "" {
+			hands = 100_000 // продавали за сьогоднішньою ціною
+		}
+		near(t, c.name+": на руки", s.AmountUAH.Major(), hands)
+		dividends := 0.0
+		for _, r := range need.Rows {
+			if r.Name == "dividend" {
+				dividends = r.HaveUAH.Major()
+			}
+		}
+		came := run.Rows[0].PayoutsUAH.Major() + feb.PayoutsUAH.Major()
+		near(t, c.name+": усе, що прийшло", came, atClose*c.left+dividends)
+		near(t, c.name+": лишилось у лютому", feb.LeftUAH.Major(),
+			60_000+100_000*(1-c.left)-2*feb.SpendUAH.Major()+came)
+	}
+}

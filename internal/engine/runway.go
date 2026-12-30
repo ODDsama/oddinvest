@@ -23,6 +23,9 @@
 //     каже другий прохід тієї самої черги з паперами в кінці. Їхня ціна, на
 //     відміну від решти черги, рухається за місяцями: виплачений купон із неї
 //     виходить, інакше ті самі гроші рахувались би і в ціні, і у виплатах.
+//     Фонд до свого закриття коштує стільки, скільки дали б сьогодні, а на
+//     закритті сам віддає те, що нарахують «Потрібні гроші» на той день
+//     (needFund): продавати його тоді вже не треба, і податок інший.
 //
 //  4. Усе в СЬОГОДНІШНІХ цінах і за сьогоднішнім курсом. Звідси й обрій у три
 //     роки: далі це припущення перестає бути дрібницею, і відповідає вже
@@ -65,7 +68,8 @@ type RunwayStep struct {
 	Goal    string `json:"goal,omitempty"`
 	// Growth — накопичувальний фонд.
 	Growth bool `json:"growth,omitempty"`
-	// AmountUAH — скільки дістанеться на руки; TaxUAH — податок, якщо
+	// AmountUAH — скільки дістанеться на руки: якби продати сьогодні, а у фонду,
+	// що закрився раніше за чергу, — на закритті. TaxUAH — податок, якщо
 	// продати все.
 	AmountUAH state.Money `json:"amount_uah"`
 	TaxUAH    state.Money `json:"tax_uah,omitzero"`
@@ -73,15 +77,17 @@ type RunwayStep struct {
 	// до черги не дійшло.
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
-	// Matured — вклад погасився сам раніше, ніж до нього дійшла черга.
+	// Matured — вклад погасився чи фонд закрився раніше, ніж черга забрала все.
 	Matured bool `json:"matured,omitempty"`
 
 	// key — ISIN потоків цього місця в календарі; net — скільки дадуть за все
 	// місце, share — яку його частку ще не забрано. worth — net на кінець
-	// кожного місяця; порожньо — ціна стоїть сьогоднішня.
+	// кожного місяця; порожньо — ціна стоїть сьогоднішня. closing — скільки фонд
+	// віддасть сам на закритті.
 	key        string
 	net, share float64
 	worth      []float64
+	closing    float64
 }
 
 // RunwayRow — один місяць.
@@ -177,7 +183,7 @@ type runwayFlow struct {
 type runwayInput struct {
 	steps                 []RunwayStep
 	flows                 [runwayMonths][]runwayFlow
-	matures               map[string]int // ключ вкладу → місяць погашення
+	matures               map[string]int // ключ вкладу чи фонду → місяць, коли гроші вернуться самі
 	income, debt, planned [runwayMonths]float64
 }
 
@@ -268,6 +274,7 @@ func buildRunway(src *sources, market needMarket, today domain.Date, lost int64)
 	if err != nil {
 		return nil, err
 	}
+	rebought := map[string]int64{} // скільки фонд докупить до закриття, мінорні
 	for _, cf := range upcoming(sch.Cashflow, arrived) {
 		m := max(MonthOffsetRaw(today, cf.Date), 1) - 1
 		if m >= runwayMonths {
@@ -278,6 +285,28 @@ func buildRunway(src *sources, market needMarket, today domain.Date, lost int64)
 			uah: runwayUAH(src.rates, got, cur), rebought: runwayUAH(src.rates, cf.Amount.Amount()-got, cur)})
 		if cf.Type == domain.PayRedemption && domain.IsDepositISIN(cf.ISIN) {
 			in.matures[cf.ISIN] = m
+		}
+		rebought[cf.ISIN] += cf.Amount.Amount() - got
+	}
+	for i := range hold.Funds {
+		f := &hold.Funds[i].FundPosition
+		closes := domain.Date(src.fundRefs[f.Fund].CloseDate)
+		if closes == "" {
+			continue
+		}
+		// Закритий раніше, а досі в позиціях, віддає гроші одразу, як прострочена виплата.
+		m := max(MonthOffsetRaw(today, closes), 1) - 1
+		if m >= runwayMonths {
+			continue
+		}
+		key := domain.FundISINPrefix + f.Fund
+		got := needFund(src, f, rebought[key], today, closes).net
+		in.matures[key] = m
+		in.flows[m] = append(in.flows[m], runwayFlow{key: key, uah: got})
+		for j := range in.steps {
+			if in.steps[j].key == key {
+				in.steps[j].closing = got
+			}
 		}
 	}
 
@@ -446,7 +475,7 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 			value := runwayUAH(src.rates, f.MarketValue(), f.Currency)
 			net := domain.NetAfterExitTax(value, runwayUAH(src.rates, f.CostBasis, f.Currency),
 				float64(ref.ExitTaxBP)/100)
-			add(RunwayStep{Kind: "fund", Name: f.Fund, Growth: growth,
+			add(RunwayStep{Kind: "fund", Name: f.Fund, Growth: growth, Until: domain.Date(ref.CloseDate),
 				key: domain.FundISINPrefix + f.Fund}, net, value-net)
 		}
 	}
@@ -511,6 +540,9 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 		for key, mm := range in.matures {
 			if s := byKey[key]; mm == m && s != nil && s.share > 0 {
 				s.share, s.Matured, s.To = 0, true, month
+				if s.closing > 0 && s.From == "" {
+					s.AmountUAH = state.Major(s.closing, money.UAH)
+				}
 			}
 		}
 		need := spend + in.debt[m] + in.planned[m]

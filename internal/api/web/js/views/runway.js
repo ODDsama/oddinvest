@@ -49,7 +49,7 @@ const STEP_NAME = {
 };
 
 function price(s) {
-  if (s.matured) return "нічого";
+  if (s.matured && !s.from) return "нічого";
   if (s.kind === "reserve") return "нічого: для цього він і є";
   if (s.kind === "goals") return "ціль доведеться відсунути";
   if (s.kind === "deposit") {
@@ -59,7 +59,12 @@ function price(s) {
 }
 
 function when(s) {
-  if (s.matured) return `<span class="muted">погаситься сам · ${monthYear(s.to)}</span>`;
+  if (s.matured) {
+    // Фонд продають частинами, тож черга могла почати його раніше, ніж він закрився.
+    const own = `<span class="muted">${s.from ? "решта прийде сама"
+      : s.kind === "fund" ? "закриється сам" : "погаситься сам"} · ${monthYear(s.to)}</span>`;
+    return s.from ? `${monthYear(s.from)}<br>${own}` : own;
+  }
   if (!s.from) return `<span class="muted">не дійде</span>`;
   return s.from === s.to ? monthYear(s.from) : `${monthYear(s.from)} — ${monthYear(s.to)}`;
 }
