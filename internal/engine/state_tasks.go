@@ -79,8 +79,12 @@ const (
 	actSeeSuggest      = "see-suggestions"
 	actReviewDeposit   = "review-deposit"
 	actHowToFund       = "how-to-fund"
-	actConfirmRoute    = "confirm-route"
-	actFillGoal        = "fill-goal"
+	// actMarkFundPrice веде до форми ціни сертифіката на сторінці фонду. Доти
+	// задача «ціну не позначали» кнопки не мала, а форма лежала згорнутою в
+	// довідниках, де її не шукають.
+	actMarkFundPrice = "mark-fund-price"
+	actConfirmRoute  = "confirm-route"
+	actFillGoal      = "fill-goal"
 	// actPayPlanned веде до списку планових витрат: рішення там подвійне —
 	// «сплатив» або «переніс», — і кнопка, що робить лише перше, змусила б
 	// брехати того, хто вибрав друге.
@@ -602,7 +606,9 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				domain.Plural(days, "день", "дні", "днів")),
 			Why: "Вартість позиції й її дохідність рахуються за цією ціною. " +
 				"Доки її не оновити, зростання фонду лишається невидимим.",
-			When: dayMonth(domain.Date(f.LastPriceDate)),
+			When:   dayMonth(domain.Date(f.LastPriceDate)),
+			Action: actMarkFundPrice,
+			Ref:    "fund:" + f.Fund,
 		})
 	}
 

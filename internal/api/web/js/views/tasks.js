@@ -87,6 +87,8 @@ const ACTIONS = {
   // Веде на «Записати» рядка фонду: там або форма (брокер «вручну»), або
   // пояснення, що операції цього фонду приносить виписка.
   "how-to-fund": { to: "portfolio/@first:fund/record", label: "Як завести сертифікат", pane: "record" },
+  // Та сама сторінка, але до форми ціни: під формою операції її не видно.
+  "mark-fund-price": { to: "portfolio/@first:fund/record/price", label: "Вписати ціну", pane: "record/price" },
 };
 
 const GROUPS = [

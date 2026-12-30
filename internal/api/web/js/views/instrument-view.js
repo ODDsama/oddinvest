@@ -41,6 +41,7 @@ import { tile, empty } from "../components.js";
 import { PAYOUT_LABEL, bondLabel } from "../constants.js";
 import { routeFor } from "../routes.js";
 import { fundOpFormHTML, fundViaStatement, fundLastBroker } from "../fund-ops.js";
+import { fundPriceCardHTML, wireFundPrices } from "../fund-prices.js";
 import { wireCrud } from "../crud.js";
 import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
@@ -242,7 +243,7 @@ function nextForPositionHTML(ctx, kind, row) {
 /** Крок 5 — форми запису. Усі до одної — наявні функції, викликані з того
  *  самого контексту, з якого їх кликав розділ «Записати». Жодної нової
  *  форми ця воронка не заводить. */
-function writeHTML(ctx, spec, d) {
+function writeHTML(ctx, spec, d, prices) {
   if (spec.kind === "bond") {
     // На рядку паперу форма знає, ПРО ЩО вона: ISIN, валюта й брокер
     // останнього лота підставлені, а в продажі — лише лоти цього паперу.
@@ -286,14 +287,20 @@ function writeHTML(ctx, spec, d) {
   // брокера «виписка», форми так і не має, і крок лишається на місці саме
   // щоб це сказати — питання «а де додати» виникає рівно тут. Решта дістає
   // ту саму форму, що й «Записати нове», з підставленими фондом і брокером.
+  //
+  // Ціна сертифіката — під нею в обох випадках: виписка приносить ціну лише
+  // в день купівлі, а далі її вписують руками, хто б не вів журнал.
+  const row = sourceOf(ctx, d, "fund", ctx.key);
+  const fund = (ctx.fundCatalog || []).find((f) => f.name === ctx.key);
+  const price = fund && row && row.qty > 0 ? fundPriceCardHTML(ctx, fund, prices.marks, prices.ops, row) : "";
   if (fundViaStatement(ctx, ctx.key)) {
     return `<div class="card">${empty("Операції цього фонду приносить виписка",
       "Купівлі, продажі й дивіденди приходять файлом, а виправити операцію можна в журналі "
       + "фонду. Два джерела правди — виписка й рука — розійшлися б, і розійшлися б тихо.",
-      { href: routeFor("portfolio/all/statement"), label: "Завантажити виписку" })}</div>`;
+      { href: routeFor("portfolio/all/statement"), label: "Завантажити виписку" })}</div>${price}`;
   }
   return `<div class="card"><h3>Операція з фондом</h3>
-    ${fundOpFormHTML(ctx, { fund: ctx.key, broker: fundLastBroker(ctx.key) })}</div>`;
+    ${fundOpFormHTML(ctx, { fund: ctx.key, broker: fundLastBroker(ctx.key) })}</div>${price}`;
 }
 
 /** Панель позиції. Вид береться з id рядка (master.js), тож чотири види
@@ -313,21 +320,24 @@ export async function positionPane(ctx, main) {
   // Пороги перекладання — лише ОВДП: у сертифіката немає ані чистої
   // ціни, ані НКД, а вклад розривається за договором, не за ринком
   // (аргумент цілком — у шапці domain/switch.go).
-  const loaders = [ctx.positions ? Promise.resolve(ctx.positions) : loadPositionsData(ctx),
-    loadReinvest(ctx)];
-  if (spec.kind === "bond") loaders.push(loadSwitch(ctx));
-  const [d] = await Promise.all(loaders);
+  const priced = spec.kind === "fund" && ctx.pane === "record";
+  const [d, marks, ops] = await Promise.all([
+    ctx.positions || loadPositionsData(ctx),
+    priced ? ctx.soft("fund-prices", []) : [], priced ? ctx.soft("funds", []) : [],
+    loadReinvest(ctx), spec.kind === "bond" ? loadSwitch(ctx) : null,
+  ]);
 
-  main.innerHTML = panePaneHTML(ctx, spec, d);
+  main.innerHTML = panePaneHTML(ctx, spec, d, { marks, ops });
 
   wirePositionRows(ctx, main, d);
+  if (priced) wireFundPrices(ctx, main, marks);
   // «Купив» у смузі задач виду: кнопку малює tasks.js, форму відкриває
   // now-view.js — із порадами, завантаженими вище.
   wireBought(ctx, main);
   if (spec.kind === "bond") wireSwitch(ctx, main);
 }
 
-function panePaneHTML(ctx, spec, d) {
+function panePaneHTML(ctx, spec, d, prices) {
   const rowDetail = spec.kind !== "npf";
   const row = sourceOf(ctx, d, spec.kind, ctx.key);
   switch (ctx.pane) {
@@ -355,7 +365,7 @@ function panePaneHTML(ctx, spec, d) {
       only: ctx.item, title: spec.kind === "bond" ? bondLabel(ctx.key) : spec.title, rowDetail, empty: EMPTY[spec.kind],
     });
   case "record":
-    return writeHTML(ctx, spec, d);
+    return writeHTML(ctx, spec, d, prices);
   }
 }
 

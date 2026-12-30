@@ -16,11 +16,11 @@
 //
 // Стан модуль НЕ кешує, на відміну від npf.js. Там кеш має власне
 // виправдання (списки читає і «Портфель», і «Гроші», і хто прийшов першим —
-// той і заповнив); тут єдиний споживач — сторінка довідників, тож списки
-// їздять параметрами. Схована залежність від порядку вкладок нікому не
-// потрібна вдруге.
+// той і заповнив); тут списки їздять параметрами — і в довідниках, і на
+// сторінці фонду. Схована залежність від порядку вкладок нікому не потрібна
+// вдруге.
 
-import { esc, curSym, plural } from "./format.js";
+import { esc, curSym, dayMonth, plural } from "./format.js";
 import { onSubmit } from "./forms.js";
 import { money as moneyField, date as dateField, textarea, formHTML } from "./fields.js";
 import { wireCrud } from "./crud.js";
@@ -158,6 +158,56 @@ export const priceFields = (ctx, row = null, placeholder = "") => [
 
 export const priceBody = (f) => ({ date: f.date.value, price: f.price.value.trim() });
 
+const priceFormHTML = (ctx, fund, last) => formHTML({
+  fields: priceFields(ctx, null, last ? (last.price || 0).toFixed(4) : ""),
+  submit: "Позначити",
+  attrs: { "data-fundprice-form": fund.id },
+});
+
+/** Позначки цього фонду, остання й підпис до згорнутого. */
+function marksOf(fund, marks) {
+  const mine = (marks || []).filter((m) => m.fund_id === fund.id);
+  const last = mine.length ? mine[mine.length - 1] : null;
+  return { mine, last, hint: last
+    ? `${mine.length} ${plural(mine.length, "позначка", "позначки", "позначок")} · остання ${last.date}`
+    : "позначок немає" };
+}
+
+/** Крива, звірка з обіцянкою, вклеювання й список. form — між ними, коли форма
+ *  однієї ціни не стоїть деінде. */
+const historyHTML = (fund, mine, ops, row, form = "") => `
+    ${priceChartHTML(fund.name, fund.currency, mine, ops, row)}
+    ${promiseVsFactHTML(row)}
+    <div class="sub-xs muted">Ціна сертифіката рухається сама, а виписка приносить її лише в
+      мить купівлі. Для накопичувального фонду, який нічого не платить, позначка — єдиний спосіб
+      побачити дохід узагалі: без неї ринкова вартість дорівнює собівартості, а дохідність
+      виходить нулем за побудовою.</div>
+    ${form}
+
+    <h4 class="mt">Вклеїти історію цін</h4>
+    <div class="sub-xs muted">Опублікована фондом таблиця — по рядку на день:
+      <code>2026-01-31 10.5</code>. Дата й число, розділені пробілом, комою або табуляцією.
+      Історію до першої купівлі теж можна: з неї й видно, чи тримає фонд обіцянку.</div>
+    ${formHTML({
+    fields: [textarea("points", "Рядки", { ph: "2026-01-31 10.5\n2026-02-28 10.84" })],
+    submit: "Вклеїти",
+    attrs: { "data-fundpricebulk-form": fund.id },
+  })}
+    ${markListHTML(fund.id, fund.currency, mine)}`;
+
+/** Ціна на сторінці самого фонду: форма — просто перед очима, решта в розкритті.
+ *
+ *  Сюди веде задача «ціну не позначали»: без свіжої ціни вартість і дохідність
+ *  фонду стоять на місці, а в накопичувального іншого джерела ціни немає. */
+export function fundPriceCardHTML(ctx, fund, marks, ops, row) {
+  const { mine, last, hint } = marksOf(fund, marks);
+  return `<div class="card"><h3>Ціна сертифіката</h3>
+    ${row.last_price_date ? `<div class="sub mb">Зараз рахуємо за ${(row.last_price || 0).toFixed(4)} ${
+    curSym(fund.currency)} від ${dayMonth(row.last_price_date)}.</div>` : ""}
+    ${priceFormHTML(ctx, fund, last)}
+    ${disclosure(`fundpast.${fund.id}`, "Як росла ціна й обіцянка фонду", historyHTML(fund, mine, ops, row), hint)}</div>`;
+}
+
 /** Панель позначок під рядком фонда в довіднику.
  *
  *  fund — рядок довідника (id, name, currency); row — рядок документа стану
@@ -169,38 +219,9 @@ export const priceBody = (f) => ({ date: f.date.value, price: f.price.value.trim
  *  якби форма позначки лежала там, довідник почав би отримувати в PUT поля,
  *  яких він не знає. */
 export function fundPricePanelHTML(ctx, fund, marks, ops, row) {
-  const mine = (marks || []).filter((m) => m.fund_id === fund.id);
-  const last = mine.length ? mine[mine.length - 1] : null;
-  const hint = mine.length
-    ? `${mine.length} ${plural(mine.length, "позначка", "позначки", "позначок")} · остання ${last.date}`
-    : "позначок немає";
-  const body = `
-    ${priceChartHTML(fund.name, fund.currency, mine, ops, row)}
-    ${promiseVsFactHTML(row)}
-    <div class="sub-xs muted">Ціна сертифіката рухається сама, а виписка приносить її лише в
-      мить купівлі. Для накопичувального фонду, який нічого не платить, позначка — єдиний спосіб
-      побачити дохід узагалі: без неї ринкова вартість дорівнює собівартості, а дохідність
-      виходить нулем за побудовою.</div>
-
-    <h4 class="mt">Позначити ціну</h4>
-    ${formHTML({
-    fields: priceFields(ctx, null, last ? (last.price || 0).toFixed(4) : ""),
-    submit: "Позначити",
-    attrs: { "data-fundprice-form": fund.id },
-  })}
-
-    <h4 class="mt">Вклеїти історію цін</h4>
-    <div class="sub-xs muted">Опублікована фондом таблиця — по рядку на день:
-      <code>2026-01-31 10.5</code>. Дата й число, розділені пробілом, комою або табуляцією.
-      Історію до першої купівлі теж можна: саме вона й робить видимим track record, на якому
-      стоїть обіцянка.</div>
-    ${formHTML({
-    fields: [textarea("points", "Рядки", { ph: "2026-01-31 10.5\n2026-02-28 10.84" })],
-    submit: "Вклеїти",
-    attrs: { "data-fundpricebulk-form": fund.id },
-  })}
-    ${markListHTML(fund.id, fund.currency, marks)}`;
-  return disclosure(`fundprice.${fund.id}`, "Ціна сертифіката", body, hint);
+  const { mine, last, hint } = marksOf(fund, marks);
+  return disclosure(`fundprice.${fund.id}`, "Ціна сертифіката", historyHTML(fund, mine, ops, row,
+    `<h4 class="mt">Позначити ціну</h4>${priceFormHTML(ctx, fund, last)}`), hint);
 }
 
 /** Проводка. Ресурс правки/видалення один на всі фонди: позначка знає свій

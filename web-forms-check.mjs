@@ -421,8 +421,24 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
     ["open-deposit", "deposit:12", "#/portfolio/all/record/deposit:12"],
     ["open-deposit", "reserve:UAH:Банк А", "#/portfolio/all/record/deposit:reserve:UAH:Банк А"],
     ["open-deposit", "reserve", "#/portfolio/all/record/deposit:reserve"],
+    ["mark-fund-price", "fund:Фонд А", "#/portfolio/fund:Фонд А/record/price"],
     ["top-up-deposit", "deposit:12", "#/portfolio/deposit:12/record"],
   ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
+}
+
+// --- ціна сертифіката ---
+// Форма — на сторінці фонду, хоч би хто вів його журнал: виписка приносить ціну
+// лише в день купівлі. І не в згорнутому: задача кличе саме до неї.
+for (const [who, entry] of [["виписка", "statement"], ["руки", ""]]) {
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  setFundOps([{ id: 1, fund: "Фонд А", kind: "buy", date: `${YEAR}-01-05`, qty: 5, amount: uah("50.00"), broker: "Брокер А" }]);
+  await positionPane(ctxOf({}, { item: "fund:Фонд А", key: "Фонд А", pane: "record", positions: {},
+    brokers: [{ id: 1, name: "Брокер А", entry }], fundCatalog: [{ id: 4, name: "Фонд А", currency: "UAH" }],
+    summary: { funds: [{ fund: "Фонд А", qty: 5, last_price: 10, last_price_date: `${YEAR}-01-05` }] } }), main);
+  const [seen] = main.innerHTML.split("<details");
+  if (!seen.includes('data-fundprice-form="4"')) bad.push(`фонд, журнал веде ${who}: форми ціни на «Записати» немає`);
+  if (seen.includes('id="fundOpForm"') === (entry === "statement")) bad.push(`фонд, журнал веде ${who}: форма операції не та`);
+  if (main.innerHTML.split('data-fundprice-form="4"').length !== 2) bad.push(`фонд, журнал веде ${who}: форм ціни дві`);
 }
 
 // --- новий вклад із задачі ---

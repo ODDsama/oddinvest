@@ -147,6 +147,8 @@ export const ANCHORS = {
   npf: '[data-form="npf"]',
   reserve: '[data-form="reserve"]',
   goal: '[data-form="goal"]',
+  // На «Записати» фонду ціна стоїть під формою операції.
+  price: "[data-fundprice-form]",
   // «Що зрушить мету» — третя картка «Припущень», під двома формами.
   levers: "#levers",
 };

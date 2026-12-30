@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"slices"
 	"strings"
 	"testing"
@@ -587,6 +590,62 @@ func TestTasksCarryTheirRecord(t *testing.T) {
 	got := find(buildTasks(&state.Doc{NominalUAHEq: state.Major(10_000, money.UAH)}, nil, src, today), "dep-maturing")
 	if len(got) != 1 || got[0].Ref != "deposit:1" {
 		t.Errorf("звичайний вклад, що гаситься, — задача зі своїм ref: %+v", got)
+	}
+}
+
+// Задача без кнопки — це «здогадайся сам, де це робиться». Так стояла «ціну не
+// позначали»: форма є, а дороги до неї немає. Без дії лишаються тільки названі
+// тут: їх лагодить не людина на сторінці, а розклад чи сервер.
+func TestEveryTaskHasAction(t *testing.T) {
+	silent := map[string]bool{"nbu": true, "nbu-skip": true, "fx-stale": true, "backup-stale": true, "db-integrity": true}
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, "state_tasks.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	ast.Inspect(file, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		if typ, ok := lit.Type.(*ast.SelectorExpr); ok && typ.Sel.Name != "Task" {
+			return true
+		}
+		fields := map[string]string{}
+		for _, e := range lit.Elts {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				if k, ok := kv.Key.(*ast.Ident); ok {
+					fields[k.Name] = ""
+					if v, ok := kv.Value.(*ast.BasicLit); ok {
+						fields[k.Name] = strings.Trim(v.Value, `"`)
+					}
+				}
+			}
+		}
+		if _, task := fields["Why"]; !task {
+			return true
+		}
+		seen++
+		if _, has := fields["Action"]; has == silent[fields["ID"]] {
+			t.Errorf("%s: задача %q, дія є — %v", files.Position(lit.Pos()), fields["ID"], has)
+		}
+		return true
+	})
+	if seen < 20 {
+		t.Errorf("знайшли лише %d задач — перевірка дивиться не туди", seen)
+	}
+}
+
+// Ціну сертифіката вписують на сторінці САМЕ того фонду: застарівають вони нарізно.
+func TestFundPriceTaskOpensItsFund(t *testing.T) {
+	doc := &state.Doc{FundsUAH: state.Major(10_000, money.UAH), Funds: []state.FundPositionRow{
+		{Fund: "Фонд А", LastPriceDate: "2026-08-10"},
+		{Fund: "Фонд Б", LastPriceDate: "2026-05-01", PriceStale: true},
+	}}
+	got := buildTasks(doc, nil, &sources{}, "2026-08-19")
+	if len(got) != 1 || got[0].Action != actMarkFundPrice || got[0].Ref != "fund:Фонд Б" {
+		t.Errorf("чекали одну задачу %q про «Фонд Б», маємо %+v", actMarkFundPrice, got)
 	}
 }
 
