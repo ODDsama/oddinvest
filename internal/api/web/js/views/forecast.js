@@ -184,6 +184,8 @@ export function goalsHTML(ctx) {
     `${curSym(c.currency)} ${pct(c.rate_pct)} (${rateSourceLabel(c)})`).join(" · ")} — без сповзання · гривня слабшає ${pct(h.devaluation_pct)}/рік</div>
       ${asPayment && actual ? `<div class="muted fine-xs mt-xs">за фактичним темпом на дедлайн ${goalFmt(h.amount)} — ${
     (h.goal_pct || 0).toFixed(1)}% мети · мета ${goalEta(h)}</div>` : ""}
+      ${!asPayment && actual ? `<div class="muted fine-xs mt-xs">за фактичним темпом, а рядки вгорі — ${
+    t.hasPlan ? "за планом доходу" : "без нових внесків"}</div>` : ""}
     </div>` : "";
 
   // Сьогоднішні ставки однакові в усіх рядках — кажемо їх один раз тут.
