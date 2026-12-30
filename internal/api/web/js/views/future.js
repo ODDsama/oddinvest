@@ -272,12 +272,15 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   else main.innerHTML = html;
   wirePrefs(main, ctx, CAL_KEY);
   wireDisclosures(main);
-  main.querySelector("[data-missed]")?.addEventListener("click", async (e) => {
-    e.target.disabled = true;
+  // Кнопка — змінною: після await у тіньовому DOM e.target показує вже на весь
+  // застосунок, і після відмови вона лишилась би вимкненою до перезавантаження.
+  const all = main.querySelector("[data-missed]");
+  all?.addEventListener("click", async () => {
+    all.disabled = true;
     const ok = await applyAll(ctx, missed.map((c) => ({ path: "payments/status",
       body: { isin: c.isin, pay_date: c.date, status: "received" } })),
     `Позначено отриманими: ${missed.length}`);
-    if (!ok) e.target.disabled = false;
+    if (!ok) all.disabled = false;
   });
   // «Отримано» — ОДНА поведінка всюди (ревізія 2026-10-03): позначка, а
   // за нею — пропозиція розкласти суму, так само як у маршруті. Доти
