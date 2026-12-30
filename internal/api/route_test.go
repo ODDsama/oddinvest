@@ -264,6 +264,52 @@ func TestRouteReceivedMoneyIsSpentOnce(t *testing.T) {
 	}
 }
 
+// Два вклади в одному банку з виплатою того самого дня звуться однаково, але
+// відмічають їх окремо. Кожна нога несе рівно свій рядок календаря: зведена в одну
+// розкладала б гроші обох, а отриманим позначала один.
+func TestRouteKeepsDepositsOfOneBankApart(t *testing.T) {
+	srv, _ := testServer(t)
+	today := domain.NewDate(time.Now())
+	for _, principal := range []string{"30000", "50000"} {
+		if resp, body := do(t, "POST", srv.URL+"/api/term-deposits", fmt.Sprintf(
+			`{"bank":"ПРУТ","currency":"UAH","principal":%q,"rate_pct":"12","open_date":%q,"maturity_date":%q,"payout":"end"}`,
+			principal, today.AddDays(-90), today.AddDays(3))); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("вклад на %s: %d %s", principal, resp.StatusCode, body)
+		}
+	}
+	want, got := map[string]string{}, map[string]string{}
+	var cal []struct {
+		ISIN string
+		engine.PayoutPart
+	}
+	_, body := do(t, "GET", srv.URL+"/api/calendar", "")
+	if err := json.Unmarshal([]byte(body), &cal); err != nil {
+		t.Fatalf("календар: %v — %s", err, body)
+	}
+	for _, c := range cal {
+		want[c.ISIN] = c.Amount.Amount + " з тілом " + c.Principal.Amount
+	}
+	if len(want) != 2 {
+		t.Fatalf("чекали дві виплати, у календарі %v", want)
+	}
+	_, body = do(t, "GET", srv.URL+"/api/route", "")
+	var doc engine.RouteDoc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("маршрут не розбирається: %v — %s", err, body)
+	}
+	for _, leg := range doc.Legs {
+		// Те саме правило, що в кнопки (route.js).
+		paid := engine.PayoutPart{Amount: leg.Amount, Principal: leg.Principal}
+		if leg.Payout != nil {
+			paid = *leg.Payout
+		}
+		got[leg.Ref] += paid.Amount.Amount + " з тілом " + paid.Principal.Amount
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("«Отримано» розкладає %v, а в календарі %v", got, want)
+	}
+}
+
 // У валюті звітності нога перекладається ЦІЛКОМ — разом із розкладкою,
 // вкладеною в неї без імені (allocPlan).
 //
