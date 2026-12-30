@@ -117,6 +117,12 @@ const below = plain(chartBlockHTML({ summary: { xirr: { UAH: 12.19, USD: 3.95 } 
 if (!below.includes("Внесено цього місяця: 510,00 $")) bad.push(`внесене місяця: ${below.slice(0, 400)}`);
 // «Дохідність за фактом» на «Позиціях» — усі валюти разом, і назви мусять різнитись.
 if (!below.includes("XIRR по валютах: ₴ 12,19% · $ 3,95%")) bad.push(`дохідність по валютах: ${below.slice(-200)}`);
+// Доки річної ставки немає — результат, теж по валютах. А «уся історія» — від першого
+// знімка: купівлі першого дня й першого лютого в ній немає.
+globalThis.localStorage = { getItem: (k) => (k === "oddinvest.planRange" ? "all" : null) };
+const early = plain(chartBlockHTML({ summary: { realized: { UAH: { gain: 8, gain_pct: 1, money_days: 5, min_days: 30 } } } }, days));
+if (!early.includes("Результат по валютах: 8,00 ₴ · 1,00%")) bad.push(`результат по валютах: ${early.slice(-200)}`);
+if (!early.includes("Внесено за всю історію знімків: 2,00 $")) bad.push(`внесене від першого знімка: ${early.slice(0, 400)}`);
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
