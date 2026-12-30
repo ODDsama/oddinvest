@@ -19,6 +19,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -304,6 +305,16 @@ func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]Calen
 	if err != nil {
 		return nil, err
 	}
+	// Розірваного вкладу в розкладі немає, але відсотки, що прийшли до розірвання,
+	// нікуди не поділись: без них архів губив би отримане.
+	for _, d := range src.termDeposits {
+		for _, cf := range d.PaidBeforeClose() {
+			if !cf.Date.Before(from) {
+				sch.Cashflow = append(sch.Cashflow, cf)
+			}
+		}
+	}
+	slices.SortStableFunc(sch.Cashflow, func(a, b domain.CashflowItem) int { return cmp.Compare(a.Date, b.Date) })
 	// Рядок одного ISIN змішаний: частина паперів портфельна, частина — резерв.
 	reserve, err := domain.FuturePayments(src.pays, src.reserveLots, src.sales, from)
 	if err != nil {

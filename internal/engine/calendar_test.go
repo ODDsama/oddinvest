@@ -1,7 +1,10 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +79,58 @@ func TestCalendarKeepsGrossWhileRouteTakesLeftover(t *testing.T) {
 	if route[0].Amount >= calendar {
 		t.Fatalf("маршрут мав узяти лише решту: календар %d, маршрут %d",
 			calendar, route[0].Amount)
+	}
+}
+
+// Вклад розірвали достроково — відсотки, що прийшли до того, лишаються в архіві
+// календаря на своїх місцях, а дальших немає. Так само під фільтром дат.
+func TestCalendarKeepsInterestPaidBeforeClose(t *testing.T) {
+	ctx, st, today := t.Context(), testStore(t), domain.NewDate(time.Now())
+	calendar := func(from domain.Date) (rows []string) {
+		t.Helper()
+		items, err := New(st, testLogger()).Calendar(ctx, from, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			rows = append(rows, string(it.Date)+" "+it.Label+" "+it.Amount.Display())
+		}
+		return rows
+	}
+	// Другий вклад живий: розірваний мусить стати між його виплатами, а не в кінець.
+	for _, bank := range []string{"nord", "ПРУТ"} {
+		if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: money.UAH, Principal: 100_000_00, RateBP: 1200,
+			OpenDate: today.AddDays(-150), MaturityDate: today.AddDays(200), Payout: domain.PayoutMonthly}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed := today.AddDays(-10)
+	expect := func(rows []string) (out []string) {
+		for _, r := range rows {
+			if !strings.Contains(r, "nord") || r < string(closed) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	all, late := expect(calendar(today.AddDays(-200))), expect(calendar(today.AddDays(-60)))
+	deps, err := st.ListTermDeposits(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range deps {
+		if d.Bank == "nord" {
+			d.ClosedDate, d.ClosedAmount = closed, 100_200_00
+			if err := st.UpdateTermDeposit(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := calendar(today.AddDays(-200)); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(all))) ||
+		!slices.IsSortedFunc(got, func(a, b string) int { return cmp.Compare(a[:10], b[:10]) }) {
+		t.Errorf("увесь архів:\n%s\nчекали\n%s", strings.Join(got, "\n"), strings.Join(all, "\n"))
+	}
+	if got := calendar(today.AddDays(-60)); len(got) != len(late) {
+		t.Errorf("за 60 днів %d рядків, чекали %d", len(got), len(late))
 	}
 }
