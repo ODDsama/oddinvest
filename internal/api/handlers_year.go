@@ -102,7 +102,8 @@ type yearResp struct {
 
 func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	today := domain.NewDate(time.Now())
+	now := time.Now()
+	today := domain.NewDate(now)
 	log, err := s.CashEvents(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -121,7 +122,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	from := domain.Date(fmt.Sprintf("%04d-01-01", year))
 	to := domain.Date(fmt.Sprintf("%04d-12-31", year))
 
-	snaps, err := s.st.ListSnapshots(ctx, "", to)
+	snaps, err := s.snapshotsTill(ctx, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

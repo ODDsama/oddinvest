@@ -9,7 +9,6 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/state"
-	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -85,20 +84,11 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	from := today.AddDays(-days)
 	out := digestResp{Days: days}
 
-	doc, err := s.BuildState(ctx, now)
+	snaps, err := s.snapshotsTill(ctx, today, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	snaps, err := s.st.ListSnapshots(ctx, "", today.AddDays(-1))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	// Кінець — стан на зараз, а не сьогоднішній ранковий знімок: рухи нижче
-	// беруться по сьогодні включно, і покупка, записана вдень, стояла б у
-	// «Своїх грошах» і не стояла в «Стало» — тобто йшла в «Решту» мінусом.
-	snaps = append(snaps, store.SnapshotOf(today, doc))
 	// Початок — ранок дня from, той самий знімок, що в capital_delta_30:
 	// «до from+1», тобто останній не пізніший за from.
 	st, why := periodStructureOf(snaps, from.AddDays(1), "проміжок", "проміжку")

@@ -29,6 +29,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -228,7 +229,8 @@ func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 // заборони немає, є замовчування.
 func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	today := domain.NewDate(time.Now())
+	now := time.Now()
+	today := domain.NewDate(now)
 	month := r.URL.Query().Get("month")
 	if month == "" {
 		month = string(lastClosedMonth(today))[:7]
@@ -248,7 +250,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	out := periodResp{From: string(from), To: string(to), Money: periodMoneyOf(sum),
 		IdleUAH: sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))}
 
-	snaps, err := s.st.ListSnapshots(ctx, "", to)
+	snaps, err := s.snapshotsTill(ctx, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -269,6 +271,29 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// snapshotsTill — знімки по день to, за датою.
+//
+// ПРОМІЖОК, ЩО ЩЕ ТРИВАЄ, закінчується станом НА ЗАРАЗ, а не сьогоднішнім
+// ранковим знімком: рухи грошей беруться по цю хвилину, і покупка, записана
+// вдень, стояла б у «внесено» і не стояла в «стало». До того ж ранкова гривня
+// ділилась би на найновіший курс (НБУ вдень дає завтрашній), і «стало»
+// розходилось би з капіталом у шапці.
+func (s *Server) snapshotsTill(ctx context.Context, to domain.Date, now time.Time) ([]store.Snapshot, error) {
+	today := domain.NewDate(now)
+	if to.Before(today) {
+		return s.st.ListSnapshots(ctx, "", to)
+	}
+	doc, err := s.BuildState(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	snaps, err := s.st.ListSnapshots(ctx, "", today.AddDays(-1))
+	if err != nil {
+		return nil, err
+	}
+	return append(snaps, store.SnapshotOf(today, doc)), nil
+}
+
 // monthBounds — межі календарного місяця «YYYY-MM».
 func monthBounds(month string) (domain.Date, domain.Date, error) {
 	if len(month) != 7 || month[4] != '-' {
@@ -284,9 +309,10 @@ func monthBounds(month string) (domain.Date, domain.Date, error) {
 // periodStructureOf — знімки на межах періоду й різниця між ними.
 //
 // Відкритий знімок — останній ДО початку періоду: саме він описує стан, з
-// якого місяць почався. Закритий — останній у межах періоду. Коли ні
-// того, ні того немає, розділ мовчить із названою причиною: порожня
-// таблиця «було → стало» з нулями стверджувала б, що капітал був нульовим.
+// якого місяць почався. Закритий — останній у межах періоду, а доки період
+// триває — стан на зараз (snapshotsTill). Коли ні того, ні того немає,
+// розділ мовчить із названою причиною: порожня таблиця «було → стало» з
+// нулями стверджувала б, що капітал був нульовим.
 func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string) (*periodStructure, string) {
 	var before, after *store.Snapshot
 	for i := range snaps {

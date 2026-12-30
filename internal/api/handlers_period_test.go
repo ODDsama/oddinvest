@@ -648,6 +648,55 @@ func TestMoveGoesByItsDayRate(t *testing.T) {
 	}
 }
 
+// Місяць і рік, що ще тривають, закінчуються ЗАРАЗ: «стало» — капітал із
+// шапки, а не ранковий знімок. Доти ранкова гривня ділилась на курс, який НБУ
+// вдень дав на завтра, і «стало» не дорівнювало ні ранковому числу, ні
+// капіталу; а записане вдень у «стало» не потрапляло зовсім.
+func TestOpenPeriodEndsNow(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := t.Context()
+	today := domain.NewDate(time.Now())
+	first := domain.Date(string(today)[:8] + "01")
+	newYear := domain.Date(string(today)[:4] + "-01-01")
+	for on, e4 := range map[domain.Date]int64{newYear.AddDays(-9): 400000, today: 420000, today.AddDays(1): 450000} {
+		if err := st.SaveRate(ctx, "USD", e4, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetSetting(ctx, engine.ReportCurrencyKey, "USD"); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []domain.Date{newYear.AddDays(-1), first.AddDays(-1), today} {
+		if err := st.SaveSnapshot(ctx, store.Snapshot{Date: on, ReserveUAH: 90_000_00}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cur, amount := range map[string]int64{"UAH": 100_000_00, "USD": 500_00} {
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today, Amount: amount, Currency: cur, Place: "готівка"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := do(t, "GET", srv.URL+"/api/summary", "")
+	var doc state.Doc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if want := domain.Round2(100_000/45. + 500); doc.CapitalUAH.Major() != want {
+		t.Fatalf("капітал %v, чекали %.2f", doc.CapitalUAH, want)
+	}
+	for name, st := range map[string]*periodStructure{
+		"місяць": periodOf(t, srv.URL, string(today)[:7]).Structure,
+		"рік":    yearOf(t, srv.URL, string(today)[:4]).Structure,
+	} {
+		if st == nil {
+			t.Fatalf("%s: «було → стало» немає", name)
+		}
+		if got := st.Rows[0].After; got != doc.CapitalUAH || st.ToDate != string(today) {
+			t.Errorf("%s: стало %v на %s, а капітал зараз %v", name, got, st.ToDate, doc.CapitalUAH)
+		}
+	}
+}
+
 // saveSnapFX — знімок із обома валютними частками. Окремо від saveSnap,
 // бо той лишає EURShareBP нулем, а нуль тут ЗНАЧУЩИЙ: він означає
 // «євро немає», і сплутати його з «не рахували» (−1) — рівно та помилка,
