@@ -489,7 +489,9 @@ for (const [who, entry] of [["виписка", "statement"], ["руки", ""]]) 
   same("нова сходинка резерву", said("reserve"), "  UAH резерв ");
   same("погашене вже забрали", said("reserve:UAH:Банк А"), "порожня");
   const html = depositFormHTML(ctx, depositPrefill(ctx, deposits, "3"));
-  if (!html.includes("гаситься 1 лютого")) bad.push("новий вклад замість живого: не попереджає, що ще рано");
+  if (!html.includes("гаситься 1 лютого") || !html.includes("коли відмітиш виплату «Отримано», або наступного дня")) {
+    bad.push("новий вклад замість живого: не каже, відколи його записувати");
+  }
   if (!html.includes('name="from_reserve"')) bad.push("новий вклад із задачі: зникло поле «Гроші»");
   if (depositFormHTML(ctx, depositPrefill(ctx, deposits, "4")).includes("гаситься")) bad.push("новий вклад замість погашеного: каже, що ще рано");
 }

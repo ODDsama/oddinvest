@@ -168,10 +168,11 @@ export function depositPrefill(ctx, deposits, key) {
 
 export function depositFormHTML(ctx, prefill = null) {
   // Вклад іще живий — попереджаємо до форми, а не після: записаний зараз новий
-  // порахував би ті самі гроші вдруге.
+  // порахував би ті самі гроші вдруге. У сам день погашення теж: доки виплату не
+  // відмічено, старий вклад рахується до півночі (domain.Arrived).
   const early = prefill && prefill.until
     ? `<div class="note">${prefill.bank ? `Вклад у ${esc(prefill.bank)}` : "Вклад"} гаситься ${
-      dayMonth(prefill.until)}. Новий на ці самі гроші записуй того дня чи пізніше, інакше вони порахуються двічі.</div>`
+      dayMonth(prefill.until)}. Новий на ці самі гроші записуй, коли відмітиш виплату «Отримано», або наступного дня. Раніше вони порахуються двічі.</div>`
     : "";
   return early + formHTML({ id: "termDepForm", fields: depositFields(ctx, prefill), submit: "Додати" });
 }
