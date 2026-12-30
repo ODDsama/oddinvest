@@ -61,6 +61,16 @@ func (m MarkDays) Arrival(isin string, scheduled, today Date) Date {
 	return ArrivalDate(scheduled, today)
 }
 
+// Early — день позначки, якщо вона стоїть раніше за графік; інакше порожньо.
+// Питає його сама виплата (Payment.Came, Deposit.came): скільки паперів її
+// отримали і чи встигла вона до розірвання вкладу, питають того дня.
+func (m MarkDays) Early(isin string, scheduled Date) Date {
+	if on := m[isin+"|"+string(scheduled)]; on != "" && on.Before(scheduled) {
+		return on
+	}
+	return ""
+}
+
 // ArrivalDate — те саме, коли дня позначки не знають: дата графіка, або
 // СЬОГОДНІ, якщо вона ще попереду.
 //

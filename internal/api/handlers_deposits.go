@@ -552,7 +552,7 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 	}
 	// Погашений вклад резерву — джерело його готівки: правка міняє її не лише
 	// зняттям на сам вклад.
-	d.Topups = saved.Topups
+	d.Topups, d.Marks = saved.Topups, saved.Marks
 	deps, err := s.depositsWith(r.Context(), d)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

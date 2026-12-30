@@ -173,7 +173,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			var all, spent int64
 			for _, l := range in.lots {
 				if l.ISIN == cf.ISIN {
-					qty := domain.HolderQty(l, in.sales, cf.Date)
+					qty := domain.HolderQty(l, in.sales, cf.Came())
 					if all += qty; in.lotSpent(l.ID) {
 						spent += qty
 					}

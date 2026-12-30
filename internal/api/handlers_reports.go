@@ -62,7 +62,8 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Виплати вже немає (папір продано чи видалено деінде) — позначка лягла б
 		// у порожнечу під «Позначено отриманим».
-		pays, err := s.Calendar(r.Context(), d, domain.NewDate(time.Now()))
+		today := domain.NewDate(time.Now())
+		pays, err := s.Calendar(r.Context(), d, today)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -70,6 +71,28 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 		if !slices.ContainsFunc(pays, func(p engine.CalendarItem) bool { return p.ISIN == req.ISIN && p.Date == d }) {
 			writeStoreErr(w, fmt.Errorf("виплата: %w", store.ErrNotFound), http.StatusBadRequest)
 			return
+		}
+		if d.After(today) {
+			// Прийшло сьогодні — отже, тим, хто мав папір до сьогодні
+			// (Payment.Came). Куплений сьогодні не дав би нічого, і рядок просто
+			// зник би під «Позначено отриманим». А погашення без нього лишило б
+			// такий лот ні з чим: паперу вже немає, грошей за нього — теж.
+			lots, sales, bonds, _, err := s.Portfolio(r.Context())
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			had, fresh := false, false
+			for _, l := range lots {
+				if l.ISIN == req.ISIN {
+					had, fresh = had || domain.HolderQty(l, sales, today) > 0, fresh || l.BuyDate == today
+				}
+			}
+			// Вкладу, фонду чи пенсійного рахунку серед паперів немає.
+			if b, paper := bonds[req.ISIN]; paper && (!had || fresh && d == b.Maturity) {
+				writeErr(w, http.StatusBadRequest, errors.New("папір куплено сьогодні, а виплата, що вже прийшла, — тому, хто мав його до того. Перевір дату купівлі"))
+				return
+			}
 		}
 		if err := s.st.SetPaymentStatus(r.Context(), req.ISIN, d, req.Status); err != nil {
 			writeErr(w, http.StatusBadRequest, err)

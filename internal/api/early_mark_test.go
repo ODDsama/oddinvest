@@ -1,0 +1,82 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+)
+
+func markPayment(t *testing.T, url, isin string, due domain.Date) (int, string) {
+	t.Helper()
+	resp, b := do(t, "POST", url+"/api/payments/status", fmt.Sprintf(`{"isin":%q,"pay_date":%q,"status":"received"}`, isin, due))
+	return resp.StatusCode, b
+}
+
+// Купон, що вже прийшов, належить тому, хто мав папір до сьогодні. Відмічений на
+// паперах, куплених сьогодні, він не дав би нічого, а рядок зник би мовчки.
+func TestMarkOfPaperBoughtTodayIsRefused(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	lot := func(on domain.Date) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+"/api/lots", fmt.Sprintf(
+			`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":%q,"channel":"nord"}`, on)); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("лот: %d %s", resp.StatusCode, b)
+		}
+	}
+	lot(today)
+	if code, b := markPayment(t, srv.URL, "UA4000227748", seedCoupon()); code != http.StatusBadRequest || !strings.Contains(b, "куплено сьогодні") {
+		t.Errorf("купон на щойно куплені папери: %d %s", code, b)
+	}
+	lot(today.AddDays(-30))
+	if code, b := markPayment(t, srv.URL, "UA4000227748", seedCoupon()); code != http.StatusNoContent {
+		t.Errorf("купон на куплені раніше: %d %s", code, b)
+	}
+	if _, b := do(t, "GET", srv.URL+"/api/calendar?from="+string(seedCoupon()), ""); !strings.Contains(b, `"amount":"827.50"`) {
+		t.Errorf("прийшло на десять паперів із двадцяти, а календар каже %s", b)
+	}
+	// Не папір — не питання: пенсійна виплата відмічається, як і доти.
+	if resp, b := do(t, "POST", srv.URL+"/api/npf-accounts", fmt.Sprintf(
+		`{"name":"НПФ","nav":"10","nav_date":%q,"access_date":%q}`, today.AddDays(-5), today.AddDays(40))); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("рахунок НПФ: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := do(t, "POST", srv.URL+"/api/npf", fmt.Sprintf(`{"npf_id":1,"date":%q,"units":"100","amount":"1000"}`, today)); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("внесок НПФ: %d %s", resp.StatusCode, b)
+	}
+	if code, b := markPayment(t, srv.URL, "npf:1", today.AddDays(40)); code != http.StatusNoContent {
+		t.Errorf("пенсійна виплата: %d %s", code, b)
+	}
+	// Погашення забирає папір зовсім, тож куплене сьогодні лишилось би ні з чим.
+	if code, b := markPayment(t, srv.URL, "UA4000227748", seedMaturity()); code != http.StatusBadRequest || !strings.Contains(b, "куплено сьогодні") {
+		t.Errorf("погашення, поки є куплене сьогодні: %d %s", code, b)
+	}
+}
+
+// Відсотки вкладу резерву прийшли раніше за графік, і їх уже забрали. Розірвання
+// того ж дня їх не скасовує, тож і питати про мінус готівки нема чого.
+func TestCloseAfterEarlyInterestAsksNothing(t *testing.T) {
+	srv, _ := testServer(t)
+	today := domain.NewDate(time.Now())
+	open := today.AddDays(6).AddMonthsClamp(-1)
+	body := func(rest string) string {
+		return fmt.Sprintf(`{"bank":"nord","principal":"60000","rate_pct":"15","open_date":%q,"maturity_date":%q,"payout":"monthly","is_reserve":true,"revocable":true%s}`,
+			open, open.AddMonthsClamp(12), rest)
+	}
+	if resp, b := do(t, "POST", srv.URL+"/api/term-deposits", body("")); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("вклад: %d %s", resp.StatusCode, b)
+	}
+	if code, b := markPayment(t, srv.URL, "deposit:1", open.AddMonthsClamp(1)); code != http.StatusNoContent {
+		t.Fatalf("позначка: %d %s", code, b)
+	}
+	if resp, b := do(t, "POST", srv.URL+"/api/reserve", fmt.Sprintf(`{"date":%q,"amount":"-500","bank":"nord"}`, today)); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("зняття відсотків: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := do(t, "PUT", srv.URL+"/api/term-deposits/1", body(fmt.Sprintf(`,"closed_date":%q,"closed_amount":"100"`, today))); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("розірвання: %d %s", resp.StatusCode, b)
+	}
+}

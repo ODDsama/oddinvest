@@ -164,7 +164,8 @@ func (e *Engine) Salary(ctx context.Context, now time.Time) (*SalaryDoc, error) 
 		switch s.Kind {
 		case "bond":
 			for _, p := range coupons[s.ISIN] {
-				if m := MonthOffsetRaw(today, p.PayDate) - 1; m >= 0 && m < salaryMonths {
+				// Купон, що вже прийшов, новий папір не принесе (Payment.Came).
+				if m := MonthOffsetRaw(today, p.Came()) - 1; m >= 0 && m < salaryMonths {
 					minor[m] += p.PerBond.Amount() * salaryBatch
 				}
 			}

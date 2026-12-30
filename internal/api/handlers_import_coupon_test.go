@@ -172,4 +172,22 @@ func TestImportEarlyCouponKeepsStatementDay(t *testing.T) {
 	if got := days[isin+"|"+string(due)]; got != paid {
 		t.Errorf("гроші датовано %s, а у виписці %s", got, paid)
 	}
+	// Докуплений того ж дня папір цього купона не отримав: двадцять паперів, а не
+	// двадцять один, — і звірка з випискою сходиться.
+	importSince(t, st, "2020-01-01")
+	if resp, body = postXLSX(t, srv.URL+"/api/import?dry=1", [][]string{
+		{"Дата", "Тип операції", "Вид цінного паперу", "Дебет", "Кредит"},
+		{excelSerial(paid), "Нарахування купону", "ОВДП " + isin, "1568", ""},
+	}); resp.StatusCode != 200 || strings.Contains(body, "перевір лоти") {
+		t.Errorf("повтор: %d %s", resp.StatusCode, body)
+	}
+	if err := st.ClearPaymentStatus(ctx, isin, due); err != nil {
+		t.Fatal(err)
+	}
+	if resp, body = postXLSX(t, srv.URL+"/api/import?dry=1", [][]string{
+		{"Дата", "Тип операції", "Вид цінного паперу", "Дебет", "Кредит"},
+		{excelSerial(paid), "Нарахування купону", "ОВДП " + isin, "1568", ""},
+	}); resp.StatusCode != 200 || strings.Contains(body, "перевір лоти") {
+		t.Errorf("ще не відмічений: %d %s", resp.StatusCode, body)
+	}
 }

@@ -30,7 +30,7 @@ func YTM(costPerBond *money.Money, buyDate Date, payments []Payment, isin string
 			continue
 		}
 		// Виплати рівно в день купівлі покупцеві вже не належать.
-		if !p.PayDate.After(buyDate) {
+		if !p.Came().After(buyDate) {
 			continue
 		}
 		flows = append(flows, Flow{Date: p.PayDate, Amount: p.PerBond.Amount()})

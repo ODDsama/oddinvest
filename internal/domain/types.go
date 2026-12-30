@@ -1,6 +1,10 @@
 package domain
 
-import money "github.com/Rhymond/go-money"
+import (
+	"cmp"
+
+	money "github.com/Rhymond/go-money"
+)
 
 // PayType — тип виплати за папером (кодування НБУ).
 type PayType int
@@ -33,7 +37,7 @@ func (b Bond) NominalOn(pays []Payment, asOf Date) int64 {
 	}
 	n := b.Nominal.Amount()
 	for _, p := range pays {
-		if p.ISIN == b.ISIN && p.Type == PayEarly && !p.PayDate.After(asOf) && p.PerBond != nil {
+		if p.ISIN == b.ISIN && p.Type == PayEarly && !p.Came().After(asOf) && p.PerBond != nil {
 			n -= p.PerBond.Amount()
 		}
 	}
@@ -45,7 +49,18 @@ type Payment struct {
 	PayDate Date
 	Type    PayType
 	PerBond *money.Money // сума на один папір
+	// Early — якого дня виплата прийшла, коли прийшла РАНІШЕ за графік
+	// (MarkDays.Early). Порожньо — за графіком. Ставить сховище.
+	Early Date
 }
+
+// Came — день, на який питають, чия це виплата.
+//
+// ДЛЯ ТОГО, ЩО ПРИЙШЛО РАНІШЕ, ЦЕ ДЕНЬ ПРИХОДУ, А НЕ ГРАФІКА: гроші вже в руках,
+// і докуплене чи продане згодом їх не міняє. Рахована на дату графіка, виплата за
+// десять паперів ставала виплатою за дванадцять, щойно на неї докуповували ще два.
+// Відмічене ПІЗНІШЕ за графік лишається за графіком: право на купон — того дня.
+func (p Payment) Came() Date { return cmp.Or(p.Early, p.PayDate) }
 
 // Lot — покупка: N паперів одного ISIN за ціною за папір.
 // PricePerBond — фактично сплачене за один папір («брудна» ціна,
@@ -95,7 +110,12 @@ type CashflowItem struct {
 	// Cash — скільки з Amount ляже на рахунок; nil — усе. Менше буває у фонду,
 	// що сам докуповує сертифікати: заробив він Amount, а в банк іде решта.
 	Cash *money.Money
+	// Early — як у Payment: день, коли гроші прийшли раніше за Date.
+	Early Date
 }
+
+// Came — день, яким ця виплата стала грошима (Payment.Came).
+func (c CashflowItem) Came() Date { return cmp.Or(c.Early, c.Date) }
 
 // OnAccount — те, що людина побачить у виписці.
 func (c CashflowItem) OnAccount() *money.Money {

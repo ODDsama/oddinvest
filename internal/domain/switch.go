@@ -168,7 +168,7 @@ func SwitchPV(in SwitchInput) (*money.Money, error) {
 		}
 		// Виплата в сам день продажу належить продавцю — та сама межа, що
 		// в HolderQty і в YTM, і розходитись їм не можна.
-		if !p.PayDate.After(in.Today) {
+		if !p.Came().After(in.Today) {
 			continue
 		}
 		years := float64(DaysBetween(in.Today, p.PayDate)) / 365.0

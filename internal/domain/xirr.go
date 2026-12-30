@@ -146,10 +146,17 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 		return nil, err
 	}
 	for _, cf := range past {
-		if cf.Date.After(asOf) || cf.Amount.Currency().Code != currency {
+		if cf.Came().After(asOf) || cf.Amount.Currency().Code != currency {
 			continue
 		}
-		flows = append(flows, Flow{Date: cf.Date, Amount: cf.Amount.Amount()})
+		flows = append(flows, Flow{Date: cf.Came(), Amount: cf.Amount.Amount()})
+	}
+	// Погашене раніше за графік уже стоїть у потоках вище, хоч строк іще попереду.
+	redeemed := map[string]bool{}
+	for _, p := range payments {
+		if p.PayDate == bonds[p.ISIN].Maturity && !p.Came().After(asOf) {
+			redeemed[p.ISIN] = true
+		}
 	}
 
 	// Термінальна вартість залишку: номінал ПЛЮС накопичений купон.
@@ -169,7 +176,7 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 		// Погашений СЬОГОДНІ теж поза терміналом: виплата дня asOf уже
 		// стоїть у потоках вище (дата не пізніша за asOf), і термінал додав
 		// би той самий номінал удруге (TestPortfolioFlowsMaturityDayCountedOnce).
-		if !ok || !b.Maturity.After(asOf) {
+		if !ok || !b.Maturity.After(asOf) || redeemed[l.ISIN] {
 			continue
 		}
 		rem := RemainingQtyNow(l, sales)
@@ -177,7 +184,7 @@ func PortfolioFlows(bonds map[string]Bond, payments []Payment, lots []Lot,
 		// номінал із НКД: той показав би заробіток уже в день купівлі.
 		// «Надійшло» тут — як у виплатах вище: дата не пізніша за asOf.
 		if l.IsReserve {
-			price := BuybackPrice(l, payments, func(_ string, d Date) bool { return !d.After(asOf) }, asOf)
+			price := BuybackPrice(l, payments, func(_ string, d Date) bool { return !d.After(asOf) })
 			terminal += MinorForQty(price(asOf), rem, l.ISIN)
 			continue
 		}
@@ -419,8 +426,8 @@ func DepositFlows(deposits []Deposit, currency string, asOf Date) []Flow {
 			// Відсотки, що надійшли до розірвання, — реалізований дохід, як і
 			// в діючого вкладу (PaidBeforeClose).
 			for _, cf := range d.PaidBeforeClose() {
-				if !cf.Date.After(asOf) {
-					flows = append(flows, Flow{Date: cf.Date, Amount: cf.Amount.Amount()})
+				if !cf.Came().After(asOf) {
+					flows = append(flows, Flow{Date: cf.Came(), Amount: cf.Amount.Amount()})
 				}
 			}
 			if !d.ClosedDate.After(asOf) {
@@ -430,10 +437,10 @@ func DepositFlows(deposits []Deposit, currency string, asOf Date) []Flow {
 			}
 			continue
 		}
-		// Реалізовані відсотки — ті, що вже надійшли (дата ≤ asOf).
+		// Реалізовані відсотки — ті, що вже надійшли (день приходу ≤ asOf).
 		for _, cf := range d.interestFlows() {
-			if !cf.Date.After(asOf) {
-				flows = append(flows, Flow{Date: cf.Date, Amount: cf.Amount.Amount()})
+			if !cf.Came().After(asOf) {
+				flows = append(flows, Flow{Date: cf.Came(), Amount: cf.Amount.Amount()})
 			}
 		}
 		// Тіло: повернене (накопичене) на погашенні; інакше ще замкнене
@@ -441,8 +448,8 @@ func DepositFlows(deposits []Deposit, currency string, asOf Date) []Flow {
 		// виплаченими відсотками — як облігація номіналом із накопиченим
 		// купоном. Без них вклад із виплатою в кінці до погашення мав XIRR
 		// близько нуля, а потім стрибав.
-		if !d.MaturityDate.After(asOf) {
-			flows = append(flows, Flow{Date: d.MaturityDate, Amount: d.BalanceAt(d.MaturityDate)})
+		if back := d.Returned(); !back.After(asOf) {
+			flows = append(flows, Flow{Date: back, Amount: d.BalanceAt(d.MaturityDate)})
 		} else {
 			terminal += d.BalanceAt(asOf) + d.AccruedNet(asOf)
 		}

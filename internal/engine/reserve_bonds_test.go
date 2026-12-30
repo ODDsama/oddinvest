@@ -58,7 +58,7 @@ func buyback(t *testing.T, e *Engine, lot domain.Lot, today domain.Date) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return 10 * domain.BuybackPrice(lot, pays, domain.Arrived(nil, today), today)(today)
+	return 10 * domain.BuybackPrice(lot, pays, domain.Arrived(nil, today))(today)
 }
 
 // Папір резерву — резерв за ціною викупу, доступний сьогодні, і ніде більше:
@@ -293,7 +293,7 @@ func TestReserveBondMovedLater(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	price := domain.BuybackPrice(lot, src.pays, domain.Arrived(nil, today), today)
+	price := domain.BuybackPrice(lot, src.pays, domain.Arrived(nil, today))
 	doc := mustState(t, e)
 	if got, want := doc.ReserveUAH.Minor(), 7*price(today); got < want-7 || got > want+7 {
 		t.Errorf("резерв %d, чекали %d: без купона 80000 і без проданих трьох", got, want)

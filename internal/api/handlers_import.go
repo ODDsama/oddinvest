@@ -724,6 +724,9 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			// рахує графік на лоти, тож розбіжність тут означає, що лотів
 			// у журналі не стільки, скільки в брокера: зайвий, забутий чи
 			// не той продаж. Рядок не пропускаємо — гроші справді прийшли.
+			if !exists { // щойно позначена чи та, яку позначив би цей файл
+				pay.Early = domain.MarkDays{key: row.Date}.Early(row.Fund, pay.PayDate)
+			}
 			cf, cerr := domain.FuturePayments([]domain.Payment{pay}, own, sales, pay.PayDate)
 			if cerr != nil {
 				writeErr(w, http.StatusInternalServerError, cerr)

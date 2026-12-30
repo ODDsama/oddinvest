@@ -38,10 +38,14 @@ func EstimateAccrued(payments []Payment, isin string, on Date) (*money.Money, er
 
 	// prev — остання виплата не пізніше on, next — перша після неї,
 	// after — наступна за next: із відстані між ними видно крок сітки.
+	//
+	// «Не пізніше» — за днем приходу (Payment.Came): купон, що прийшов раніше за
+	// графік, уже в грошах, і накопичений за той самий період стояв би в капіталі
+	// вдруге. До його дати нового не наростає — період почнеться з неї.
 	var prev, next, after *Payment
 	for i := range coupons {
 		switch {
-		case !coupons[i].PayDate.After(on):
+		case next == nil && !coupons[i].Came().After(on):
 			prev = &coupons[i]
 		case next == nil:
 			next = &coupons[i]
@@ -175,15 +179,14 @@ type AccruedItem struct {
 // у примітці заводити не варто — він не відрізнить «нуль» від «невідомо», а
 // фальшива тривога на кожному лоті гірша за мовчання.
 func AccruedPaid(payments []Payment, lots []Lot, sales []Sale) ([]AccruedItem, error) {
-	couponDates := map[string][]Date{}
+	coupons := map[string][]Payment{}
 	for _, p := range payments {
 		if p.Type == PayCoupon {
-			couponDates[p.ISIN] = append(couponDates[p.ISIN], p.PayDate)
+			coupons[p.ISIN] = append(coupons[p.ISIN], p)
 		}
 	}
-	for isin := range couponDates {
-		d := couponDates[isin]
-		sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
+	for _, c := range coupons {
+		sort.Slice(c, func(i, j int) bool { return c[i].PayDate < c[j].PayDate })
 	}
 
 	type key struct {
@@ -199,9 +202,9 @@ func AccruedPaid(payments []Payment, lots []Lot, sales []Sale) ([]AccruedItem, e
 		// правці — а це рівно та пара, яка мусить рахувати однаково.
 		var first Date
 		var qty int64
-		for _, d := range couponDates[l.ISIN] {
-			if q := HolderQty(l, sales, d); q > 0 {
-				first, qty = d, q
+		for _, p := range coupons[l.ISIN] {
+			if q := HolderQty(l, sales, p.Came()); q > 0 {
+				first, qty = p.PayDate, q
 				break
 			}
 		}

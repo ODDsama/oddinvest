@@ -628,7 +628,7 @@ func needBonds(src *sources, m needMarket, hold domain.Holdings,
 		cur := l.PricePerBond.Currency().Code
 		r := NeedRow{Kind: "bond", Name: l.ISIN, Broker: l.Channel, Until: g.lot.Bond.Maturity, HaveQty: g.qty}
 		l.Quotes, r.QuotedBy = m.marks(l, g.lot.Bond.Nominal.Amount())
-		ask := domain.BuybackPrice(l, src.pays, arrived, by)(by)
+		ask := domain.BuybackPrice(l, src.pays, arrived)(by)
 		if n := len(l.Quotes); n > 0 {
 			r.Quoted = l.Quotes[n-1].Date
 		}

@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -174,7 +176,19 @@ type Deposit struct {
 	// своєї дати, і відсотки далі йдуть на більший баланс. Записи, а не
 	// припущення: пропущений місяць не роздуває числа.
 	Topups []DepositTopup
+	// Marks — позначки «Отримано»: виплата, що прийшла раніше за графік, належить
+	// дню позначки (довід при Payment.Came). Ставить сховище.
+	Marks MarkDays
 }
+
+// early — день, коли виплата графіка on прийшла раніше за нього; інакше порожньо.
+func (d Deposit) early(on Date) Date { return d.Marks.Early(d.SyntheticISIN(), on) }
+
+// came — день, яким виплата графіка on стала грошима.
+func (d Deposit) came(on Date) Date { return cmp.Or(d.early(on), on) }
+
+// Returned — якого дня тіло повернулось чи повернеться за договором.
+func (d Deposit) Returned() Date { return d.came(d.MaturityDate) }
 
 // DepositTopup — одне поповнення вкладу. Amount — мінорні, у валюті вкладу.
 type DepositTopup struct {
@@ -385,7 +399,7 @@ func DepositSchedule(d Deposit, asOf Date) []CashflowItem {
 	}
 	// Повернення НАКОПИЧЕНОГО тіла (початкове + усі поповнення) на дату
 	// погашення. Active гарантує, що вона ≥ asOf.
-	out = append(out, CashflowItem{Date: d.MaturityDate, ISIN: d.SyntheticISIN(),
+	out = append(out, CashflowItem{Date: d.MaturityDate, Early: d.early(d.MaturityDate), ISIN: d.SyntheticISIN(),
 		Type: PayRedemption, Amount: money.New(d.BalanceAt(d.MaturityDate), d.Currency)})
 	return out
 }
@@ -435,9 +449,21 @@ func (d Deposit) interestPayments() []DepositInterest {
 		return out
 	}
 	// Періодичні виплати: прості відсотки на баланс за кожен проміжок.
-	prev := d.OpenDate
+	//
+	// Докладене вже після того, як виплата прийшла раніше за графік, її не міняє:
+	// його відсотки за ці дні (late) несе перша з тих, що ще попереду.
+	prev, late := d.OpenDate, int64(0)
 	for _, pd := range d.interestDates() {
-		add(pd, d.accruedInterest(prev, pd))
+		gross := d.accruedInterest(prev, pd)
+		if on := d.early(pd); on != "" && pd != d.MaturityDate {
+			before := d
+			before.Topups = slices.DeleteFunc(slices.Clone(d.Topups), func(t DepositTopup) bool { return !t.Date.Before(on) })
+			paid := before.accruedInterest(prev, pd)
+			gross, late = paid, late+gross-paid
+		} else {
+			gross, late = gross+late, 0
+		}
+		add(pd, gross)
 		prev = pd
 	}
 	return out
@@ -448,32 +474,42 @@ func (d Deposit) interestFlows() []CashflowItem {
 	isin := d.SyntheticISIN()
 	out := make([]CashflowItem, 0, 4)
 	for _, p := range d.interestPayments() {
-		out = append(out, CashflowItem{Date: p.Date, ISIN: isin,
+		out = append(out, CashflowItem{Date: p.Date, Early: d.early(p.Date), ISIN: isin,
 			Type: PayCoupon, Amount: money.New(p.Net(), d.Currency)})
 	}
 	return out
 }
 
-// PaidBeforeClose — виплати відсотків розірваного вкладу, що припали на
-// дні ДО розірвання: вони вже лежать на рахунку, і розірвання їх не
-// повертає. Порожньо для діючого вкладу.
+// PaidBeforeClose — виплати відсотків розірваного вкладу, що прийшли ДО
+// розірвання: вони вже лежать на рахунку, і розірвання їх не повертає.
+// Порожньо для діючого вкладу.
 //
 // Доти розірваний вклад у гаманці, русі грошей і XIRR давав лише тіло
 // розірвання, а весь графік пропускався — разом із відсотками, що
 // надійшли за місяці до того. Запис розірвання тоді зменшував баланс
 // банку заднім числом на суму всіх виплат. Виплата в сам день розірвання
-// сюди не входить: її, якщо була, несе сума розірвання.
+// сюди не входить: її, якщо була, несе сума розірвання. Відмічена раніше за
+// графік — інша річ: того дня вона вже була в грошах (paidBeforeClose).
 func (d Deposit) PaidBeforeClose() []CashflowItem {
 	if d.ClosedDate == "" {
 		return nil
 	}
 	var out []CashflowItem
 	for _, cf := range d.interestFlows() {
-		if cf.Date.Before(d.ClosedDate) {
+		if d.paidBeforeClose(cf.Date) {
 			out = append(out, cf)
 		}
 	}
 	return out
+}
+
+// paidBeforeClose — чи виплата графіка on встигла прийти до розірвання. Остання —
+// ніколи: вона приходить разом із тілом, а в розірваного тіло несе сума розірвання.
+func (d Deposit) paidBeforeClose(on Date) bool {
+	if early := d.early(on); early != "" && on != d.MaturityDate {
+		return !early.After(d.ClosedDate)
+	}
+	return on.Before(d.ClosedDate)
 }
 
 // DepositInterestEvents — податкові події вкладу за весь його час: кожна
@@ -491,7 +527,7 @@ func (d Deposit) PaidBeforeClose() []CashflowItem {
 func DepositInterestEvents(d Deposit) []DepositInterest {
 	var out []DepositInterest
 	for _, p := range d.interestPayments() {
-		if d.ClosedDate != "" && !p.Date.Before(d.ClosedDate) {
+		if d.ClosedDate != "" && !d.paidBeforeClose(p.Date) {
 			continue
 		}
 		out = append(out, p)
@@ -582,7 +618,8 @@ func (d Deposit) compoundInterestTo(end Date) int64 {
 // AccruedNet — відсотки, НАРАХОВАНІ від останньої виплати (чи відкриття)
 // до asOf, ще не виплачені, нетто після податку за ставкою дня наступної
 // виплати. Мінорні одиниці валюти вкладу; нуль для закритого, погашеного
-// чи ще не відкритого.
+// чи ще не відкритого, а після виплати, що прийшла раніше за графік, — до її
+// дати: ці відсотки вже в грошах.
 //
 // Дзеркало накопиченого купона облігацій (рішення власника, 2026-09-23):
 // капітал і XIRR рахують вклад не лише тілом. Без цього вклад із виплатою
@@ -594,7 +631,7 @@ func (d Deposit) AccruedNet(asOf Date) int64 {
 	}
 	prev, next := d.OpenDate, d.MaturityDate
 	for _, p := range d.interestDates() {
-		if p.After(asOf) {
+		if d.came(p).After(asOf) {
 			next = p
 			break
 		}

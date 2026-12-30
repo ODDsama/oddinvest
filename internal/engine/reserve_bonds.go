@@ -56,7 +56,6 @@ func (src *sources) takeReserveLots(today domain.Date) {
 		return
 	}
 	src.sales = slices.Clone(src.sales)
-	arrived := domain.Arrived(src.statuses, today)
 	reserve := src.reserveLots[:0]
 	for _, l := range src.reserveLots {
 		since := l.ReserveSince
@@ -75,9 +74,7 @@ func (src *sources) takeReserveLots(today domain.Date) {
 		}
 		// Виплата в день переведення належить портфелю, прийшла вона вже чи
 		// ні: ціна з нею поклала б ті самі гроші ще й у резерв.
-		price := domain.BuybackPrice(l, src.pays, func(isin string, d domain.Date) bool {
-			return !d.After(since) || arrived(isin, d)
-		}, today)(since)
+		price := domain.BuybackPrice(l, src.pays, func(_ string, d domain.Date) bool { return !d.After(since) })(since)
 		if qty <= 0 || price <= 0 {
 			// На день переведення від лота нічого не лишилось: продано чи
 			// погашено раніше.
@@ -129,7 +126,7 @@ func reserveBonds(src *sources, arrived func(string, domain.Date) bool, today do
 	var out []reserveBond
 	for _, l := range hold.Lots {
 		if l.Remaining > 0 && !l.Matured {
-			price := money.New(domain.BuybackPrice(l.Lot, src.pays, arrived, today)(today), l.PricePerBond.Currency().Code)
+			price := money.New(domain.BuybackPrice(l.Lot, src.pays, arrived)(today), l.PricePerBond.Currency().Code)
 			out = append(out, reserveBond{l, price, domain.MoneyForQty(price, l.Remaining, l.ISIN)})
 		}
 	}
@@ -259,9 +256,9 @@ func (e *Engine) ReserveOffers(ctx context.Context) ([]ReserveOfferRow, error) {
 // комісія — з мінусом. Разом із внесеним і переоцінкою (reserveBondDrift) це
 // рівно вартість паперів і пулу.
 //
-// Відмічене наперед стоїть тут СЬОГОДНІ, а не днем позначки: так само рахує ціну
-// минулих днів BuybackPrice, і купон не стоїть ні двічі, ні ніде.
-func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool, today domain.Date) ([]HistoryMove, error) {
+// Відмічене наперед стоїть тут днем позначки: того ж дня виплата виходить із ціни
+// (BuybackPrice), і купон не стоїть ні двічі, ні ніде.
+func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool) ([]HistoryMove, error) {
 	var out []HistoryMove
 	add := func(on domain.Date, minor int64, cur, label string) {
 		if minor != 0 {
@@ -284,9 +281,9 @@ func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool, tod
 			got := cf.Amount.Amount()
 			// Лише остаточне погашення: після часткового папір ще на руках.
 			if cf.Type == domain.PayRedemption && cf.Date == src.bonds[l.ISIN].Maturity {
-				got -= domain.MinorForQty(l.PricePerBond.Amount(), domain.HolderQty(l, src.sales, cf.Date), l.ISIN)
+				got -= domain.MinorForQty(l.PricePerBond.Amount(), domain.HolderQty(l, src.sales, cf.Came()), l.ISIN)
 			}
-			add(domain.ArrivalDate(cf.Date, today), got, cf.Amount.Currency().Code, l.ISIN)
+			add(cf.Came(), got, cf.Amount.Currency().Code, l.ISIN)
 		}
 		for _, s := range src.sales {
 			if s.LotID != l.ID {
@@ -307,14 +304,14 @@ func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool, tod
 func reserveBondDrift(src *sources, arrived func(string, domain.Date) bool, today domain.Date) func(on domain.Date) map[string]int64 {
 	prices := make([]func(domain.Date) int64, len(src.reserveLots))
 	for i, l := range src.reserveLots {
-		prices[i] = domain.BuybackPrice(l, src.pays, arrived, today)
+		prices[i] = domain.BuybackPrice(l, src.pays, arrived)
 	}
 	return func(on domain.Date) map[string]int64 {
 		out := map[string]int64{}
 		for i, l := range src.reserveLots {
 			mat := src.bonds[l.ISIN].Maturity
 			if domain.ArrivalDate(l.BuyDate, today).After(on) ||
-				(mat != "" && arrived(l.ISIN, mat) && !domain.ArrivalDate(mat, today).After(on)) {
+				(mat != "" && arrived(l.ISIN, mat) && !src.markDays.Arrival(l.ISIN, mat, today).After(on)) {
 				continue
 			}
 			qty := l.Qty

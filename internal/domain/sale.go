@@ -51,7 +51,7 @@ func RealizedResult(lot Lot, s Sale, payments []Payment) (*money.Money, error) {
 		if p.ISIN != lot.ISIN || p.Type != PayCoupon {
 			continue
 		}
-		if p.PayDate.After(lot.BuyDate) && !p.PayDate.After(s.SaleDate) {
+		if p.Came().After(lot.BuyDate) && !p.Came().After(s.SaleDate) {
 			res, err = res.Add(MoneyForQty(p.PerBond, s.Qty, lot.ISIN))
 			if err != nil {
 				return nil, err

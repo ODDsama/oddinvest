@@ -40,7 +40,7 @@ func RemainingQtyNow(lot Lot, sales []Sale) int64 {
 
 // FuturePayments будує агрегований календар майбутніх виплат портфеля:
 // для кожної виплати з графіків НБУ рахується кількість паперів у
-// власності на дату виплати з урахуванням продажів.
+// власності на дату виплати (Payment.Came) з урахуванням продажів.
 func FuturePayments(payments []Payment, lots []Lot, sales []Sale, from Date) ([]CashflowItem, error) {
 	type key struct {
 		date Date
@@ -58,7 +58,7 @@ func FuturePayments(payments []Payment, lots []Lot, sales []Sale, from Date) ([]
 		}
 		var qty int64
 		for _, l := range byISIN[p.ISIN] {
-			qty += HolderQty(l, sales, p.PayDate)
+			qty += HolderQty(l, sales, p.Came())
 		}
 		if qty == 0 {
 			continue
@@ -72,7 +72,7 @@ func FuturePayments(payments []Payment, lots []Lot, sales []Sale, from Date) ([]
 			}
 			ex.Amount = sum
 		} else {
-			agg[k] = &CashflowItem{Date: p.PayDate, ISIN: p.ISIN, Type: p.Type, Amount: amt}
+			agg[k] = &CashflowItem{Date: p.PayDate, ISIN: p.ISIN, Type: p.Type, Amount: amt, Early: p.Early}
 		}
 	}
 	out := make([]CashflowItem, 0, len(agg))

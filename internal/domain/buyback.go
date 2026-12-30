@@ -24,18 +24,19 @@ import (
 //
 // arrived — та сама умова «надійшло», що й у гаманці: виплата, якої ще
 // немає в грошах, лишається в ціні, інакше в день купона вона не стояла б
-// ніде.
+// ніде. Відмічена раніше за графік виходить із ціни днем позначки (Payment.Came),
+// а куплений після того папір її вже не приносить.
 //
 // Функцією, а не числом: історія питає ціну на кожен день, а дохідність
 // шукається перебором і потрібна раз на ціну.
 //
 // Графік без погашення — те саме, що без графіка: довідник інколи знає лише
 // купони, і ціна з них самих сходила б до нуля разом із папером.
-func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool, today Date) func(on Date) int64 {
+func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool) func(on Date) int64 {
 	cur := l.PricePerBond.Currency().Code
 	var own []Payment
 	for _, p := range pays {
-		if p.ISIN == l.ISIN && p.PerBond != nil && p.PerBond.Currency().Code == cur && p.PayDate.After(l.BuyDate) {
+		if p.ISIN == l.ISIN && p.PerBond != nil && p.PerBond.Currency().Code == cur && p.Came().After(l.BuyDate) {
 			own = append(own, p)
 		}
 	}
@@ -67,7 +68,7 @@ func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool, today 
 		}
 		var sum float64
 		for _, p := range own {
-			if arrived(p.ISIN, p.PayDate) && !ArrivalDate(p.PayDate, today).After(on) {
+			if (p.Early != "" || arrived(p.ISIN, p.PayDate)) && !p.Came().After(on) {
 				continue
 			}
 			years := float64(max(DaysBetween(on, p.PayDate), 0)) / 365

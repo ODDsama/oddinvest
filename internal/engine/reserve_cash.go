@@ -216,8 +216,17 @@ func (e *Engine) CashUnmarked(ctx context.Context, isin string, on domain.Date) 
 	if was, err = src.held(today); err != nil {
 		return nil, nil, err
 	}
-	delete(src.statuses, isin+"|"+string(on))
-	delete(src.markDays, isin+"|"+string(on))
+	key := isin + "|" + string(on)
+	delete(src.statuses, key)
+	delete(src.markDays, key)
+	for i := range src.pays {
+		if p := &src.pays[i]; p.ISIN == isin && p.PayDate == on {
+			p.Early = ""
+		}
+	}
+	for _, d := range src.termDeposits {
+		delete(d.Marks, key)
+	}
 	will, err = src.held(today)
 	return was, will, err
 }

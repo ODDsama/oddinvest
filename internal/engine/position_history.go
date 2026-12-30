@@ -233,7 +233,7 @@ func historyOf(src *sources, item string, today domain.Date) (historySource, err
 			mv.fromReserve = op.Spends()
 			moves = append(moves, mv)
 		}
-		earned, err := reserveBondEarned(src, domain.Arrived(src.statuses, today), today)
+		earned, err := reserveBondEarned(src, domain.Arrived(src.statuses, today))
 		if err != nil {
 			return historySource{}, err
 		}

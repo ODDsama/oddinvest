@@ -927,9 +927,17 @@ func (s *Store) BondsFor(ctx context.Context, isins []string) (map[string]domain
 // Порядок лишається (isin, pay_date): раніше він виходив сам собою з
 // того, що запит був окремий на кожен ISIN, тепер його треба назвати.
 // Споживачі на нього спираються — календар будується злиттям.
+//
+// Відмічене раніше за графік дістає день позначки тут (Payment.Early), і в
+// ListTermDeposits так само: читачів у графіка з десяток, і кожен, хто забув би
+// про позначку, рахував би ті самі гроші інакше.
 func (s *Store) PaymentsFor(ctx context.Context, isins []string) ([]domain.Payment, error) {
 	if len(isins) == 0 {
 		return nil, nil
+	}
+	marks, err := s.PaymentMarkDays(ctx)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.isin, p.pay_date, p.pay_type, p.per_bond, b.currency
 		FROM payments p JOIN bonds b ON b.isin = p.isin
@@ -949,6 +957,7 @@ func (s *Store) PaymentsFor(ctx context.Context, isins []string) ([]domain.Payme
 			return nil, err
 		}
 		p.PayDate = domain.Date(pd)
+		p.Early = marks.Early(p.ISIN, p.PayDate)
 		p.Type = domain.PayType(typ)
 		p.PerBond = money.New(minor, cur)
 		out = append(out, p)
@@ -1619,8 +1628,13 @@ func (s *Store) ListTermDeposits(ctx context.Context) ([]domain.Deposit, error) 
 	if err != nil {
 		return nil, err
 	}
+	marks, err := s.PaymentMarkDays(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].Topups = topups[out[i].ID]
+		out[i].Marks = marks
 	}
 	return out, nil
 }
