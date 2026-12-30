@@ -292,6 +292,11 @@ export function bindBrokers(ctx, main) {
   });
 }
 
+// Чим скінчилось відновлення. Змінною модуля, а не текстом на сторінці:
+// відновлення саме її й перемальовує (ctx.reload), і шлях до страхувальної
+// копії зникав тієї ж миті, коли зʼявлявся.
+let restoreNote = "";
+
 export function bindBackup(ctx, main) {
   const open = ((ctx.portfolios || []).find((p) => p.slug === ctx.portfolio) || {}).name;
   // Експорт: raw, бо відповідь — файл, а не JSON; cookie сесії браузер
@@ -341,7 +346,7 @@ export function bindBackup(ctx, main) {
       }
       const res = await ctx.api("POST", "restore", data);
       const r = res.restored || {};
-      msg.textContent = `Відновлено: ${r.lots || 0} лот(ів), ${r.fund_ops || 0} опер. фондів, ${r.snapshots || 0} знімк.`
+      restoreNote = `Відновлено: ${r.lots || 0} лот(ів), ${r.fund_ops || 0} опер. фондів, ${r.snapshots || 0} знімк.`
         // Шлях до страхувальної копії — вголос: це і є «скасувати», якщо
         // відновили не той файл (повернути її можна лише руками на сервері).
         + (res.safety_copy ? ` Попередній стан бази збережено: ${res.safety_copy}` : "");
@@ -392,7 +397,7 @@ export async function backup(ctx, main) {
       <label class="inline-block"><span class="muted fine">Відновити з файлу:</span>
         <input type="file" id="importFile" accept="application/json,.json" class="mt-sm"></label>
     </div>
-    <div class="muted mt-sm fine" id="restoreMsg"></div>
+    <div class="muted mt-sm fine" id="restoreMsg">${esc(restoreNote)}</div>
   </div>`;
   bindBackup(ctx, main);
 }
