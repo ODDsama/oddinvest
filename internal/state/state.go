@@ -2726,7 +2726,8 @@ type PaymentRow struct {
 	Label string `json:"label,omitempty"`
 	// NativeAmount — скільки справді прийде на рахунок, у валюті самої
 	// виплати. Amount перекладено у валюту звітності, і звірити його з
-	// рядком у банку не можна: купон у 200 ₴ читався там як «5 USD».
+	// рядком у банку не можна: купон у 200 ₴ читався там як «5 USD». А у фонду,
+	// що докуповує сам, Amount — уся рента, а це — решта після докупівлі.
 	NativeAmount   Money  `json:"native_amount" money:"native"`
 	NativeCurrency string `json:"native_currency"`
 }

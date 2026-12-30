@@ -92,6 +92,17 @@ type CashflowItem struct {
 	ISIN   string
 	Type   PayType
 	Amount *money.Money // perBond × кількість у власності на дату
+	// Cash — скільки з Amount ляже на рахунок; nil — усе. Менше буває у фонду,
+	// що сам докуповує сертифікати: заробив він Amount, а в банк іде решта.
+	Cash *money.Money
+}
+
+// OnAccount — те, що людина побачить у виписці.
+func (c CashflowItem) OnAccount() *money.Money {
+	if c.Cash != nil {
+		return c.Cash
+	}
+	return c.Amount
 }
 
 // Position — агрегований стан по одному ISIN.

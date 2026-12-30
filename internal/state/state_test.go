@@ -483,6 +483,37 @@ func TestDeriveNextPaymentSkipsPast(t *testing.T) {
 	}
 }
 
+// Фонд докуповує сам: у документі поруч уся рента й те, що ляже на рахунок. А
+// докуплене без остачі виплатою не є — сповіщати про 0,00 ₴ нема про що, — хоч
+// доходом місяця лишається.
+func TestDerivePaymentIsWhatReachesTheAccount(t *testing.T) {
+	uah := func(minor int64) *money.Money { return money.New(minor, money.UAH) }
+	rent := func(on domain.Date, amount, cash int64) domain.CashflowItem {
+		return domain.CashflowItem{Date: on, ISIN: "fund:REIT", Type: domain.PayCoupon, Amount: uah(amount), Cash: uah(cash)}
+	}
+	doc := &Doc{}
+	if err := Derive(doc, DeriveInput{
+		Now:  time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC),
+		TopN: 1,
+		Cashflow: []domain.CashflowItem{
+			rent("2026-07-20", 60_00, 0), rent("2026-08-20", 62_00, 4_50),
+			{Date: "2026-09-01", ISIN: "UA1", Type: domain.PayCoupon, Amount: uah(100_00)},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Calendar) != 2 || doc.Calendar[0].Amount.Minor() != 62_00 || doc.Calendar[0].NativeAmount.Minor() != 4_50 ||
+		doc.Calendar[1].NativeAmount.Minor() != 100_00 {
+		t.Errorf("виплати: %+v", doc.Calendar)
+	}
+	if len(doc.TopPayments) != 1 || doc.NextPayment == nil || doc.NextPayment.Date != "2026-08-20" {
+		t.Errorf("найближчі: %+v, наступна %+v", doc.TopPayments, doc.NextPayment)
+	}
+	if doc.MonthIncomingUAH.Minor() != 60_00 {
+		t.Errorf("дохід місяця %d, чекали всю ренту", doc.MonthIncomingUAH.Minor())
+	}
+}
+
 // Поповнення резерву: скільки ще відкласти й від чого це пораховано.
 //
 // САМА АРИФМЕТИКА ТУТ БІЛЬШЕ НЕ ЖИВЕ. Стеля рахується в будівнику

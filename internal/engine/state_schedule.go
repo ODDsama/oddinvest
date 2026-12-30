@@ -127,6 +127,9 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 		for _, f := range domain.FundDividendFlows(fp, y, fundMonths, today,
 			ref.Kind == store.FundReinvesting) {
 			item := f.CashflowItem
+			if f.Split.Units > 0 {
+				item.Cash = f.Amount
+			}
 			item.Amount = money.New(f.Split.Gross, fp.Currency)
 			cashflow = append(cashflow, item)
 		}

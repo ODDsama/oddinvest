@@ -57,10 +57,10 @@ func TestCalendarKeepsGrossWhileRouteTakesLeftover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calendar int64
+	var calendar, account int64
 	for _, cf := range sch.Cashflow {
 		if domain.IsFundISIN(cf.ISIN) {
-			calendar = cf.Amount.Amount()
+			calendar, account = cf.Amount.Amount(), cf.OnAccount().Amount()
 			break
 		}
 	}
@@ -79,6 +79,9 @@ func TestCalendarKeepsGrossWhileRouteTakesLeftover(t *testing.T) {
 	if route[0].Amount >= calendar {
 		t.Fatalf("маршрут мав узяти лише решту: календар %d, маршрут %d",
 			calendar, route[0].Amount)
+	}
+	if account != route[0].Amount {
+		t.Errorf("на рахунок за календарем %d, за маршрутом %d — це та сама решта", account, route[0].Amount)
 	}
 }
 

@@ -30,6 +30,7 @@ package state
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -231,7 +232,10 @@ func Derive(doc *Doc, in DeriveInput) error {
 	}
 	doc.MonthIncomingUAH = Minor(monthIncoming, money.UAH)
 
-	for _, cf := range in.Cashflow {
+	// Рента, яку фонд докупив без остачі, — дохід (вона вже вище), але не
+	// виплата: на рахунок не прийде нічого, і сповіщати «0,00 ₴» нема про що.
+	arrives := slices.DeleteFunc(slices.Clone(in.Cashflow), func(cf domain.CashflowItem) bool { return cf.OnAccount().IsZero() })
+	for _, cf := range arrives {
 		if cf.Date.Before(nowDate) {
 			continue
 		}
@@ -277,7 +281,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 	if topN <= 0 {
 		topN = 5
 	}
-	for i, cf := range in.Cashflow {
+	for i, cf := range arrives {
 		row := PaymentRow{
 			Date:           string(cf.Date),
 			ISIN:           cf.ISIN,
@@ -285,7 +289,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 			Amount:         Of(cf.Amount),
 			Currency:       cf.Amount.Currency().Code,
 			Label:          PayLabel(cf.ISIN),
-			NativeAmount:   Of(cf.Amount),
+			NativeAmount:   Of(cf.OnAccount()),
 			NativeCurrency: cf.Amount.Currency().Code,
 		}
 		doc.Calendar = append(doc.Calendar, row)
