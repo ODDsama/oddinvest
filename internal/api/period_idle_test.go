@@ -43,6 +43,8 @@ func TestPeriodIdleNetsFundConversion(t *testing.T) {
 
 // Купон, на який відкрито вклад резерву, у діло пішов; готівка, покладена під
 // матрац, — ні. Лот, переведений у резерв того ж дня, що й покупка, її не гасить.
+// Тіло купленого за резерв, що вернулось у резерв, не чекає — і купона, який чекає
+// далі, не з'їдає, хоч би як вернулось: готівкою чи новим вкладом резерву.
 func TestPeriodIdleCountsReservePurchases(t *testing.T) {
 	coupon := engine.FlowEvent{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00}
 	for name, c := range map[string]struct {
@@ -53,6 +55,12 @@ func TestPeriodIdleCountsReservePurchases(t *testing.T) {
 		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, Amount: 700_00}}, 1_000_00},
 		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowMoved, Amount: 5_000_00},
 			{Kind: engine.FlowOutside, Amount: 5_000_00}, {Kind: engine.FlowPurchase, Amount: -400_00}}, 600_00},
+		"тіло вернулось": {[]engine.FlowEvent{{Kind: engine.FlowIncome, Amount: 5_000_00, Returned: 5_000_00},
+			{Kind: engine.FlowOutside, Amount: 5_000_00, Returned: 5_000_00}}, 1_000_00},
+		"тіло вернулось вкладом": {[]engine.FlowEvent{{Kind: engine.FlowIncome, Amount: 5_000_00, Returned: 5_000_00},
+			{Kind: engine.FlowOutside, Amount: 5_700_00, Returned: 5_000_00, Bought: true}}, 300_00},
+		"продане вернулось, а куплено за купон": {[]engine.FlowEvent{{Kind: engine.FlowPurchase, Amount: 5_000_00, Returned: 5_000_00},
+			{Kind: engine.FlowOutside, Amount: 5_000_00, Returned: 5_000_00}, {Kind: engine.FlowPurchase, Amount: -400_00}}, 600_00},
 	} {
 		rows := []engine.FlowEvent{coupon}
 		for _, r := range c.rows {

@@ -640,26 +640,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	var blendedYieldBasis string
 	var blendedYieldSplit *state.YieldSplit
 
-	// Дохід, що не працює: виплати, за якими ще не було покупки. Купівлі
-	// з'їдають його за чергою (найстаріше першим, domain.IdleIncome).
-	//
-	// Стелі «скільки лежить на рахунках» більше немає — рахунків застосунок
-	// не веде (ревізія 2026-10-03). Число тепер означає «дохід чекає»: купон
-	// прийшов, а нової покупки після нього ще не було.
-	var incomeEvents, purchaseEvents []domain.CashEvent
-	for _, f := range flows {
-		switch {
-		case f.Kind == flowIncome:
-			if u, cerr := fx.ToUAH(money.New(f.Amount, f.Currency), rates); cerr == nil {
-				incomeEvents = append(incomeEvents, domain.CashEvent{Date: f.Date, Amount: u.Amount()})
-			}
-		case f.Kind == flowPurchase && f.New > 0:
-			if u, cerr := fx.ToUAH(money.New(f.New, f.Currency), rates); cerr == nil {
-				purchaseEvents = append(purchaseEvents, domain.CashEvent{Date: f.Date, Amount: u.Amount()})
-			}
-		}
-	}
-	unin := money.New(max(domain.IdleIncome(incomeEvents, purchaseEvents), 0), money.UAH)
+	unin := money.New(idleIncome(flows, src, rates), money.UAH)
 
 	// найдешевший папір по валютах (нативно) + мінімум у грн-екв.
 	minNoms := src.minNominal

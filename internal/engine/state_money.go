@@ -70,8 +70,8 @@ func instrumentMoves(flows []instrFlow) []moneyMove {
 }
 
 // externalMoves — усі рухи зовнішніх грошей портфеля: інструменти, резерв,
-// цілі. Порядок сталий заради тестів, які звіряють списки; жоден читач на
-// нього не спирається.
+// цілі. Порядок сталий: першим іде журнал інструментів, рух у рух, — за номером
+// на нього спирається idleIncome.
 func externalMoves(src *sources, today domain.Date) ([]moneyMove, error) {
 	in, err := flowInputsOf(src, today)
 	if err != nil {

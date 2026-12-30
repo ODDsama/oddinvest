@@ -184,6 +184,9 @@ type periodResp struct {
 // теж не бере (state_builder.go, incomeEvents): це вихід із позиції, а
 // не заробіток.
 //
+// ПОВЕРНУТЕ В РЕЗЕРВ (Returned) не чекає й нічого не купує: гроші вийшли з
+// паперу й до кінця проміжку лягли туди, звідки їх брали.
+//
 // Покупки одного дня зводяться НЕТТО, перш ніж відкинути плюсові: пара
 // конвертації фонду — продаж і купівля того самого дня, і без зведення
 // купівля-нога лишалась би сама й з'їдала б дохід без діла на всю суму
@@ -198,15 +201,16 @@ func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 		net[on] += v
 	}
 	for _, e := range rows {
+		v := e.Amount - e.Returned
 		switch {
 		case e.FromReserve:
 			// Папір за готівку резерву доходу не витратив.
 		case e.Kind == engine.FlowIncome:
-			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.Amount})
+			income = append(income, domain.CashEvent{Date: e.Date, Amount: v})
 		case e.Kind == engine.FlowPurchase:
-			buy(e.Date, e.Amount)
+			buy(e.Date, v)
 		case e.Bought:
-			buy(e.Date, -e.Amount)
+			buy(e.Date, -v)
 		}
 	}
 	for _, d := range days {

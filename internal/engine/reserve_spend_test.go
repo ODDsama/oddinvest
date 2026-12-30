@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -537,5 +538,99 @@ func TestReserveSwapOfEveryKindOnScreens(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Куплене за готівку резерву погашено, і гроші звичайним рухом лягли назад:
+// вільними вони вже не є. Чекає лише те, що справді чекає, — купон і відсотки, — і
+// однаково в документі й у «Місяці» з «Роком». А доки повернення не записано, гроші
+// чекають: куди вони підуть, ще не вирішено.
+func TestReturnedToReserveDoesNotWait(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	add := func(on, minor int64) {
+		t.Helper()
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(int(on)), Amount: minor, Currency: money.UAH, Bank: "nord"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(-200, 30_000_00)
+	own := reserveLot(today.AddDays(-30)) // купон 800 уже прийшов і чекає
+	own.IsReserve = false
+	if _, err := st.AddLot(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	dep := reserveDeposit("ПРУТ", 10_000_00, today.AddDays(-150), today.AddDays(-15))
+	dep.IsReserve = false
+	if _, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "nord", "")); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want int64) {
+		t.Helper()
+		if got := mustState(t, e).UninvestedUAH.Minor(); got != want {
+			t.Errorf("%s: дохід чекає %d, чекали %d", when, got, want)
+		}
+		log, err := e.CashEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back, body int64
+		for _, r := range SummarizeCash(log, today.AddDays(-20), today).Rows {
+			if r.Principal {
+				back, body = r.Returned, r.Amount
+			}
+		}
+		if body != 10_000_00 || body-back != want-800_00 {
+			t.Errorf("%s: у русі грошей тіло %d, з нього повернуто %d", when, body, back)
+		}
+	}
+	check("вклад погашено", 10_800_00)
+	add(-14, 4_000_00)
+	check("частину повернуто", 6_800_00)
+	add(-10, 9_000_00)
+	check("повернуто все й докладено свого", 800_00)
+
+	// Проміжок, що скінчився до повернення, про нього не знає: на кінець того
+	// місяця гроші ще чекали.
+	log, err := e.CashEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range SummarizeCash(log, today.AddDays(-20), today.AddDays(-15)).Rows {
+		if r.Returned != 0 {
+			t.Errorf("повернення ще не було, а рядок %q каже %d", r.Label, r.Returned)
+		}
+	}
+}
+
+// Що з чим зводиться: першим вертається найдавніший вихід, відкладене раніше за
+// вихід, нога купівлі за резерв і гроші іншої валюти — ні.
+func TestBackToReserveMatches(t *testing.T) {
+	uah, usd := money.UAH, money.USD
+	for name, c := range map[string]struct {
+		in   []moneyMove
+		want []int64
+	}{
+		"двоє виходів, найдавніший перший": {[]moneyMove{
+			{Date: "2026-02-01", Amount: 70, Currency: uah, Aside: true},
+			{Date: "2026-01-20", Amount: -50, Currency: uah, Back: 50},
+			{Date: "2026-01-10", Amount: -60, Currency: uah, Back: 40},
+		}, []int64{70, 30, 40}},
+		"того ж дня вихід раніше": {[]moneyMove{
+			{Date: "2026-01-10", Amount: 25, Currency: uah, Aside: true},
+			{Date: "2026-01-10", Amount: -40, Currency: uah, Back: 40},
+		}, []int64{25, 25}},
+		"не повернення": {[]moneyMove{
+			{Date: "2026-01-05", Amount: 40, Currency: uah, Aside: true},
+			{Date: "2026-01-10", Amount: -40, Currency: uah, Back: 40},
+			{Date: "2026-01-12", Amount: 40, Currency: uah, Aside: true, Swap: true},
+			{Date: "2026-01-12", Amount: 40, Currency: usd, Aside: true},
+			{Date: "2026-01-12", Amount: -40, Currency: uah, Aside: true},
+			{Date: "2026-01-12", Amount: 40, Currency: uah},
+		}, []int64{0, 0, 0, 0, 0, 0}},
+	} {
+		if got := backToReserve(c.in); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, чекали %v", name, got, c.want)
+		}
 	}
 }

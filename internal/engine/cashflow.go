@@ -10,6 +10,7 @@ package engine
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -43,6 +44,13 @@ type FlowEvent struct {
 	// FromReserve — покупку оплачено готівкою резерву: доходу, що чекає, вона не
 	// закриває.
 	FromReserve bool
+	// Moved — у FlowOutside це переведений лот, а не гроші; Back — instrFlow.Back,
+	// у своїй валюті. З них SummarizeCash рахує Returned: скільки з Amount — гроші
+	// купленого за готівку резерву, що ДО КІНЦЯ ПРОМІЖКУ лягли назад. Вільними вони
+	// вже не є.
+	Moved    bool
+	Back     int64
+	Returned int64
 }
 
 const (
@@ -96,8 +104,8 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	}
 	for _, f := range flows {
 		if f.aside() {
-			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved, FromReserve: f.FromReserve},
-				-f.Amount, f.Currency)
+			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved, Moved: f.Moved,
+				FromReserve: f.FromReserve}, -f.Amount, f.Currency)
 			continue
 		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
@@ -109,8 +117,8 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 		case f.Moved:
 			kind = FlowMoved
 		}
-		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal, FromReserve: f.FromReserve},
-			f.Amount, f.Currency)
+		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal, FromReserve: f.FromReserve,
+			Back: f.Back}, f.Amount, f.Currency)
 	}
 	for _, op := range src.reserveMoves() {
 		label := "у резерв"
@@ -445,6 +453,16 @@ func SummarizeCash(log CashLog, from, to domain.Date) CashSummary {
 			out.Outside += e.Amount
 		}
 		out.Rows = append(out.Rows, e)
+	}
+	moves := make([]moneyMove, len(out.Rows))
+	for i, e := range out.Rows {
+		moves[i] = moneyMove{Date: e.Date, Amount: e.Native, Currency: e.Currency,
+			Aside: e.Kind == FlowOutside, Swap: e.FromReserve || e.Moved, Back: e.Back}
+	}
+	for i, v := range backToReserve(moves) {
+		if e := &out.Rows[i]; v > 0 {
+			e.Returned = int64(math.Round(float64(e.Amount) * float64(v) / float64(e.Native)))
+		}
 	}
 	return out
 }

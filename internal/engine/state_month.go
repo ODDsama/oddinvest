@@ -304,26 +304,54 @@ func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first doma
 // який день після неї записано повернення. Плата за це: коли погашене справді
 // перевклали, а в резерв тим часом клали своє, те своє читається вкладеним у
 // папери.
-//
-// Рухи йдуть за датою, а в межах дня спершу вихід: відкладене раніше за нього
-// цими грошима не було.
 func withReturned(in []moneyMove) []moneyMove {
-	slices.SortStableFunc(in, func(a, b moneyMove) int {
-		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(b.Back, a.Back))
-	})
-	left := map[string]int64{}
-	for _, m := range in { // зріз фіксований: дописані пари сюди не вертаються
-		left[m.Currency] += m.Back
-		if !m.Aside {
-			continue
-		}
-		if v := min(left[m.Currency], m.Amount); v > 0 {
-			left[m.Currency] -= v
+	for i, v := range backToReserve(in) {
+		if m := in[i]; m.Aside && v > 0 {
 			in = append(in, moneyMove{Date: m.Date, Amount: v, Currency: m.Currency},
 				moneyMove{Date: m.Date, Amount: -v, Currency: m.Currency, Aside: true})
 		}
 	}
 	return in
+}
+
+// backToReserve — яка частина кожного руху — гроші купленого за готівку резерву,
+// що лягли назад: у виходу (Back) — скільки з нього повернулось, у відкладеного —
+// скільки в ньому того, що повернулось. Номери ті самі, що в in.
+//
+// Читачів двоє, і правило мусить бути одне: темп (withReturned) і «дохід чекає»
+// (idleIncome, SummarizeCash). Доки друге про повернення не знало, задача кликала
+// купити папір за гроші, які вже лежали в резерві.
+//
+// Першим повертається найдавніший вихід. Ноги купівель за резерв (Swap) грошей
+// назад не несуть.
+//
+// Рухи йдуть за датою, а в межах дня спершу вихід: відкладене раніше за нього
+// цими грошима не було.
+func backToReserve(in []moneyMove) []int64 {
+	order := make([]int, len(in))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Or(cmp.Compare(in[a].Date, in[b].Date), cmp.Compare(in[b].Back, in[a].Back))
+	})
+	out := make([]int64, len(in))
+	exits := map[string][]int{}
+	for _, i := range order {
+		m := in[i]
+		if m.Back > 0 {
+			exits[m.Currency] = append(exits[m.Currency], i)
+		}
+		if !m.Aside || m.Swap {
+			continue
+		}
+		for _, from := range exits[m.Currency] {
+			if v := min(in[from].Back-out[from], m.Amount-out[i]); v > 0 {
+				out[from], out[i] = out[from]+v, out[i]+v
+			}
+		}
+	}
+	return out
 }
 
 // paceMonths — знаменник фактичного темпу: скільки МІСЯЦІВ фінансує
