@@ -284,7 +284,7 @@ func TestForecastStandsOnZeroWhenAllGoesAside(t *testing.T) {
 		t.Errorf("дохід покриє життя за фактом за %d міс, за планом за %d", ind.ActualMonths, ind.PlanMonths)
 	}
 	if s := prj.Sensitivity; s == nil || s.BaseFrom != "actual" || s.BaseGoalMonths != row.GoalMonths ||
-		s.BaseAmountUAH != row.Amount || len(s.Rows) == 0 || s.Rows[0].Lever != "rate" {
+		s.BaseAmountUAH != row.Amount || len(s.Rows) == 0 || s.Rows[0].Lever != "contrib" {
 		t.Errorf("важелі від нульового темпу: %+v", s)
 	}
 

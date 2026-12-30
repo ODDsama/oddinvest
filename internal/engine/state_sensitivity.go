@@ -89,14 +89,37 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 	}
 
 	// --- внесок: єдиний важіль, який людина рухає сама ---
-	for _, k := range []float64{0.5, 1.5, 2} {
-		c := in.ContribBase * k
+	//
+	// ТЕМП, ВІД ЯКОГО НЕМА ЧОГО ВІДШТОВХНУТИСЬ. Усе йде в резерв, а в папери —
+	// нуль чи кілька гривень понад перевкладений купон: «×2» від цього нічого не
+	// каже, а від нуля й множити нема чого, тож картка лишалась без внеску
+	// зовсім — саме без того, по що приходять. Тоді міряємо часткою ПОТРІБНОГО:
+	// чверть, половина й усе «Треба»; останній рядок приходить рівно в мету.
+	// Межа — та сама, нижче якої niceStep не дає кроку, і лише коли темп справді
+	// малий для цієї мети: на мету в пів тисячі на місяць чотириста — темп як темп.
+	scale, shares := in.ContribBase, []float64{0.5, 1.5, 2}
+	idle := false
+	if niceStep(in.ContribBase*0.10) == 0 {
+		quarters := []float64{0.25, 0.5, 1}
+		// Копійка — вгору: на крихту меншого за потрібне внеску мета чекала б ще
+		// місяць, уже після дедлайну.
+		need := math.Ceil(domain.RequiredMonthlySleeves(build(1, 0), in.Deval, in.Goal, in.Deadline)*100) / 100
+		if need*quarters[0] > in.ContribBase {
+			scale, shares, idle = need, quarters, true
+		}
+	}
+	for _, k := range shares {
+		c := scale * k
 		if c <= 0 {
-			break // від нуля множити нема чого
+			break // мета збереться й без внесків
+		}
+		row := state.SensitivityRow{Lever: "contrib", Factor: k, Value: domain.Round2(c),
+			ValueUAH: state.Major(c, money.UAH)}
+		if idle {
+			row.Factor, row.DeltaUAH = 0, state.Major(c-in.ContribBase, money.UAH)
 		}
 		m, a := run(c, 0, in.Deval, in.Goal, in.Deadline)
-		add(state.SensitivityRow{Lever: "contrib", Factor: k, Value: domain.Round2(c),
-			ValueUAH: state.Major(c, money.UAH)}, m, a, in.Goal)
+		add(row, m, a, in.Goal)
 	}
 
 	// --- ті самі два важелі в ОДНАКОВИХ одиницях ---
@@ -110,15 +133,15 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 	//
 	// Крок внеску не константа: тисяча гривень на портфелі в 50 тисяч і на
 	// портфелі в п'ять мільйонів — це два різні питання. Береться десята
-	// від нинішнього темпу, округлена до круглого числа, щоб рядок читався
-	// як дія, а не як результат ділення.
+	// від нинішнього темпу (а без нього — від потрібного), округлена до
+	// круглого числа, щоб рядок читався як дія, а не як результат ділення.
 	//
 	// Ставка рухається на 1 в.п. — найменший крок, яким людина реально
 	// вибирає між паперами.
 	//
 	// Вироку тут немає, як і в решти рядків (шапка файла): обидва числа
 	// стоять поруч, а що з ними робити, вирішує людина.
-	if step := niceStep(in.ContribBase * 0.10); step > 0 {
+	if step := niceStep(scale * 0.10); step > 0 {
 		m, a := run(in.ContribBase+step, 0, in.Deval, in.Goal, in.Deadline)
 		add(state.SensitivityRow{Lever: "step_contrib", DeltaUAH: state.Major(step, money.UAH),
 			Value: domain.Round2(in.ContribBase + step), ValueUAH: state.Major(in.ContribBase+step, money.UAH)},

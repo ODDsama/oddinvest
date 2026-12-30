@@ -1353,9 +1353,9 @@
             "type": "object",
             "properties": {
               "lever": { "type": "string", "enum": ["contrib", "rate", "deval", "deadline", "goal", "step_contrib", "step_rate"], "description": "Який вхід зсунуто. step_contrib і step_rate — ті самі внесок і ставка, зрушені в ОДНАКОВИХ кроках: решта рядків рухає внесок множниками, а ставку пунктами, і прочитати з них «що сильніше» неможливо" },
-              "factor": { "type": "number", "description": "Множник (важелі contrib і goal)" },
+              "factor": { "type": "number", "description": "Множник (важелі contrib і goal). У contrib його немає, коли в папери майже нічого не йде: тоді рядки — чверть, половина й усе потрібне для мети, зі зсувом у delta_uah" },
               "delta_pp": { "type": "number", "description": "Зсув у п.п. (важелі rate, deval і step_rate)" },
-              "delta_uah": { "type": "number", "description": "Зсув у ₴/міс (важіль step_contrib): крок узятий від нинішнього темпу й округлений до круглого числа" },
+              "delta_uah": { "type": "number", "description": "Зсув у ₴/міс. step_contrib — крок від нинішнього темпу (без нього — від потрібного), округлений до круглого числа; contrib — лише там, де немає factor" },
               "delta_months": { "type": "integer", "description": "Зсув у місяцях (важіль deadline)" },
               "value": { "type": "number", "description": "Величина ПІСЛЯ зсуву, у своїй одиниці: ₴/міс, %, п.п., ₴ або місяців" },
               "value_uah": { "type": "number", "description": "Те саме значення грішми для важелів contrib, step_contrib і goal — у валюті документа (schema 3); value для них лишається гривневим" },

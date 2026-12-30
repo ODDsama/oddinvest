@@ -2239,8 +2239,9 @@ type SensitivityRow struct {
 	Factor      float64 `json:"factor,omitempty"`
 	DeltaPP     float64 `json:"delta_pp,omitempty"`
 	DeltaMonths int     `json:"delta_months,omitempty"`
-	// DeltaUAH — на скільки гривень на місяць зрушений внесок. Тільки в
-	// рядка step_contrib: у решти важелів гривневого кроку немає.
+	// DeltaUAH — на скільки гривень на місяць зрушений внесок. У рядка
+	// step_contrib завжди; у contrib — замість Factor, коли в папери майже
+	// нічого не йде й множити нема чого.
 	DeltaUAH Money   `json:"delta_uah,omitzero"`
 	Value    float64 `json:"value"`
 	// ValueUAH — те саме значення ГРІШМИ для важелів, чия одиниця — гривня

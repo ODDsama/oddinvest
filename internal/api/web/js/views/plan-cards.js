@@ -10,7 +10,7 @@
 // стоїть шапкою на всіх чотирьох), а решта — лише своїй.
 
 import {
-  esc, uah0 as fmtUAH, pct, dayMonth, humanMonths, monthYear, monthShort, plural,
+  esc, uah0 as fmtUAH, pct, dayMonth, humanMonths, monthYear, monthYearGen, monthShort, plural,
 } from "../format.js";
 import { infoBtn } from "../info.js";
 import { empty, legend } from "../components.js";
@@ -28,6 +28,7 @@ import {
 // підсумок спирається на журнал, не навпаки.
 import { monthKeyOffset, amtOf } from "./plan-receipts.js";
 import { goalNativeNote } from "./capital-milestones.js";
+import { idleRows, idleText } from "./forecast.js";
 
 // ---------- вердикт ----------
 //
@@ -152,11 +153,19 @@ function leversHTML(ctx) {
   // Обидва важелі міряють від того, що СПРАВДІ йде в папери. Без цього база —
   // внесок, підібраний під саму мету: він приходить рівно в неї, і копійка
   // округлення радила б посунути дедлайн на місяць.
-  if ((s.sensitivity || {}).base_from !== "actual") return "";
+  const sens = s.sensitivity || {};
+  if (sens.base_from !== "actual") return "";
+  // У папери майже нічого не йде. «Знизити мету» до того, що назбирає саме лише
+  // вже куплене, означає відмовитись від неї, а «посунути дедлайн» — на десятки
+  // років. Важіль тут один — почати, і сказати варто, що дасть найменший крок.
+  const start = idleRows(sens).find((r) => r.goal_months > 0);
+  if (start) {
+    return `<div class="sub-xs mt-sm">${idleText(sens)} Якщо вкладати туди ${fmtUAH(start.value_uah)}/міс,
+      мета збереться до ${esc(monthYearGen(start.goal_date))}.</div>`;
+  }
 
   const bits = [];
   // 1. Посунути дедлайн: наскільки пізніше план дійде сам.
-  const sens = s.sensitivity || {};
   const selfMonths = sens.base_goal_months || 0;
   const planMonths = f.months || 0;
   if (selfMonths > 0 && planMonths > 0 && selfMonths > planMonths) {

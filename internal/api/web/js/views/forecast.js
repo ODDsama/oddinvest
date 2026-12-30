@@ -257,7 +257,8 @@ function leverShift(r) {
 function leverValue(r) {
   const amt = r.value_uah != null ? r.value_uah : r.value;
   switch (r.lever) {
-    case "contrib": case "step_contrib": return `${uah0(amt)}/міс`;
+    // Від нуля зсув і є внеском: два однакові числа поруч — зайве.
+    case "contrib": case "step_contrib": return amt === r.delta_uah ? "" : `${uah0(amt)}/міс`;
     case "rate": return `${r.value > 0 ? "+" : ""}${r.value} п.п.`;
     case "step_rate": return "до дохідності";
     case "deval": return `${pct(r.value)}/рік`;
@@ -276,12 +277,22 @@ function goalWhen(months, date) {
   return "не досягається";
 }
 
+/** Внески, міряні часткою потрібного (state_sensitivity.go): так сервер
+ *  відповідає, коли в папери майже нічого не йде й «×2» нічого не каже. */
+export const idleRows = (s) =>
+  ((s || {}).rows || []).filter((r) => r.lever === "contrib" && !r.factor);
+
+/** «У папери зараз не йде нічого» — початок і тут, і під метою (plan-cards.js). */
+export const idleText = (s) => (s.base_contrib_uah > 0
+  ? `У папери зараз іде лише ${uah0(s.base_contrib_uah)}/міс.` : "У папери зараз не йде нічого.");
+
 export function sensitivityHTML(ctx) {
   const s = (ctx.summary || {}).sensitivity;
   if (!s || !(s.rows || []).length) return "";
   const baseWhen = goalWhen(s.base_goal_months, s.base_goal_date);
-  const baseFrom = s.base_from === "actual"
-    ? "від фактичного темпу в папери" : "від планового внеску";
+  const idle = idleRows(s).length > 0;
+  const base = idle ? idleText(s) : `Один вхід за раз, ${s.base_from === "actual"
+    ? "від фактичного темпу в папери" : "від планового внеску"} ${uah0(s.base_contrib_uah)}/міс.`;
 
   const groups = LEVER_GROUP.map(([key, title, why]) => {
     // «Однаковий крок» збирає ДВА ключі — це одна група з двох рядків,
@@ -304,12 +315,13 @@ export function sensitivityHTML(ctx) {
       </div>`;
     }).join("");
     return `<div class="mb">
-      <div class="sub-xs mb-xs"><b>${esc(title)}</b> · ${esc(why)}</div>
+      <div class="sub-xs mb-xs"><b>${esc(title)}</b> · ${
+      esc(key === "contrib" && idle ? "чверть, половина й усе, що треба для мети" : why)}</div>
       ${items}</div>`;
   }).join("");
 
   return `<div class="card"><h2 class="h-row" id="levers"><span>Що зрушить мету ${infoBtn("sensitivity")}</span></h2>
-    <div class="sub">Один вхід за раз, ${esc(baseFrom)} ${uah0(s.base_contrib_uah)}/міс.
+    <div class="sub">${base}
       Зараз мета ${esc(baseWhen)} — ${(s.base_goal_pct || 0).toFixed(0)}% на дедлайн.</div>
     <div class="sub-xs mb">Це наслідки припущень, а не поради: рядки не
       відсортовані «найкращий зверху», і половина з них — ставка й знецінення — від тебе не

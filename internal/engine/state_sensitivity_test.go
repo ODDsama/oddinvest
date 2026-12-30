@@ -202,3 +202,48 @@ func TestSensitivityBasePrefersActualPace(t *testing.T) {
 		t.Errorf("без фактичного темпу база %q; очікували план", noPace.BaseFrom)
 	}
 }
+
+// Усе відкладене йде в резерв, у папери — нуль або кілька гривень. Важелі
+// внеску тоді міряються часткою ПОТРІБНОГО: доти від нуля їх не було зовсім, а
+// від ста гривень «×2» казало про двісті.
+func TestSensitivityWithoutPaceInPapers(t *testing.T) {
+	for _, pace := range []float64{0, 120} {
+		in := idleInput(t)
+		in.ActualMonthly, in.AsideMonthly = pace, 2_000
+		prj := buildProjection(in)
+		s, need := prj.Sensitivity, prj.Forecast.Rows[1].RequiredTotalMonthly
+		var got []state.SensitivityRow
+		steps := map[string]state.SensitivityRow{}
+		for _, r := range s.Rows {
+			if r.Lever == "contrib" {
+				got = append(got, r)
+			} else if r.Lever == "step_contrib" || r.Lever == "step_rate" {
+				steps[r.Lever] = r
+			}
+		}
+		if len(got) != 3 {
+			t.Fatalf("темп %v: рядків внеску %d, чекали три", pace, len(got))
+		}
+		for i, share := range []float64{0.25, 0.5, 1} {
+			r := got[i]
+			near(t, "внесок", r.ValueUAH.Major(), need.Major()*share)
+			near(t, "зсув", r.DeltaUAH.Major(), r.ValueUAH.Major()-pace)
+			if r.Factor != 0 || i > 0 && r.AmountUAH.Cmp(got[i-1].AmountUAH) <= 0 {
+				t.Errorf("темп %v, частка %v: %+v", pace, share, r)
+			}
+		}
+		if last := got[2]; last.GoalMonths != s.DeadlineMonths {
+			t.Errorf("темп %v: з усім потрібним мета за %d міс, а дедлайн за %d", pace, last.GoalMonths, s.DeadlineMonths)
+		}
+		if steps["step_contrib"].DeltaUAH.Major() < 100 || steps["step_rate"].DeltaPP != 1 {
+			t.Errorf("темп %v: однакового кроку немає: %+v", pace, steps)
+		}
+	}
+	// Малий темп на малу мету — звичайний: множники лишаються.
+	in, small := idleInput(t), 30_000.0
+	in.Settings.GoalAmountUAH, in.ActualMonthly = &small, 300
+	in.AccumByCur, in.NominalByCur, in.Cashflow, in.Capital = nil, nil, nil, state.Capital{}
+	if r := buildProjection(in).Sensitivity.Rows[0]; r.Lever != "contrib" || r.Factor != 0.5 {
+		t.Errorf("триста на місяць до тридцяти тисяч — темп, а рядок %+v", r)
+	}
+}

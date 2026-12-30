@@ -9,6 +9,7 @@
 // тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається
 // в бінарник директивою `//go:embed web`.
 
+import { sensitivityHTML } from "./internal/api/web/js/views/forecast.js";
 import { goal } from "./internal/api/web/js/views/plan-view.js";
 
 const row = (key, more) => ({ key, label: key, by_currency: [], amount: 300000, goal_pct: 30,
@@ -71,6 +72,20 @@ await lineName("мета без темпу", summary(noPace), outlook({ why: "Н
 await lineName("темп без мети", { ...summary(), forecast: undefined, capital_milestones: [] }, outlook(), PLAN, NEED);
 await lineName("ні мети, ні плану", { ...summary(), forecast: undefined, plan_provides_uah: 0, capital_milestones: [] },
   outlook(), "без нових внесків", NEED);
+
+// Усе відкладене йде в резерв, у папери — нічого. «Знизити мету» до того, що
+// назбирає саме вже куплене, — не порада; порада — з чого почати.
+const lever = (share, months, date) => ({ lever: "contrib", value: 20000 * share, value_uah: 20000 * share, delta_uah: 20000 * share,
+  goal_months: months, goal_date: date, amount_uah: 1000000 * share, goal_pct: 100 * share });
+const idle = { ...summary({ actual_monthly_uah: 1000, actual_invest_monthly_uah: 0 }),
+  sensitivity: { base_from: "actual", base_contrib_uah: 0, base_goal_months: 0, base_goal_pct: 1, goal_uah: 1000000,
+    rows: [lever(0.25, 130, "2037-10-15"), lever(0.5, 70, "2032-10-15"), lever(1, 36, "2029-12-15")] } };
+const verdict = await page(idle, outlook());
+has("вердикт без внесків", verdict, "Якщо вкладати туди 5 000 ₴/міс, мета збереться до жовтня 2037");
+not("вердикт без внесків", verdict, "знизити мету");
+const card = { text: sensitivityHTML({ summary: idle }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ") };
+has("«Що зрушить мету» без внесків", card, "+5 000 ₴/міс жовтень 2037");
+not("«Що зрушить мету» без внесків", card, "0 ₴/міс.");
 
 if (bad.length) console.log(`СТОРІНКА МЕТИ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
