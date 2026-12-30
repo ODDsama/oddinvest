@@ -10,6 +10,7 @@
 // вшивається в бінарник директивою `//go:embed web`.
 
 import { inlineEdit } from "./internal/api/web/js/crud.js";
+import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
@@ -34,7 +35,11 @@ const pop = Object.assign(new EventTarget(), {
   showModal() { this.open = true; },
   close() { this.open = false; this.dispatchEvent(new Event("close")); },
 });
-const root = { getElementById: (id) => (id === "confirmPop" ? pop : null) };
+// Модалка правки (#editPop) з формою, яку підставляє перевірка.
+const edit = Object.assign(new EventTarget(), {
+  querySelector() { return this.box; }, showModal() {}, close() {},
+});
+const root = { getElementById: (id) => ({ confirmPop: pop, editPop: edit })[id] || null };
 
 class Button extends EventTarget {
   constructor(tag) {
@@ -172,6 +177,40 @@ const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) =
   await name.enter(" ");
   same("стерта назва: запити", sent.join(), "");
   same("стерта назва: тост", toasts[0], "false: Не збережено: назва не може бути порожньою");
+}
+
+// --- фокус після «Скасувати» ---
+// На вимкнену кнопку браузер його не вертає: він лишається на кнопці вікна, якої
+// вже не видно. А в поле, з якого відправили Enter-ом, — вертає сам.
+{
+  let focus = null;
+  const button = () => Object.assign(new EventTarget(), { disabled: false, focus() { if (!this.disabled) focus = this; } });
+  const field = {};
+  const formOf = (btn) => Object.assign(new EventTarget(), {
+    querySelector: (sel) => (sel.includes("submit") ? btn : null), closest: () => null, appendChild() {},
+    getRootNode: () => ({ get activeElement() { return focus; } }), contains: (el) => el === btn || el === field });
+  const ctx = ctxOf({}, { api: async () => { throw Object.assign(new Error("Перевір ціну"), { confirm: true }); } });
+  const refuse = async (form, from) => {
+    focus = from;
+    form.dispatchEvent(new Event("submit"));
+    await tick();
+    focus = from === field ? field : pop.parts["[data-confirm-no]"];
+    pop.parts["[data-confirm-no]"].dispatchEvent(new Event("click"));
+    await tick();
+  };
+  const add = button();
+  const form = formOf(add);
+  onSubmit(ctx, form, () => ({ path: "lots", body: {} }));
+  await refuse(form, add);
+  if (focus !== add) bad.push("форма: після «Скасувати» фокуса немає на кнопці");
+  await refuse(form, field);
+  if (focus !== field) bad.push("форма: після «Скасувати» фокус забрано з поля");
+
+  const save = button(), editForm = formOf(save);
+  Object.assign(edit, { box: { querySelector: (sel) => (sel === "#editForm" ? editForm : new EventTarget()) } });
+  openEdit(ctx, { title: "Лот", fields: "" }, () => ({ path: "lots/1", body: {} }));
+  await refuse(editForm, save);
+  if (focus !== save) bad.push("модалка: після «Скасувати» фокуса немає на кнопці");
 }
 
 // --- підписи ---

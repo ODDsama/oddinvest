@@ -112,6 +112,22 @@ export async function applyAll(ctx, reqs, msg, form = null) {
   }
 }
 
+/** Вимкнути кнопку відправки, доки запит у дорозі; повертає те, що вмикає її
+ *  назад.
+ *
+ *  Вимкнена кнопка губить фокус, і після «Скасувати» чи Esc на питанні сервера
+ *  браузерові нікуди його вернути: Tab починав би сторінку спочатку. Тому
+ *  вертаємо самі. У поле, з якого відправили Enter-ом, він вертається й так. */
+function hold(form) {
+  const btn = form.querySelector("[type=submit], button:not([type])");
+  if (!btn) return () => {};
+  btn.disabled = true;
+  return (saved) => {
+    btn.disabled = false;
+    if (!saved && !form.contains(form.getRootNode().activeElement)) btn.focus();
+  };
+}
+
 /** Сабміт форми. build(form) повертає {method?, path, body, msg}
  *  або null/undefined, щоб тихо скасувати відправку.
  *
@@ -133,14 +149,14 @@ export function onSubmit(ctx, form, build) {
     const req = build(e.target);
     if (!req) return;
     busy = true;
-    const btn = form.querySelector("[type=submit], button:not([type])");
-    if (btn) btn.disabled = true;
+    const release = hold(form);
     formError(form, "");
+    let ok = false;
     try {
-      await apply(ctx, req, req.msg, form);
+      ok = await apply(ctx, req, req.msg, form);
     } finally {
       busy = false;
-      if (btn) btn.disabled = false;
+      release(ok);
     }
   });
 }
@@ -340,14 +356,13 @@ export function openEdit(ctx, { title, fields, submit = "Зберегти", wire
     // видалення рядка плану) на повільному зʼєднанні записувало лот двічі:
     // друге видалення падало, а зайвий лот лишався.
     let busy = false;
-    const btn = form.querySelector("[type=submit]");
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (busy) return;
       const req = build(form);
       if (!req) return finish(false);
       busy = true;
-      if (btn) btn.disabled = true;
+      const release = hold(form);
       formError(form, "");
       // Дві форми відповіді build: кілька запитів одним рухом (requests)
       // або один запит.
@@ -355,7 +370,7 @@ export function openEdit(ctx, { title, fields, submit = "Зберегти", wire
         ? await applyAll(ctx, req.requests, req.msg, form)
         : await apply(ctx, req, req.msg, form);
       busy = false;
-      if (btn) btn.disabled = false;
+      release(ok);
       if (ok) finish(true);
       // Інакше нічого не робимо: помилка стоїть під формою, а введене
       // лишається в полях — саме заради цього apply і повертає результат.
