@@ -191,3 +191,27 @@ func TestReserveTargetLoanDoesNotInventTarget(t *testing.T) {
 		t.Errorf("без заданих витрат ціль %.2f / розрив %.2f, чекали нулі", v, g)
 	}
 }
+
+// Частки валют лишаються частками, і коли готівка в одній із них відʼємна: разом
+// не понад 100, а мінус частки не має. Без мінуса — звичайний поділ на капітал.
+func TestCurrencyShareWithNegativeCash(t *testing.T) {
+	uah := func(v float64) Money { return Major(v, money.UAH) }
+	for name, c := range map[string]struct {
+		cash     map[string]Money
+		usd, eur float64
+	}{
+		"усього є":        {map[string]Money{money.UAH: uah(20_000), money.USD: uah(60_000), money.EUR: uah(20_000)}, 60, 20},
+		"гривня в мінусі": {map[string]Money{money.UAH: uah(-50_000), money.USD: uah(75_000), money.EUR: uah(25_000)}, 75, 25},
+		"євро в мінусі":   {map[string]Money{money.UAH: uah(40_000), money.USD: uah(60_000), money.EUR: uah(-6_000)}, 60, 0},
+		"усе в мінусі":    {map[string]Money{money.UAH: uah(-1_000)}, 0, 0},
+	} {
+		total := Money{}
+		for _, v := range c.cash {
+			total = total.Add(v)
+		}
+		cap := Capital{ReserveUAH: total, ReserveByCur: c.cash}
+		if usd, eur := cap.SharePct(money.USD), cap.SharePct(money.EUR); usd != c.usd || eur != c.eur {
+			t.Errorf("%s: USD %v, EUR %v, чекали %v і %v", name, usd, eur, c.usd, c.eur)
+		}
+	}
+}

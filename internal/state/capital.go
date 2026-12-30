@@ -1,5 +1,7 @@
 package state
 
+import money "github.com/Rhymond/go-money"
+
 // Capital — ЄДИНЕ місце, де вирішується, що таке «капітал» і що таке
 // «частка валюти».
 //
@@ -93,11 +95,20 @@ func (c Capital) ExposureUAH(cur string) float64 {
 		c.GoalsByCur[cur].Major() + c.NPFByCur[cur].Major()
 }
 
-// SharePct — частка валюти в капіталі, %.
+// SharePct — частка валюти в капіталі, %, від 0 до 100.
+//
+// ГОТІВКА В ОДНІЙ ВАЛЮТІ БУВАЄ ВІДʼЄМНОЮ: гривню з резерву зняли раніше, ніж
+// записали, що вона туди прийшла. Капітал тоді менший за те, що справді лежить у
+// решті валют, і поділ на нього давав «USD 281 %», а сама відʼємна валюта — «−6 %».
+// Мінус — не гроші, що десь лежать, тож частки він не має, а решта ділиться від
+// того, що є.
 func (c Capital) SharePct(cur string) float64 {
-	total := c.TotalUAH()
-	if total <= 0 {
+	whole := c.TotalUAH()
+	for _, other := range []string{money.UAH, money.USD, money.EUR} {
+		whole -= min(0, c.ExposureUAH(other))
+	}
+	if whole <= 0 {
 		return 0
 	}
-	return c.ExposureUAH(cur) * 100 / total
+	return max(0, c.ExposureUAH(cur)) * 100 / whole
 }
