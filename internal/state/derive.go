@@ -805,10 +805,23 @@ func (g Goal) RequiredPaceUAH() float64 {
 // сьогоднішнім розривом означало б зрізати саме ту добавку, заради якої
 // вирок і переїхав.
 func (g Goal) GapPaceUAH() float64 {
-	if g.RequiredFutureUAH.Major() > 0 && g.GapFutureUAH.Major() > 0 {
+	if g.RequiredFutureUAH.Major() > 0 {
 		return g.GapFutureUAH.Major()
 	}
 	return g.GapUAH.Major()
+}
+
+// Put — у ціль відклали uah: так її просувають розкладки, що йдуть уперед
+// (маршрут, «Балансир»).
+//
+// Меншають ОБИДВА розриви. Темп і стеля міряються майбутнім (GapPaceUAH), тож
+// доки меншав лише сьогоднішній, маршрут відкладав у вже зібрану ціль щомісяця
+// до кінця горизонту. Відсоток, який відкладене ще встигне дати на вкладі, тут
+// не рахується: зібраною така ціль стає трохи пізніше, а не раніше.
+func (g *Goal) Put(uah float64) {
+	less := func(m Money) Money { return Major(max(0, m.Major()-uah), money.UAH) }
+	g.GapUAH, g.GapFutureUAH, g.FillNowUAH = less(g.GapUAH), less(g.GapFutureUAH), less(g.FillNowUAH)
+	g.MovedUAH = Major(g.MovedUAH.Major()+uah, money.UAH)
 }
 
 // deriveGoalFuture — скільки ця сама ціль коштуватиме в рік дедлайну.

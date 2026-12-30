@@ -616,9 +616,7 @@ func (c *routeCarry) apply(p allocPlan, uses string) {
 			if c.goals[i].ID != gc.ID {
 				continue
 			}
-			c.goals[i].GapUAH = state.Major(math.Max(0, c.goals[i].GapUAH.Major()-gc.AmountUAH.Major()), money.UAH)
-			c.goals[i].FillNowUAH = state.Major(math.Max(0, c.goals[i].FillNowUAH.Major()-gc.AmountUAH.Major()), money.UAH)
-			c.goals[i].MovedUAH = c.goals[i].MovedUAH.Add(gc.AmountUAH)
+			c.goals[i].Put(gc.AmountUAH.Major())
 			break
 		}
 	}

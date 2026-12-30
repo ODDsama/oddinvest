@@ -100,3 +100,28 @@ func TestRouteGoalStopsAtGap(t *testing.T) {
 			total)
 	}
 }
+
+// Темп цілі міряється майбутньою ціною, тож і зібраною вона стає за майбутнім
+// розривом. Доки прохід зменшував лише сьогоднішній, ціль забирала свою частку
+// щомісяця до кінця горизонту.
+func TestRouteGoalStopsAtFutureGap(t *testing.T) {
+	doc := goalsDocFor(10_000, 9_000, 0, 40)
+	g := &doc.Goals[0]
+	g.GapFutureUAH, g.RequiredFutureUAH = uahOf(15_000), uahOf(12_000)
+	g.FillMonthUAH, g.FillNowUAH = uahOf(12_000), uahOf(12_000)
+
+	got := buildRoute(doc, []suggestion{bondSug("UA0001", 1000, money.UAH)},
+		routeInc("nord", money.UAH,
+			routeFlow("2026-09-10", 20000, "UA0001"),
+			routeFlow("2026-10-10", 20000, "UA0001"),
+			routeFlow("2026-11-10", 20000, "UA0001")),
+		routePlans(30000), nil, allocRates, nil, nil, routeToday)
+
+	total := 0.0
+	for _, leg := range got.Legs {
+		total += leg.GoalsUAH.Major()
+	}
+	if total != 15_000 {
+		t.Errorf("у ціль пішло %.2f при майбутньому розриві 15 000", total)
+	}
+}

@@ -205,3 +205,17 @@ func TestGoalBehindOnlyByInflationGetsMoney(t *testing.T) {
 		t.Errorf("стеля не дала цілі нічого, хоч вона відстає на %.2f", doc.Goals[0].GapFutureUAH.Major())
 	}
 }
+
+// Вклад росте швидше за ціни, тож до дати бракує менше, ніж сьогодні. Щойно
+// відкладено стільки, скільки бракуватиме, ціль зібрана: просити ще й за
+// сьогоднішнім розривом їй нема чого.
+func TestGoalPutClosesTheGapItIsMeasuredBy(t *testing.T) {
+	g := oneGoal(t, paceGoal(12, 550_000, 0, 15, money.UAH))
+	if g.GapFutureUAH.Major() <= 0 || g.GapFutureUAH.Cmp(g.GapUAH) >= 0 {
+		t.Fatalf("тест нічого не перевіряє: розрив %.2f, майбутній %.2f", g.GapUAH.Major(), g.GapFutureUAH.Major())
+	}
+	g.Put(g.GapFutureUAH.Major())
+	if g.GapPaceUAH() != 0 {
+		t.Errorf("зібрана ціль далі просить %.2f", g.GapPaceUAH())
+	}
+}
