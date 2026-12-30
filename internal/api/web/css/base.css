@@ -1224,24 +1224,28 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
   .grid-table > tbody > tr > td[data-prio="3"] { display: table-cell; }
 }
 
-/* Календар виплат на телефоні: «Отримано» четвертою колонкою ховалось за краєм
-   екрана, а по нього сюди й приходять. Рядок стає двома: назва й сума, під ними
-   дата й кнопка. */
+/* Календар виплат і ноги маршруту на телефоні: «Отримано» останньою колонкою
+   ховалось за краєм екрана, а по нього сюди й приходять. Рядок стає карткою:
+   що й скільки — зверху, дія — внизу праворуч. */
 @media (max-width: 639px) {
-  .pay-table, .pay-table > tbody, .pay-table > tbody > tr > td { display: block; }
-  .pay-table > thead { display: none; }
-  .pay-table > tbody > tr {
+  :is(.pay-table, .leg-table), :is(.pay-table, .leg-table) > tbody, :is(.pay-table, .leg-table) > tbody > tr > td { display: block; }
+  :is(.pay-table, .leg-table) > thead, .leg-table > tbody > tr > td[data-col="pot"] { display: none; }
+  :is(.pay-table, .leg-table) > tbody > tr {
     display: grid;
-    grid-template: "what amount" auto "date acts" auto / minmax(0, 1fr) auto;
+    /* Лівій — не менше за 45 %: довге пояснення під сумою інакше стискало дату в
+       стовпчик по слову. */
+    grid-template: "what amount" auto "date acts" auto / minmax(45%, 1fr) auto;
     gap: var(--oi-gap-xs) var(--oi-gap-sm);
     padding: var(--oi-gap-sm) 0;
     border-bottom: var(--oi-rule) solid var(--oi-rule-hair);
   }
-  .pay-table > tbody > tr > td { padding: 0; border-bottom: none; }
-  .pay-table > tbody > tr > td[data-col="what"] { grid-area: what; }
-  .pay-table > tbody > tr > td[data-col="amount"] { grid-area: amount; }
-  .pay-table > tbody > tr > td[data-col="date"] { grid-area: date; color: var(--oi-muted); font-size: var(--oi-fs-sm); }
-  .pay-table > tbody > tr > td[data-col="acts"] { grid-area: acts; justify-self: end; }
+  .leg-table > tbody > tr { grid-template-areas: "what amount" "dest dest" "date acts"; }
+  :is(.pay-table, .leg-table) > tbody > tr > td { padding: 0; border-bottom: none; }
+  .pay-table td[data-col="what"], .leg-table td[data-col="when"] { grid-area: what; }
+  .pay-table td[data-col="amount"], .leg-table td[data-col="inflow"] { grid-area: amount; }
+  .pay-table td[data-col="date"], .leg-table td[data-col="rest"] { grid-area: date; text-align: left; color: var(--oi-muted); font-size: var(--oi-fs-sm); }
+  .leg-table td[data-col="dest"] { grid-area: dest; }
+  :is(.pay-table, .leg-table) td[data-col="acts"] { grid-area: acts; justify-self: end; }
 }
 
 /* --- три яруси таблиці позицій ---
@@ -2253,6 +2257,25 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
    «зараз → після → ціль». */
 .split-strip { display: flex; gap: 2px; height: var(--oi-gap); margin-top: var(--oi-gap-xs); border-radius: var(--oi-radius-sm); overflow: hidden; }
 .split-strip > i { flex: 0 1 var(--oi-fill); min-width: 2px; background: var(--oi-c); }
+/* Маршрут: місяць одним рядком у підсумку розкриття. На телефоні — три поверхи:
+   місяць і сума, смуга, призначення. */
+.route-month {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template: "when sum" auto "strip strip" auto "top top" auto / 1fr auto;
+  gap: var(--oi-gap-xs) var(--oi-gap);
+  align-items: center;
+  font-weight: var(--oi-fw);
+}
+.route-when { grid-area: when; font-weight: var(--oi-fw-medium); }
+.route-sum { grid-area: sum; text-align: right; }
+.route-sum > .fine-xs { display: block; }
+.route-month > .split-strip { grid-area: strip; margin-top: 0; }
+.route-top { grid-area: top; }
+@media (min-width: 640px) {
+  .route-month { grid-template: "when sum strip top" auto / 8rem 9rem minmax(0, 1fr) 15rem; }
+}
 .bal-row { padding: var(--oi-gap-sm) 0; }
 .bal-head { display: flex; justify-content: space-between; gap: var(--oi-gap); }
 .bal-bar { position: relative; height: var(--oi-gap-lg); margin: var(--oi-gap-xs) 0; border-radius: var(--oi-radius-sm); background: var(--oi-border); }

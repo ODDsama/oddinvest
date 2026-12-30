@@ -96,7 +96,7 @@
 // (routeDebtMonth.CoverUAH), і enterMonth поновлює його щомісяця, бо з
 // кожним платежем за графіком перекривати лишається менше.
 //
-// Таблиця months під ногами — платежі місяцями: скільки обовʼязкового (і
+// Таблиця months під маршрутом — платежі місяцями: скільки обовʼязкового (і
 // скільки з нього карткового та портфельного), планові витрати з картки і де
 // платежів стає менше.
 //
@@ -249,9 +249,74 @@ type RouteDoc struct {
 	// читається як поломка, а причина тут одна: портфель нічого не
 	// винен собі до горизонту.
 	Note string `json:"note,omitempty"`
+	// Totals — ті самі ноги, складені по місяцях: сторінка показує рік
+	// дванадцятьма рядками, а ноги — в розкритті.
+	Totals []routeMonthTotal `json:"totals,omitempty"`
 	// Months — борг місяцями горизонту (шапка файла, «Борг»). Порожньо без
 	// боргу: таблиця з нулів казала б менше, ніж її відсутність.
 	Months []routeMonthRow `json:"months,omitempty"`
+}
+
+// routeMonthTotal — місяць маршруту одним рядком. Сума за сумою це його ноги, і
+// складає їх сервер: друга копія цих сум у браузері рано чи пізно розійшлася б із
+// таблицею під ними.
+type routeMonthTotal struct {
+	Month     string      `json:"month"`
+	InflowUAH state.Money `json:"inflow_uah"`
+	// PrincipalUAH — скільки з цього повернення свого: місяць із погашенням без
+	// підпису читався б як великий заробіток (той самий довід, що в RouteLeg).
+	PrincipalUAH state.Money       `json:"principal_uah,omitzero"`
+	Parts        []routeMonthShare `json:"parts"`
+	// RestUAH — скільки на кінець місяця чекає наступного надходження, в усіх
+	// брокерів разом. Тут і чекання минулих місяців, тож призначень буває більше,
+	// ніж надійшло.
+	RestUAH state.Money `json:"rest_uah,omitzero"`
+}
+
+// routeMonthShare — куди й скільки. Key — вид, як у ребалансі ("bonds", "npf"…),
+// або "reserve", "goals", "free" (поза частками).
+type routeMonthShare struct {
+	Key string      `json:"key"`
+	UAH state.Money `json:"uah"`
+}
+
+// routeShareOrder — порядок у рядку: той самий, у якому гроші й розходяться.
+var routeShareOrder = []string{"reserve", "goals", "bonds", "funds", "deposits", "npf", "free"}
+
+// routeTotals складає ноги по місяцях. Ноги йдуть у часі, тож новий місяць — це
+// просто новий рядок; місяця без надходжень у переліку немає.
+func routeTotals(legs []RouteLeg) []routeMonthTotal {
+	var out []routeMonthTotal
+	var sum map[string]state.Money
+	waiting := map[brokerCur]state.Money{}
+	for i, leg := range legs {
+		if month := leg.Date[:7]; i == 0 || out[len(out)-1].Month != month {
+			out, sum = append(out, routeMonthTotal{Month: month, Parts: []routeMonthShare{}}), map[string]state.Money{}
+		}
+		m := &out[len(out)-1]
+		m.InflowUAH = m.InflowUAH.Add(leg.InflowUAH)
+		m.PrincipalUAH = m.PrincipalUAH.Add(leg.PrincipalUAH)
+		if leg.Reserve != nil {
+			sum["reserve"] = sum["reserve"].Add(leg.Reserve.AmountUAH)
+		}
+		sum["goals"] = sum["goals"].Add(leg.GoalsUAH)
+		for _, l := range leg.Lines {
+			sum[allocKind[l.Kind]] = sum[allocKind[l.Kind]].Add(l.TotalUAH)
+		}
+		sum["free"] = sum["free"].Add(leg.FreeUAH)
+		m.Parts = m.Parts[:0]
+		for _, k := range routeShareOrder {
+			if !sum[k].IsZero() {
+				m.Parts = append(m.Parts, routeMonthShare{Key: k, UAH: sum[k]})
+			}
+		}
+		waiting[brokerCur{Broker: leg.Broker, Currency: leg.Currency}] = leg.RestUAH
+		m.RestUAH = state.Money{}
+		for _, w := range waiting {
+			m.RestUAH = m.RestUAH.Add(w)
+		}
+	}
+	return out
 }
 
 // routeDebtMonth — борг одного місяця горизонту, готовими числами з
@@ -960,6 +1025,7 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 		out.Legs = append(out.Legs, leg)
 	}
 	joinPayouts(out.Legs, events)
+	out.Totals = routeTotals(out.Legs)
 	out.Months = carry.debtMonths(plans, debt)
 	return out
 }

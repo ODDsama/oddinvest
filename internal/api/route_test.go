@@ -355,6 +355,16 @@ func TestRouteEndpointInReportCurrency(t *testing.T) {
 	if !strings.Contains(whyFund, "$") || strings.Contains(whyFund, "₴") {
 		t.Errorf("підпис фонду не в доларах: %q", whyFund)
 	}
+	if len(usd.Totals) == 0 || len(usd.Totals) != len(uah.Totals) {
+		t.Fatalf("рядків місяця в доларах %d, у гривні %d", len(usd.Totals), len(uah.Totals))
+	}
+	for i, m := range usd.Totals {
+		same("totals[].inflow_uah "+m.Month, m.InflowUAH, uah.Totals[i].InflowUAH)
+		same("totals[].rest_uah "+m.Month, m.RestUAH, uah.Totals[i].RestUAH)
+		for j, p := range m.Parts {
+			same("totals[].parts "+m.Month+" "+p.Key, p.UAH, uah.Totals[i].Parts[j].UAH)
+		}
+	}
 	for i := range usd.Months {
 		if i < len(uah.Months) {
 			same("months[].plan_uah", usd.Months[i].PlanUAH, uah.Months[i].PlanUAH)
