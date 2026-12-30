@@ -429,6 +429,7 @@ export async function reservePane(ctx, main) {
     fields: reserveLoanEditFields, body: reserveLoanBody,
     confirm: (l) => `Зняти з руху від ${dayMonth(l.date)} статус позики? Сам рух лишиться в журналі, `
       + "а ціль резерву перестане рости на її відсоток.",
+    yes: "Зняти",
     msg: { edit: "Позику виправлено", del: "Позику знято" },
   });
   wireBonds(ctx, main); // разом із wireRefs

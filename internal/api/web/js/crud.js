@@ -54,11 +54,13 @@ import { wireRefs, wireSuggest } from "./refs.js";
  *               він каже, ЯКИЙ це рядок, а номер запису не казав нічого.
  *               Там, де видалення тягне за собою наслідки (разом із лотом
  *               гинуть його продажі), їх дописують до нього.
+ *    yes      — підпис «так», коли запис не видаляють, а знімають із нього
+ *               відмітку («Зняти»).
  */
 export function wireCrud(ctx, main, spec) {
   const {
     resource, form = null, fields, body, rows = [],
-    title = "Запис", confirm = null, msg = {}, open = null,
+    title = "Запис", confirm = null, yes, msg = {}, open = null,
     path = (id) => resource + "/" + id, createPath = resource,
   } = spec;
   if (!main) return;
@@ -110,6 +112,7 @@ export function wireCrud(ctx, main, spec) {
     return {
       path: path(btn.dataset.del),
       confirm: confirm && row ? confirm(row, question) : question,
+      yes,
       msg: msg.del || (title + " видалено"),
     };
   });

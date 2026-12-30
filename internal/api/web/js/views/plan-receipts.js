@@ -385,6 +385,7 @@ export function wirePlanReceipts(ctx, main, doc) {
   onDelete(ctx, main, "[data-delrec]", (b) => ({
     path: "plan/receipts/" + b.dataset.delrec,
     confirm: "Зняти відмітку?",
+    yes: "Зняти",
     msg: "Відмітку знято",
   }));
 

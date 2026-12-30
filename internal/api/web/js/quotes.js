@@ -177,6 +177,7 @@ export function wireQuotes(ctx, main) {
       + `?source=${encodeURIComponent(el.dataset.source)}`
       + `&date=${encodeURIComponent(el.dataset.date)}`,
     confirm: `Прибрати ручну ціну ${el.dataset.source} за ${el.dataset.date}?`,
+    yes: "Прибрати",
     msg: "Ціну прибрано",
   }));
 }

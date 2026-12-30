@@ -10,8 +10,11 @@
 // вшивається в бінарник директивою `//go:embed web`.
 
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
+import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
+import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
+import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
 
 const YEAR = new Date().getFullYear();
@@ -48,13 +51,14 @@ class Page {
     const want = [...sel.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)];
     return want.length ? this.buttons.filter((b) => want.every(([, k, v]) => k in b.attrs && (v === undefined || b.attrs[k] === v))) : [];
   }
-  /** Натиснути кнопку, прочитати питання й відповісти «ні». */
-  ask(sel) {
+  /** Натиснути кнопку й прочитати, що спитали (або що написано на «так»). */
+  ask(sel, part = "#confirmPopText", answer = "[data-confirm-no]") {
     const [b] = this.querySelectorAll(sel);
     if (!b) return `немає кнопки ${sel}`;
     b.dispatchEvent(new Event("click"));
-    const said = pop.open ? pop.parts["#confirmPopText"].textContent : "питання немає";
-    pop.close();
+    if (!pop.open) return "питання немає";
+    const said = pop.parts[part].textContent;
+    pop.parts[answer].dispatchEvent(new Event("click"));
     return said;
   }
 }
@@ -96,6 +100,32 @@ const ctxOf = (data = {}, more = {}) => ({
     + " Це конвертація — разом зникне й продаж Фонд Б. Позиція й ціна перерахуються.");
   same("продаж фонду", main.ask('[data-res="funds"][data-del="6"]'), "Видалити продаж Фонд Б від 9 квітня, 69,30 ₴?"
     + " Це конвертація — разом зникне й купівля Фонд А. Позиція й ціна перерахуються.");
+}
+
+// Кнопка повторює дію, а не каже «Видалити» там, де знімають лише відмітку.
+{
+  const yes = (main, sel) => main.ask(sel, "[data-confirm-yes]");
+  let main = new Page();
+  await reservePane(ctxOf({ "reserve/offers": [{ id: 4, isin: "UA4000000001", broker: "nord" }] }, { pane: "record" }), main);
+  same("папір без спреду, «так»", yes(main, '[data-res="reserve-offers"][data-del]'), "Зняти");
+  main = new Page();
+  const loan = { id: 7, op_id: 1, date: `${YEAR}-03-05`, taken_uah: 100, rate_pct: 5, days: 3, owed_uah: 100, interest_uah: 0 };
+  await reservePane(ctxOf({}, { pane: "state", summary: { settings: {}, reserve: { uah: 1000, loans: [loan] } } }), main);
+  same("позика резерву, «так»", yes(main, '[data-res="reserve-loans"][data-del]'), "Зняти");
+  main = new Page();
+  main.innerHTML = '<button data-delrec="1">✕</button><button data-qdel="1">✕</button>';
+  wirePlanReceipts(ctxOf(), main, {});
+  wireQuotes(ctxOf(), main);
+  same("відмітка надходження, «так»", yes(main, "[data-delrec]"), "Зняти");
+  same("ручна ціна, «так»", yes(main, "[data-qdel]"), "Прибрати");
+
+  main = new Page();
+  const toasts = [];
+  await planExpenses(ctxOf({ "plan/expenses": [{ id: 8, name: "Шини", amount: uah("5000.00"), due_date: `${YEAR}-03-05`, paid_from: "plan" }] },
+    { api: async () => null, toast: (t) => toasts.push(t) }), main);
+  same("планова витрата, «так»", main.ask('[data-res="plan-expenses"][data-del]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");
+  await new Promise((r) => { setTimeout(r); });
+  same("планова витрата, тост", toasts.join(), "Планову витрату видалено");
 }
 
 // --- підписи ---

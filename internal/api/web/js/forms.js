@@ -150,17 +150,18 @@ export function onSubmit(ctx, form, build) {
 // одразу; зовнішніми грошима вона стає сама (engine/state_flows.go).
 
 /** Кнопки видалення за селектором. build(btn) повертає
- *  {path, msg?, confirm?} або null, щоб нічого не робити.
+ *  {path, msg?, confirm?, yes?} або null, щоб нічого не робити.
  *
  *  confirm — текст питання; порожній означає «без питання». Питаємо ДО
- *  запиту й лише коли є що видаляти. */
+ *  запиту й лише коли є що видаляти. yes — підпис «так», коли запис не
+ *  видаляють, а знімають із нього відмітку. */
 export function onDelete(ctx, root, sel, build) {
   if (!root) return;
   root.querySelectorAll(sel).forEach((btn) => {
     btn.addEventListener("click", async () => {
       const req = build(btn);
       if (!req) return;
-      if (req.confirm && !(await confirmDialog(ctx, req.confirm))) return;
+      if (req.confirm && !(await confirmDialog(ctx, req.confirm, { yes: req.yes }))) return;
       await apply(ctx, { method: "DELETE", path: req.path }, req.msg || "Видалено");
     });
   });

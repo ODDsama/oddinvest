@@ -514,6 +514,7 @@ export function wireReserveOffers(ctx, main, rows) {
     resource: "reserve-offers", path: (id) => "reserve/offers/" + id, createPath: "reserve/offers",
     form: "#offerForm", title: "Папір без спреду", rows, fields: offerFields, body: offerBody,
     confirm: (o) => `Зняти відмітку «без спреду» з ${o.isin} у ${o.broker}? Куплені папери лишаться як є.`,
+    yes: "Зняти",
     msg: { add: "Папір відмічено", edit: "Відмітку виправлено", del: "Відмітку знято" },
   });
   main.querySelectorAll("[data-offer-buy]").forEach((btn) => btn.addEventListener("click", () => {

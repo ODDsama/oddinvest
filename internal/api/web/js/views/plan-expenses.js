@@ -239,7 +239,7 @@ export async function planExpenses(ctx, main) {
     body: expenseBody,
     rows: exps,
     title: "Планова витрата",
-    msg: { add: "Планову витрату додано", edit: "Збережено" },
+    msg: { add: "Планову витрату додано", edit: "Збережено", del: "Планову витрату видалено" },
   });
 
   // «Сплачено» — ПРАВКА рядка, а не своя ручка на бекенді: PUT тут повна
