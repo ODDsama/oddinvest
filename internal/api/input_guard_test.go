@@ -279,6 +279,40 @@ func TestDoubtsComeTogether(t *testing.T) {
 	}
 }
 
+// Лот із продажами: одруку в ISIN виправити можна, а валюту, масштаб ціни й
+// день купівлі після продажу — ні. Доти після такої правки GET /api/sales падав,
+// і сторінка позицій зникала разом із ним.
+func TestLotWithSalesStaysMeasurable(t *testing.T) {
+	srv, _ := guardServer(t)
+	usd := `{"isin":"UA4000200000","qty":10,"price_per_bond":"1000","buy_date":"@-60"}`
+	for _, c := range []guardCase{
+		{"інша валюта", "PUT", "lots/1", usd},
+		{"купівля після продажу", "PUT", "lots/1", `{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":"@-19"}`},
+		{"менше за продане", "PUT", "lots/1", `{"isin":"UA4000227748","qty":1,"price_per_bond":"1000","buy_date":"@-60"}`},
+	} {
+		if code, text, _ := guardReply(t, srv.URL, c); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", c.name, code, text)
+		}
+	}
+	// Та сама валюта, але ОЗДП рахують тисячами.
+	for _, r := range [][2]string{{"lots", usd}, {"sales", `{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-9"}`}} {
+		if resp, b := do(t, "POST", srv.URL+"/api/"+r[0], guardBody(r[1])); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("%s: %d %s", r[0], resp.StatusCode, b)
+		}
+	}
+	if code, text, _ := guardReply(t, srv.URL, guardCase{"ОВДП → ОЗДП", "PUT", "lots/2",
+		`{"isin":"XS2895055981","qty":10,"price_per_bond":"0,8","buy_date":"@-60"}`}); code != http.StatusBadRequest {
+		t.Errorf("ОВДП → ОЗДП: %d %s", code, text)
+	}
+	if code, text, _ := guardReply(t, srv.URL, guardCase{"не той ISIN", "PUT", "lots/1",
+		`{"isin":"UA4000239040","qty":10,"price_per_bond":"1000","buy_date":"@-20"}`}); code != http.StatusNoContent {
+		t.Errorf("виправити ISIN у тій самій валюті: %d %s", code, text)
+	}
+	if resp, b := do(t, "GET", srv.URL+"/api/sales", ""); resp.StatusCode != http.StatusOK || !strings.Contains(b, gUAH2) {
+		t.Errorf("продажі після правки: %d %s", resp.StatusCode, b)
+	}
+}
+
 // Погашений папір не продати: погашення вже повернуло гроші за весь лот, і
 // продаж порахував би їх удруге.
 func TestRedeemedBondIsNotSold(t *testing.T) {

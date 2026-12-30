@@ -52,8 +52,8 @@ type lotReq struct {
 // дві копії правил (валюта з довідника, комісія, дата) неминуче розійшлись
 // би, і редагування почало б поводитись інакше за створення.
 //
-// id — який лот правлять, 0 — новий: про те, що не змінилось, правка не
-// перепитує.
+// id — який лот правлять, 0 — новий: у правки свої відмови (lotKeepsSales), а
+// про те, що не змінилось, вона не перепитує.
 func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, error) {
 	ctx := r.Context()
 	var out domain.Lot
@@ -101,16 +101,8 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 		if err != nil {
 			return out, err
 		}
-		// Не даємо зменшити кількість нижче вже проданої — інакше залишок
-		// став би від'ємним, а календар виплат порахувався б на мінус.
-		var sold int64
-		for _, sl := range sales {
-			if sl.LotID == id {
-				sold += sl.Qty
-			}
-		}
-		if lot.Qty < sold {
-			return out, fmt.Errorf("з лота вже продано %d паперів — кількість не може бути меншою", sold)
+		if err := lotKeepsSales(lot, saved, sales); err != nil {
+			return out, err
 		}
 		if b, err = s.st.GetBond(ctx, saved.ISIN); err != nil {
 			return out, err
@@ -192,6 +184,34 @@ func (s *Server) lotByID(ctx context.Context, id int64) (domain.Lot, error) {
 		}
 	}
 	return domain.Lot{}, fmt.Errorf("лот: %w", store.ErrNotFound)
+}
+
+// lotKeepsSales — правка лота, після якої його продажі лишаються правдою.
+//
+// Кількість нижче проданої зробила б залишок відʼємним. Інша валюта чи масштаб
+// ціни (ОЗДП рахують тисячами) робить результат продажу невимірним, і разом зі
+// списком продажів падала вся сторінка позицій, тобто виправити було нічим.
+// Інший ISIN у тій самій валюті дозволений: одруку в папері правлять на місці, а
+// продажі йдуть за лотом.
+func lotKeepsSales(lot, saved domain.Lot, sales []domain.Sale) error {
+	var sold int64
+	for _, sl := range sales {
+		if sl.LotID != lot.ID {
+			continue
+		}
+		sold += sl.Qty
+		if sl.SaleDate.Before(lot.BuyDate) {
+			return fmt.Errorf("з лота є продаж від %s — купівля не може бути пізнішою", sl.SaleDate)
+		}
+	}
+	if lot.Qty < sold {
+		return fmt.Errorf("з лота вже продано %d паперів — кількість не може бути меншою", sold)
+	}
+	if sold > 0 && (lot.PricePerBond.Currency().Code != saved.PricePerBond.Currency().Code ||
+		domain.BondUnit(lot.ISIN) != domain.BondUnit(saved.ISIN)) {
+		return errors.New("з лота є продажі — на папір з іншою валютою чи номіналом його не перевести, спершу видали їх")
+	}
+	return nil
 }
 
 func (s *Server) handleDeleteLot(w http.ResponseWriter, r *http.Request) {
