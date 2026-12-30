@@ -9,6 +9,7 @@ package imports
 import (
 	"archive/zip"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -24,7 +25,7 @@ import (
 func ReadXLSX(r io.ReaderAt, size int64) ([][]string, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
-		return nil, fmt.Errorf("не схоже на xlsx: %w", err)
+		return nil, errors.New("файл не схожий на .xlsx")
 	}
 	files := map[string]*zip.File{}
 	for _, f := range z.File {

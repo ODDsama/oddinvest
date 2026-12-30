@@ -100,13 +100,15 @@ func matchCoupon(pays []domain.Payment, isin string, on domain.Date) (domain.Pay
 }
 
 type outRow struct {
-	Date   string `json:"date"`
-	Kind   string `json:"kind"`
-	Fund   string `json:"fund,omitempty"`
-	Qty    int64  `json:"qty,omitempty"`
-	Amount string `json:"amount"`
-	Tax    string `json:"tax,omitempty"`
-	Exists bool   `json:"exists"`
+	Date   string           `json:"date"`
+	Kind   string           `json:"kind"`
+	Fund   string           `json:"fund,omitempty"`
+	Qty    int64            `json:"qty,omitempty"`
+	Amount engine.MoneyJSON `json:"amount"`
+	// Tax — лише коли його справді взяли: «податок 0,00» під купівлею читається
+	// як відповідь на питання, якого ніхто не ставив.
+	Tax    *engine.MoneyJSON `json:"tax,omitempty"`
+	Exists bool              `json:"exists"`
 	// Conflict — що в рядку перевірити: сума купона не та, яку дає графік на
 	// лоти брокера, або ціна паперу схожа на одруку. Рядка це не спиняє.
 	Conflict string `json:"conflict,omitempty"`
@@ -291,7 +293,7 @@ func (s *Server) handleImportSince(w http.ResponseWriter, r *http.Request) {
 const inzhurProfile = "inzhur"
 
 // importStatement — розбір виписки й усе, що йде далі: перегляд,
-// дедуплікація, водяний знак, виявлення конфліктів із ручними рухами.
+// дедуплікація, водяний знак, звірка купонів із графіком.
 // Механізми працюють із рядками, а не з файлом.
 //
 // Два режими одним ендпойнтом: ?dry=1 лише показує, що буде зроблено, без
@@ -495,6 +497,34 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 		}
 		pairQty[pair] = qty
 	}
+	// fundOp — операція, якою рядок виписки стане в журналі фондів.
+	fundOp := func(row imports.Row) domain.FundOp {
+		kind := domain.FundBuy
+		if row.Kind == "fund_sell" {
+			kind = domain.FundSell
+		} else if row.Kind == "dividend" {
+			kind = domain.FundDividend
+		}
+		return domain.FundOp{Date: row.Date, Fund: row.Fund, Kind: kind, Qty: row.Qty,
+			Amount: row.Amount, Tax: row.Tax, Currency: money.UAH, Broker: broker, Note: "виписка"}
+	}
+	// inBase — рядок виписки вже записано. Питати про кожен лише раз: twins
+	// рахують побачене.
+	inBase := func(row imports.Row) bool {
+		switch row.Kind {
+		case "bond_buy":
+			return lotSeen.seen(fmt.Sprintf("%s|%s|%d", row.Fund, row.Date, row.Qty))
+		case "coupon":
+			// Без виплати в графіку позначати нема чого, тож і бракувати нічому.
+			pay, ok := matchCoupon(couponPays, row.Fund, row.Date)
+			return !ok || arrived(row.Fund, pay.PayDate)
+		}
+		op := fundOp(row)
+		if row.Pair != 0 {
+			return pairSeen[pairKey(op)]
+		}
+		return fundSeen.seen(fundKey(op))
+	}
 
 	// Водяний знак: усе, що старше за нього, не розглядаємо взагалі.
 	// Виписка щомісяця приносить повну історію, і покладатись лише на
@@ -518,6 +548,9 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 		// від рядків, бо це частіше знак не новинки, а іншої назви того самого.
 		NewFunds []string `json:"new_funds,omitempty"`
 		Before   int      `json:"before,omitempty"`
+		// BeforeNew — скількох із відсіяних у базі немає. Решта — норма: повну
+		// історію виписка приносить щоразу, і кричати про неї ні до чого.
+		BeforeNew int `json:"before_new,omitempty"`
 		// BeforeFrom/BeforeTo — за який період відсіяне. Самої кількості
 		// мало: «117 рядків не розглядались» читається як службова дрібниця
 		// й пропускається очима. Саме так два з половиною роки дивідендів
@@ -539,18 +572,22 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 		out.Skipped = append(out.Skipped, imports.Skipped{Date: string(row.Date), Op: op, Reason: why})
 	}
 	for _, row := range res.Rows {
+		if row.Kind == "deposit" || row.Kind == "withdrawal" {
+			out.Cash++
+			continue
+		}
+		exists := inBase(row)
 		if since != "" && string(row.Date) < since {
 			out.Before++
+			if !exists {
+				out.BeforeNew++
+			}
 			if d := string(row.Date); out.BeforeFrom == "" || d < out.BeforeFrom {
 				out.BeforeFrom = d
 			}
 			if d := string(row.Date); d > out.BeforeTo {
 				out.BeforeTo = d
 			}
-			continue
-		}
-		if row.Kind == "deposit" || row.Kind == "withdrawal" {
-			out.Cash++
 			continue
 		}
 		// Завтрашній рядок пересунув би водяний знак у майбутнє, і справжні
@@ -560,26 +597,16 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		cur := money.UAH
-		var exists bool
 		var conflict string
 		switch row.Kind {
 		case "fund_buy", "fund_sell", "dividend":
-			kind := domain.FundBuy
-			if row.Kind == "fund_sell" {
-				kind = domain.FundSell
-			} else if row.Kind == "dividend" {
-				kind = domain.FundDividend
-			}
-			op := domain.FundOp{Date: row.Date, Fund: row.Fund, Kind: kind, Qty: row.Qty,
-				Amount: row.Amount, Tax: row.Tax, Currency: cur, Broker: broker, Note: "виписка"}
-			key := fundKey(op)
+			op := fundOp(row)
 			if row.Pair != 0 {
-				// Нога конвертації. Перевірка тотожності стоїть ДО
+				// Нога конвертації. Перевірка тотожності (inBase) стоїть ДО
 				// обчислення кількості: рахувати позицію, вже зіпсовану
 				// власним попереднім імпортом, означало б отримати іншу
 				// кількість, інший ключ і другий запис тієї самої події.
-				key = pairKey(op)
-				exists = pairSeen[key]
+				key := pairKey(op)
 				// Наявна нога без пари — половина пари з перерваного
 				// імпорту: вона стає тією ногою, з якою звʼяжеться друга
 				// (або звʼязується з уже записаною другою).
@@ -603,11 +630,9 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 						}
 						continue
 					}
-					op.Qty = pairQty[row.Pair][kind]
+					op.Qty = pairQty[row.Pair][op.Kind]
 					row.Qty = op.Qty
 				}
-			} else {
-				exists = fundSeen.seen(key)
 			}
 			if !exists {
 				if !inDirectory[op.Fund] {
@@ -637,8 +662,6 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		case "bond_buy":
-			key := fmt.Sprintf("%s|%s|%d", row.Fund, row.Date, row.Qty)
-			exists = lotSeen.seen(key)
 			if !exists {
 				lot, ask, why, lerr := s.statementLot(ctx, row, broker, today)
 				if lerr != nil {
@@ -672,7 +695,7 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			}
 			cur = pay.PerBond.Currency().Code
 			key := row.Fund + "|" + string(pay.PayDate)
-			exists = couponSeen[key] || arrived(row.Fund, pay.PayDate)
+			exists = exists || couponSeen[key]
 			couponSeen[key] = true
 			if !exists && !dry {
 				if serr := s.st.SetPaymentStatus(ctx, row.Fund, pay.PayDate, domain.StatusReceived); serr != nil {
@@ -704,18 +727,16 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				out.Imported++
 			}
 		}
-		out.Rows = append(out.Rows, outRow{Date: string(row.Date), Kind: row.Kind,
-			Fund: row.Fund, Qty: row.Qty,
-			Amount: money.New(row.Amount, cur).Display(),
-			Tax:    money.New(row.Tax, cur).Display(), Exists: exists, Conflict: conflict})
+		shown := outRow{Date: string(row.Date), Kind: row.Kind, Fund: row.Fund, Qty: row.Qty,
+			Amount: engine.ToMoneyJSON(money.New(row.Amount, cur)), Exists: exists, Conflict: conflict}
+		if row.Tax > 0 {
+			tax := engine.ToMoneyJSON(money.New(row.Tax, cur))
+			shown.Tax = &tax
+		}
+		out.Rows = append(out.Rows, shown)
 	}
-	// Водяний знак рухаємо на ДЕНЬ ЗАПУСКУ, а не на найпізніший рядок
-	// файлу: файл міг закінчитись тижнем раніше, ніж його завантажили, і
-	// брати дату з даних означало б щоразу знову перебирати той тиждень.
-	//
-	// Рухаємо навіть коли нічого не імпортовано: «переглянув і нічого
-	// нового не було» — теж відповідь, і наступного разу перебирати ті
-	// самі рядки ні до чого. Але не при перегляді: dry нічого не змінює,
+	// Куди стає водяний знак — nextImportSince. Рухаємо й тоді, коли нового не
+	// знайшлось: розглянуте вдруге перебирати ні до чого. Але не при перегляді:
 	// інакше кнопка «Переглянути» тихо з'їдала б період.
 	if !dry {
 		next := nextImportSince(since, out.Rows, out.Skipped[parserSkipped:])

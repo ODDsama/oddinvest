@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 )
 
 func mustJSON(t *testing.T, body string, v any) {
@@ -22,11 +23,12 @@ func mustJSON(t *testing.T, body string, v any) {
 // лишився — разом із ним і помічник.
 type importOut struct {
 	Rows []struct {
-		Kind   string `json:"kind"`
-		Fund   string `json:"fund"`
-		Qty    int64  `json:"qty"`
-		Amount string `json:"amount"`
-		Exists bool   `json:"exists"`
+		Kind   string            `json:"kind"`
+		Fund   string            `json:"fund"`
+		Qty    int64             `json:"qty"`
+		Amount engine.MoneyJSON  `json:"amount"`
+		Tax    *engine.MoneyJSON `json:"tax"`
+		Exists bool              `json:"exists"`
 	} `json:"rows"`
 	Skipped []struct {
 		Reason string `json:"reason"`
@@ -267,6 +269,12 @@ func TestImportTwiceIsIdempotent(t *testing.T) {
 	if first.Cash != 1 {
 		t.Errorf("поповнення мало лягти в cash=1, маємо %d: %s", first.Cash, body)
 	}
+	// Податок — лише там, де його взяли.
+	for _, r := range first.Rows {
+		if (r.Tax != nil) != (r.Kind == "dividend") || r.Amount.Currency != "UAH" {
+			t.Errorf("суми рядка: %+v", r)
+		}
+	}
 
 	ops, _ := st.ListFundOps(ctx)
 	lots, _ := st.ListLots(ctx)
@@ -321,16 +329,28 @@ func TestImportReportsHiddenRange(t *testing.T) {
 	_, body := postXLSX(t, srv.URL+"/api/import?dry=1", conversionXLSX())
 	var out struct {
 		Before     int    `json:"before"`
+		BeforeNew  int    `json:"before_new"`
 		BeforeFrom string `json:"before_from"`
 		BeforeTo   string `json:"before_to"`
 	}
 	mustJSON(t, body, &out)
-	if out.Before == 0 {
-		t.Fatalf("рядки 2024-2025 мали відсіятись: %s", body)
+	if out.Before == 0 || out.BeforeNew != out.Before {
+		t.Fatalf("рядки 2024-2025 мали відсіятись, і в базі їх ще немає: %s", body)
 	}
 	if out.BeforeFrom != "2024-10-02" || out.BeforeTo != "2025-09-10" {
 		t.Errorf("прихований період %s → %s, хочемо 2024-10-02 → 2025-09-10",
 			out.BeforeFrom, out.BeforeTo)
+	}
+
+	// Записане — вже не звістка: три купівлі є, а пари конвертації без
+	// позначки ціни в базі досі немає.
+	importSince(t, st, "2024-01-01")
+	postXLSX(t, srv.URL+"/api/import", conversionXLSX())
+	importSince(t, st, "2026-01-01")
+	_, body = postXLSX(t, srv.URL+"/api/import?dry=1", conversionXLSX())
+	mustJSON(t, body, &out)
+	if out.Before != 5 || out.BeforeNew != 2 {
+		t.Errorf("відсіяно %d, з них немає в базі %d — чекали 5 і 2", out.Before, out.BeforeNew)
 	}
 }
 

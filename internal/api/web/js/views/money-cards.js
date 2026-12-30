@@ -656,7 +656,12 @@ export function wireImport(ctx, main) {
     const fd = new FormData();
     fd.append("file", file.files[0]);
     const resp = await ctx.store.raw("import" + (dry ? "?dry=1" : ""), { method: "POST", body: fd });
-    if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 300)}`);
+    if (!resp.ok) {
+      // Повз transport.js: файл іде як FormData. Правило те саме — відмова
+      // каже причину, а код потрібен лише там, де зламався сервер.
+      const why = (await resp.json().catch(() => ({}))).error;
+      throw new Error(why && resp.status < 500 ? why : `${resp.status}: ${why || "файл не прийнято"}`);
+    }
     // Справжній імпорт міняє геть усе — лоти, рухи, фонди, зведення.
     // Перегляд (dry) не міняє нічого, тож і кеш чіпати нема за що.
     if (!dry) ctx.store.invalidate();
@@ -672,22 +677,25 @@ export function wireImport(ctx, main) {
         <div class="kv">
           <span>${dayMonth(r.date)} · ${KIND[r.kind] || r.kind}${
             r.fund ? ` <span class="muted">${esc(r.fund)}</span>` : ""}${
-            r.qty ? ` <span class="muted">${r.qty} серт.</span>` : ""}</span>
-          <span><b>${esc(r.amount)}</b>${r.tax && r.tax !== "0.00" ? ` <span class="muted fine-xs">податок ${esc(r.tax)}</span>` : ""} ${r.exists ? `<span class="muted fine-xs">вже є</span>` : ""}</span>
+            r.qty ? ` <span class="muted">${r.qty} ${r.kind === "bond_buy" ? "шт." : "серт."}</span>` : ""}</span>
+          <span><b>${fmtMoney(r.amount)}</b>${r.tax ? ` <span class="muted fine-xs">податок ${fmtMoney(r.tax)}</span>` : ""}${r.exists ? ` <span class="muted fine-xs">вже є</span>` : ""}</span>
         </div>${tag}</div>`;
     }).join("");
     const skipped = (res.skipped || []).map((s) =>
       `<div class="sub-xs">${dayMonth(s.Date || s.date)} · ${esc(s.Op || s.op)} — ${esc(s.Reason || s.reason)}</div>`).join("");
     const conflicts = (res.rows || []).filter((r) => r.conflict).length;
     if (!dry && res.since && since) since.value = res.since;
+    // Відсіяне, яке вже записане, — норма: повну історію виписка приносить
+    // щоразу. Бурштин — лише коли за датою лишилось те, чого в базі немає.
+    const older = `${res.before} ${plural(res.before, "рядок", "рядки", "рядків")}`;
     out.innerHTML = `
-      <div class="mb-sm">Знайдено ${(res.rows || []).length} операцій · <b>${res.new}</b> нових${
-        conflicts ? ` · <span class="t-danger">${conflicts} з конфліктом</span>` : ""}</div>
-      ${res.before ? `<div class="sub-xs t-warn mb-sm">${res.before} ${
-        plural(res.before, "рядок", "рядки", "рядків")}${
-        res.before_from ? ` за ${dayMonth(res.before_from)} → ${dayMonth(res.before_to)}` : ""
-      } не розглядались: водяний знак стоїть на ${dayMonth(res.since)}.
-        Посунь дату нижче, якщо потрібна давніша історія.</div>` : ""}
+      <div class="mb-sm">Операцій: ${(res.rows || []).length} · нових: <b>${res.new}</b>${
+        conflicts ? ` · <span class="t-danger">перевір: ${conflicts}</span>` : ""}</div>
+      ${res.before ? (res.before_new
+    ? `<div class="sub-xs t-warn mb-sm">Старіше за дату не розглядалось: ${older} за ${
+      dayMonth(res.before_from)} → ${dayMonth(res.before_to)}, у базі немає ${res.before_new}.
+        Щоб додати їх, постав дату раніше.</div>`
+    : `<div class="sub-xs mb-sm">Старіше за дату не розглядалось: ${older}, усе вже в базі.</div>`) : ""}
       ${(res.new_funds || []).map((f) =>
     `<div class="sub-xs t-warn mb-sm">Фонду «${esc(f)}» у довіднику ${dry ? "немає — буде створено" : "не було — створено"}</div>`).join("")}
       ${rows}
