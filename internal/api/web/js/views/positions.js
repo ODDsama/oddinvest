@@ -136,7 +136,7 @@ function bondDetailHTML(p, lots, sales, gone = false) {
 function fundDetailHTML(ctx, f) {
   const bits = [`Дивіденди ${fmtUAH(f.dividends_net)}`];
   if (f.dividends_tax > 0) bits.push(`податок ${fmtUAH(f.dividends_tax)}`);
-  if (f.realized) bits.push(`продажі ${fmtUAH(f.realized)}`);
+  if (f.realized) bits.push(`результат продажів ${fmtUAH(f.realized)}`);
   // Джерело ціни називається вголос: без нього дата мовчки міняє сенс —
   // то день виписки, то день, коли ціну вписали руками. Для
   // накопичувального фонду це найважливіший рядок картки: «ціна з виписки»

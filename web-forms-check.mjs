@@ -98,5 +98,14 @@ const ctxOf = (data = {}, more = {}) => ({
     + " Це конвертація — разом зникне й купівля Фонд А. Позиція й ціна перерахуються.");
 }
 
+// --- підписи ---
+// Прибуток від продажів — не виторг, а таблиця «Продажі» з виторгом стоїть просто
+// під ним.
+{
+  const sold = { fund: "Фонд Б", currency: "UAH", qty: 0, market_value: 0, cost_basis: 0, dividends_net: 0, realized: 100 };
+  const html = positionsTableHTML(ctxOf({}, { summary: { funds: [sold] } }), [], [], [], [], { only: "fund:Фонд Б" });
+  if (!html.includes("результат продажів")) bad.push("фонд: прибуток від продажів підписано самим словом «продажі»");
+}
+
 if (bad.length) console.log(`ФОРМА КАЖЕ НЕ ТЕ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
