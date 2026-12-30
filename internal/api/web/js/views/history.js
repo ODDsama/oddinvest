@@ -217,12 +217,14 @@ export function chartBlockHTML(ctx, days) {
   // проходив, а свіжий внесок відкидав лічильник назад.
   const gp = Object.entries(rz).map(([c, r]) => `${fmtCur(r.gain, c)} · ${pct(r.gain_pct, 2)}`);
   const age = Object.entries(rz).map(([c, r]) => `${curSym(c)} ${r.money_days} з ${r.min_days}`);
+  // «По валютах» — бо «Дохідність за фактом» на «Позиціях» — інше число: усі валюти
+  // разом. Слова ті самі, що в плиток «XIRR ₴» і «Результат ₴» там же, під «Докладніше».
   const xirrLine = xp.length
-    ? `Фактична дохідність (XIRR): <b>${xp.join(" · ")}</b>`
+    ? `XIRR по валютах: <b>${xp.join(" · ")}</b>`
     : gp.length
-      ? `Результат за фактом: <b>${gp.join(" · ")}</b>. Річна ставка (XIRR) зʼявиться, коли
+      ? `Результат по валютах: <b>${gp.join(" · ")}</b>. Річна ставка (XIRR) зʼявиться, коли
          вкладені гроші попрацюють досить довго: ${age.join(" · ")} днів`
-      : `Фактична дохідність (XIRR) зʼявиться, коли буде що міряти`;
+      : `XIRR по валютах зʼявиться, коли буде що міряти`;
   return `${planCardHTML(ctx, days)}
     <div class="card"><div class="sub">${xirrLine}</div></div>`;
 }

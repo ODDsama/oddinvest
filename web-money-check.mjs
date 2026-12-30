@@ -110,8 +110,10 @@ for (const [range, want, sum] of [
     bad.push(`«Звідки взялось», вікно ${range}: ${bars.join("; ")} | ${text.slice(0, 160)}`);
   }
 }
-const below = plain(chartBlockHTML({ summary: {} }, days));
+const below = plain(chartBlockHTML({ summary: { xirr: { UAH: 12.19, USD: 3.95 } } }, days));
 if (!below.includes("Внесено цього місяця: 510,00 $")) bad.push(`внесене місяця: ${below.slice(0, 400)}`);
+// «Дохідність за фактом» на «Позиціях» — усі валюти разом, і назви мусять різнитись.
+if (!below.includes("XIRR по валютах: ₴ 12,19% · $ 3,95%")) bad.push(`дохідність по валютах: ${below.slice(-200)}`);
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
