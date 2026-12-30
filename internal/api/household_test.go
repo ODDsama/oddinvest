@@ -31,8 +31,9 @@ type householdRowJSON struct {
 	Net     float64 `json:"net_worth_uah"`
 	USD     float64 `json:"usd_share_pct"`
 	Delta   *struct {
-		From  string  `json:"from_date"`
-		Delta float64 `json:"delta_uah"`
+		From    string  `json:"from_date"`
+		Delta   float64 `json:"delta_uah"`
+		Contrib float64 `json:"contributed_uah"`
 	} `json:"delta"`
 }
 
@@ -135,6 +136,59 @@ func TestHousehold(t *testing.T) {
 	}
 	if resp, _ := doP(t, "GET", srv.URL+"/api/household", "", inPortfolio("nobody")); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("невідомий портфель: %d, хочемо 404", resp.StatusCode)
+	}
+}
+
+// Внесене кожного портфеля — у валюті відкритого й курсом дня кожного внеску, хай би
+// в чому рахував сам портфель. Доти внесене доларового портфеля показувалось у гривні
+// сьогоднішнім курсом, і подорожчання долара ставало внеском.
+func TestHouseholdContribInOpenCurrency(t *testing.T) {
+	srv, st := testHub(t)
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := func(n int) domain.Date { return domain.NewDate(time.Now().AddDate(0, 0, n)) }
+	must(st.SaveRate(ctx, money.USD, 400_000, day(-60)))
+	must(st.SaveRate(ctx, money.USD, 500_000, day(-5)))
+	if resp, body := doP(t, "POST", srv.URL+"/api/portfolios", `{"slug":"peer","name":"Колега"}`, nil); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("створення: %d %s", resp.StatusCode, body)
+	}
+	p, err := st.PortfolioBySlug(ctx, "peer")
+	must(err)
+	peer := st.For(p.ID)
+	// У кожного по 1 000 $ за курсом 40 і по 20 000 ₴ за курсом 50.
+	for _, s := range []*store.Store{st, peer} {
+		for _, op := range []store.ReserveOp{
+			{Date: day(-20), Amount: 1_000_00, Currency: money.USD, Bank: "nord"},
+			{Date: day(-2), Amount: 20_000_00, Currency: money.UAH, Bank: "nord"},
+		} {
+			_, err := s.AddReserveOp(ctx, op)
+			must(err)
+		}
+	}
+	want := map[string]float64{money.UAH: 60_000, money.USD: 1_400}
+	for _, mine := range []string{money.UAH, money.USD} {
+		for _, that := range []string{money.UAH, money.USD} {
+			must(st.SetSetting(ctx, "report_currency", mine))
+			must(peer.SetSetting(ctx, "report_currency", that))
+			for slug, cur := range map[string]string{"main": mine, "peer": that} {
+				got := getHousehold(t, srv.URL, slug)
+				for _, r := range append(got.Portfolios, got.Total) {
+					sum := want[cur]
+					if r.Slug == "" {
+						sum *= 2
+					}
+					if r.Delta == nil || math.Abs(r.Delta.Contrib-sum) > 0.01 {
+						t.Errorf("мій у %s, її в %s, відкрито %s: рядок «%s» — %+v, чекали внесено %.0f %s",
+							mine, that, slug, r.Slug, r.Delta, sum, cur)
+					}
+				}
+			}
+		}
 	}
 }
 

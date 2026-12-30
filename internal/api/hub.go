@@ -198,6 +198,11 @@ func (h *Hub) handleHousehold(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	report, err := open.ReportCurrency(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	var parts []engine.HouseholdPart
 	var limits state.SettingsDoc
 	for _, p := range list {
@@ -205,7 +210,7 @@ func (h *Hub) handleHousehold(w http.ResponseWriter, r *http.Request) {
 		if srv == nil {
 			continue // саме стирається: сателіт знімають раніше за рядок у базі
 		}
-		part, err := srv.HouseholdPart(ctx, now)
+		part, err := srv.HouseholdPart(ctx, now, report)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, fmt.Errorf("портфель «%s»: %w", p.Name, err))
 			return

@@ -182,12 +182,17 @@ func buildCapitalDelta(src *sources, capitalNow state.Money, moves []moneyMove, 
 	if was.Minor() > 0 {
 		out.DeltaPct = domain.Round2(out.DeltaUAH.Major() / was.Major() * 100)
 	}
-	var contrib int64
+	out.ContribUAH = contribAfter(src.day, moves, from, rates)
+	return out, nil
+}
+
+// contribAfter — внесене після вечора from у валюті day.report, гривнею документа.
+func contribAfter(day dayRates, moves []moneyMove, from domain.Date, rates fx.Rates) state.Money {
+	var sum int64
 	for _, m := range moves {
 		if m.Date.After(from) {
-			contrib += src.day.conv(m.Amount, m.Currency, m.Date)
+			sum += day.conv(m.Amount, m.Currency, m.Date)
 		}
 	}
-	out.ContribUAH = state.Of(src.day.booked(contrib, rates))
-	return out, nil
+	return state.Of(day.booked(sum, rates))
 }

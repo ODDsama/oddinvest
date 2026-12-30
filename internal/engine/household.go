@@ -80,10 +80,28 @@ type HouseholdPart struct {
 // для близьких, а не з концентрації документа: та мовчить, доки в портфелі
 // не задано ліміту, а тут установи потрібні завжди. Що обидва рахують
 // однаково, стереже TestFamilySheetMatchesConcentration.
-func (e *Engine) HouseholdPart(ctx context.Context, now time.Time) (HouseholdPart, error) {
+//
+// ВНЕСЕНЕ — У ВАЛЮТІ ВІДКРИТОГО (report), кожен рух курсом свого дня. Документ рахує
+// його у валюті СВОГО портфеля, і складене в доларах, а показане в гривні йшло
+// сьогоднішнім курсом: зміна курсу ховалась у внеску, і приросту понад нього лишалось
+// на стільки ж менше.
+func (e *Engine) HouseholdPart(ctx context.Context, now time.Time, report string) (HouseholdPart, error) {
 	doc, err := e.BuildState(ctx, now)
 	if err != nil {
 		return HouseholdPart{}, err
+	}
+	if d := doc.CapitalDelta30; d != nil {
+		today := domain.NewDate(now)
+		src, err := e.loadSources(ctx, today)
+		if err != nil {
+			return HouseholdPart{}, err
+		}
+		moves, err := externalMoves(src, today)
+		if err != nil {
+			return HouseholdPart{}, err
+		}
+		src.day.report = report
+		d.ContribUAH = contribAfter(src.day, moves, domain.Date(d.FromDate), src.rates)
 	}
 	sheet, err := e.FamilySheet(ctx, now)
 	return HouseholdPart{Doc: doc, Sheet: sheet}, err
