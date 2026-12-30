@@ -492,6 +492,47 @@ func TestRepaidIsWhatTheNextDepositTakes(t *testing.T) {
 	check("ціль теж", 0, 0, 8_000_00)
 }
 
+// Погашене забрали й згодом повернули: між цими днями його в установі не було, і
+// датований тоді запис рахується новими грошима. Тож і лежить воно тут від дня
+// повернення, а задача про погашене й далі рахує від погашення.
+func TestRepaidSinceTheDayItCameBack(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	if _, err := st.AddTermDeposit(ctx, reserveDeposit("nord", 10_000_00, today.AddDays(-100), today.AddDays(-60))); err != nil {
+		t.Fatal(err)
+	}
+	cash := func(ago int, minor int64) {
+		t.Helper()
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-ago), Amount: minor, Currency: money.UAH, Bank: "nord"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, minor int64, since int) {
+		t.Helper()
+		want := []state.RepaidCash{{Bank: "nord", Currency: money.UAH, Amount: state.Minor(minor, money.UAH), Since: string(today.AddDays(-since))}}
+		if got := mustState(t, e).Reserve.Repaid; !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, чекали %+v", when, got, want)
+		}
+	}
+	check("погашено", 10_000_00, 60)
+	cash(50, -8_000_00)
+	check("забрано 8 000", 2_000_00, 60)
+	cash(20, 5_000_00)
+	check("5 000 повернуто", 7_000_00, 20)
+	cash(15, 9_000_00) // 3 000 повернули решту погашеного, 6 000 — своя готівка
+	check("повернуто все", 10_000_00, 15)
+	cash(5, 1_000_00)
+	check("докладено своє", 10_000_00, 15)
+
+	before := mustState(t, e).ReserveUAH.Minor()
+	if _, err := st.AddTermDeposit(ctx, reserveDeposit("nord", 10_000_00, today.AddDays(-15), today.AddDays(200))); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustState(t, e).ReserveUAH.Minor(); got != before {
+		t.Errorf("вклад того самого дня мав узяти погашене: резерв %d, був %d", got, before)
+	}
+}
+
 // Вклад резерву чи цілі — відкладені гроші, а не куплений папір, і плитка
 // «Цей місяць» каже про це те саме, що «Рух грошей».
 //

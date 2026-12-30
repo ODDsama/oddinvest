@@ -64,8 +64,10 @@ type earmarkPools struct {
 	// given — те саме за місцем: скільки воно віддало всім купівлям разом.
 	given map[earmarkKey]int64
 	// lastIn — коли в пул востаннє надійшли гроші: від цієї дати задача
-	// «перевклади або лиши» живе обмежений час (state_tasks.go).
-	lastIn map[earmarkKey]domain.Date
+	// «перевклади або лиши» живе обмежений час (state_tasks.go). since — відколи
+	// тут лежить увесь free: погашене могли забрати й згодом повернути, і записові
+	// між цими днями брати було нічого.
+	lastIn, since map[earmarkKey]domain.Date
 }
 
 // buildEarmarkPools — пул за хронологією подій earmarked-вкладів і паперів
@@ -86,20 +88,28 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 	}
 	var events []event
 	spent := reserveSpent(src.reserveOps)
+	type move struct {
+		on     domain.Date
+		amount int64
+	}
+	journal := map[earmarkKey][]move{}
+	for _, op := range src.reserveOps {
+		if k := (earmarkKey{bank: op.Bank, cur: op.Currency}); op.Place == "" {
+			journal[k] = append(journal[k], move{op.Date, op.Amount})
+		}
+	}
+	for _, op := range src.goalOps {
+		if k := (earmarkKey{goal: op.GoalID, bank: op.Bank, cur: op.Currency}); op.Place == "" {
+			journal[k] = append(journal[k], move{op.Date, op.Amount})
+		}
+	}
 	// taken — на скільки журнал цього місця пішов у мінус до кінця дня on:
 	// стільки з пулу вже забрано.
 	taken := func(k earmarkKey, on domain.Date) int64 {
 		var sum int64
-		if k.goal == 0 {
-			for _, op := range src.reserveOps {
-				if op.Bank == k.bank && op.Place == "" && op.Currency == k.cur && !op.Date.After(on) {
-					sum += op.Amount
-				}
-			}
-		}
-		for _, op := range src.goalOps {
-			if op.GoalID == k.goal && op.Bank == k.bank && op.Place == "" && op.Currency == k.cur && !op.Date.After(on) {
-				sum += op.Amount
+		for _, m := range journal[k] {
+			if !m.on.After(on) {
+				sum += m.amount
 			}
 		}
 		return max(0, -sum)
@@ -173,7 +183,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		return events[i].amount > events[j].amount // надходження раніше за списання
 	})
 	out := earmarkPools{left: map[earmarkKey]int64{}, free: map[earmarkKey]int64{},
-		drawn: map[earmarkDraw]int64{}, given: map[earmarkKey]int64{}, lastIn: map[earmarkKey]domain.Date{}}
+		drawn: map[earmarkDraw]int64{}, given: map[earmarkKey]int64{}, lastIn: map[earmarkKey]domain.Date{}, since: map[earmarkKey]domain.Date{}}
 	for _, ev := range events {
 		if ev.amount > 0 {
 			out.left[ev.key] += ev.amount
@@ -189,6 +199,12 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 	}
 	for k, v := range out.left {
 		out.free[k] = max(0, v-taken(k, today))
+		out.since[k] = out.lastIn[k]
+		for _, m := range journal[k] {
+			if m.on.After(out.since[k]) && !m.on.After(today) && taken(k, m.on) < taken(k, m.on.AddDays(-1)) {
+				out.since[k] = m.on
+			}
+		}
 	}
 	return out, nil
 }

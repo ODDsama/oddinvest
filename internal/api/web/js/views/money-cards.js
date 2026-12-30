@@ -348,7 +348,7 @@ export function wireReserveCash(ctx, form, at) {
     sel.parentElement.hidden = !spots.length && !here;
     const say = [];
     if (early && !sel.value) {
-      say.push(`Останнє погашене надійшло сюди ${dayMonth(here.since)}, пізніше за дату запису: цих грошей він не візьме.`);
+      say.push(`Усе погашене лежить тут лише з ${dayMonth(here.since)}, а запис датовано раніше: пізніших грошей він не візьме.`);
     }
     if (rated && here && !early) {
       // Валюта резерву піде в папір, хоч насправді лежить далі, тож її вертають.

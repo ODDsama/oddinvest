@@ -134,7 +134,7 @@ func (p earmarkPools) repaid(goal int64) []state.RepaidCash {
 	var out []state.RepaidCash
 	for k, v := range p.free {
 		if k.goal == goal && v > 0 {
-			out = append(out, state.RepaidCash{Bank: k.bank, Currency: k.cur, Amount: state.Minor(v, k.cur), Since: string(p.lastIn[k])})
+			out = append(out, state.RepaidCash{Bank: k.bank, Currency: k.cur, Amount: state.Minor(v, k.cur), Since: string(p.since[k])})
 		}
 	}
 	slices.SortFunc(out, func(a, b state.RepaidCash) int {
