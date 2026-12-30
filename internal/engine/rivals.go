@@ -197,6 +197,11 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 		out.Why = "порівнювати ще нема з чим: добових знімків немає, тож історії власного капіталу застосунок не має"
 		return out, nil
 	}
+	// Порожній знімок до перших записів — не відкриття вікна (SkipEmpty). Коли
+	// інших ще немає, лишається він: гроші могли зайти вже після нього.
+	if real := SkipEmpty(snaps); len(real) > 0 {
+		snaps = real
+	}
 	from := snaps[0].Date
 	if from > today {
 		out.Why = "перший знімок датований майбутнім"

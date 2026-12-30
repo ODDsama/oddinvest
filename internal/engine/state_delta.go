@@ -9,6 +9,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 
 	money "github.com/Rhymond/go-money"
 
@@ -37,7 +38,25 @@ func (e *Engine) snapshotAgo(ctx context.Context, today domain.Date) (*store.Sna
 		return nil, err
 	}
 	sn := snaps[len(snaps)-1] // ListSnapshots віддає за датою
+	if snapshotCapitalUAH(sn) == 0 {
+		// Усе продано чи ще нічого не записано — скаже лише вся історія.
+		if snaps, err = e.st.ListSnapshots(ctx, "", to); err != nil || len(SkipEmpty(snaps)) == 0 {
+			return nil, err
+		}
+	}
 	return &sn, nil
+}
+
+// SkipEmpty — знімки від першого, у якому є гроші. Порожній до перших записів
+// — не нуль, а «застосунок ще не знав»: давно куплене заносять минулими датами, і
+// від такого знімка весь портфель читався б заробітком. Нуль посеред історії
+// (усе продано) лишається.
+func SkipEmpty(snaps []store.Snapshot) []store.Snapshot {
+	i := slices.IndexFunc(snaps, func(sn store.Snapshot) bool { return snapshotCapitalUAH(sn) != 0 })
+	if i < 0 {
+		return nil
+	}
+	return snaps[i:]
 }
 
 // buildCapitalDelta — дельта проти знімка з sources, або nil.

@@ -311,19 +311,23 @@ func monthBounds(month string) (domain.Date, domain.Date, error) {
 // periodStructureOf — знімки на межах періоду й різниця між ними.
 //
 // Відкритий знімок — останній ДО початку періоду: саме він описує стан, з
-// якого місяць почався. Закритий — останній у межах періоду, а доки період
+// якого місяць почався; порожній до перших записів не годиться (SkipEmpty).
+// Закритий — останній у межах періоду, а доки період
 // триває — стан на зараз (snapshotsTill). Коли ні того, ні того немає,
 // розділ мовчить із названою причиною: порожня таблиця «було → стало» з
 // нулями стверджувала б, що капітал був нульовим.
 func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string) (*periodStructure, string) {
 	var before, after *store.Snapshot
 	for i := range snaps {
-		sn := snaps[i]
-		if sn.Date.Before(from) {
-			before = &snaps[i]
-			continue
+		if !snaps[i].Date.Before(from) {
+			after = &snaps[i]
 		}
-		after = &snaps[i]
+	}
+	known := engine.SkipEmpty(snaps)
+	for i := range known {
+		if known[i].Date.Before(from) {
+			before = &known[i]
+		}
 	}
 	if after == nil {
 		return nil, "знімків за цей " + acc + " немає — застосунок тоді ще не працював"
