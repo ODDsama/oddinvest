@@ -64,12 +64,9 @@ export function createStore(transport, report = () => {}) {
   }
 
   /** Запис + скидання кешу однією дією, щоб не можна було зробити
-   *  перше й забути друге. */
-  const mutate = (method) => async (path, body) => {
-    const res = await transport[method](path, body);
-    invalidate();
-    return res;
-  };
+   *  перше й забути друге. Відхилений запис теж скидає: «не знайдено» означає
+   *  саме те, що прочитане раніше вже неправда. */
+  const mutate = (method) => (path, body) => transport[method](path, body).finally(() => invalidate());
 
   return {
     get,

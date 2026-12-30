@@ -45,7 +45,7 @@ import { kindPill, empty } from "../components.js";
 import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
 import { refSuggest, wireSuggest } from "../refs.js";
-import { openEdit } from "../forms.js";
+import { openEdit, failed } from "../forms.js";
 import { openAllocate } from "./allocate.js";
 
 // Скільки днів наперед ногу вже можна позначити «Отримано»: брокер
@@ -387,7 +387,7 @@ export async function renderRoute(ctx, main) {
           { isin: leg.ref, pay_date: leg.date, status: "received" });
       } catch (err) {
         b.disabled = false;
-        ctx.toast(String(err.message || err), false);
+        failed(ctx, err);
         return;
       }
       await openAllocate(ctx, {

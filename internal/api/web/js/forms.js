@@ -43,11 +43,23 @@ export async function apply(ctx, { open = null, ...req }, msg, form = null) {
     ctx.reload();
     return true;
   } catch (err) {
-    const text = String(err.message || err);
-    ctx.toast(text, false);
-    formError(form, text);
+    failed(ctx, err, form);
     return false;
   }
+}
+
+/** Показати відмову.
+ *
+ *  404 каже, що запису на екрані вже немає: його видалили в іншій вкладці чи на
+ *  телефоні. Лишити рядок — отримати ту саму відмову на кожне натискання, тож
+ *  список перечитуємо. Крім форми просто на сторінці: перемальовування стерло б
+ *  набране (модалка правки живе в оболонці й лишається). */
+export function failed(ctx, err, form = null) {
+  const text = String(err.message || err);
+  const gone = err.status === 404 && (!form || form.closest("dialog"));
+  ctx.toast(gone ? text + " — список оновлено" : text, false);
+  formError(form, text);
+  if (gone) ctx.reload();
 }
 
 /** Помилка сервера ПІД САМОЮ ФОРМОЮ, а не лише тостом.
@@ -93,9 +105,7 @@ export async function applyAll(ctx, reqs, msg, form = null) {
     ctx.reload();
     return true;
   } catch (err) {
-    const text = String(err.message || err);
-    ctx.toast(text, false);
-    formError(form, text);
+    failed(ctx, err, form);
     return false;
   }
 }

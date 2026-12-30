@@ -4,7 +4,7 @@
 // (NovaPay), і емітент у неї не банк. Довід — у шапці domain/deposit.go.
 
 import { esc, dayMonth, money as fmtMoney } from "../format.js";
-import { onSubmit } from "../forms.js";
+import { onSubmit, failed } from "../forms.js";
 import {
   money as moneyField, pct as pctField, date as dateField,
   note as noteField, check as checkField, selectOf, formHTML,
@@ -248,7 +248,7 @@ export function wireDeposits(ctx, main, deposits = []) {
       } catch (err) {
         // Галочку повертаємо назад: інакше на екрані лишився б стан, якого
         // на сервері немає.
-        ctx.toast(String(err.message || err), false);
+        failed(ctx, err);
         cb.checked = !cb.checked;
       }
     }));

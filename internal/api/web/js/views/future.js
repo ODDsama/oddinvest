@@ -17,6 +17,7 @@ import { routeFor } from "../routes.js";
 import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS } from "../constants.js";
 import { opsGrid } from "../grid.js";
+import { failed } from "../forms.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
@@ -241,7 +242,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       const d = b.dataset;
       try {
         await ctx.api("POST", "payments/status", { isin: d.isin, pay_date: d.date, status: d.st });
-      } catch (err) { ctx.toast(String(err.message || err), false); return; }
+      } catch (err) { failed(ctx, err); return; }
       if (d.st === "none" || !d.amt) {
         ctx.toast(d.st === "none" ? "Позначку знято" : "Позначено отриманим");
         ctx.reload();
