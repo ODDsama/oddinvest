@@ -14,7 +14,7 @@ import {
   uah2 as fmtUAH, signedUAH2 } from "../format.js";
 import { tile, progressBar } from "../components.js";
 import { routeFor } from "../routes.js";
-import { CONTRIB, contribTriad, toGoalText } from "../contrib.js";
+import { CONTRIB, GOAL_REACHED, contribTriad, toGoalText } from "../contrib.js";
 import { openEdit } from "../forms.js";
 import { wireRefs, wireSuggest } from "../refs.js";
 import { lotFields, lotBody, lotOpen } from "./bonds.js";
@@ -212,7 +212,7 @@ export function monthTile(ctx, s) {
   // треба, або план сам виводить на мету (тоді місяць міряється планом, а не
   // рівним внеском).
   const pct = s.month_progress_pct || 0;
-  const goalText = t.reached ? "на мету вносити вже не треба: вона збереться й без нових внесків"
+  const goalText = t.reached ? GOAL_REACHED
     : !t.hasGoal ? ""
       : t.gap > 0 ? `на мету треба ${fmtUAH(t.need)}/міс — в інструменти внесено ${pct}% від цього`
         : `план сам виводить на мету (треба ${fmtUAH(t.need)}/міс)`;
@@ -278,6 +278,7 @@ export function planTileSub(ctx, doc) {
         toGoal ? `<div class="sub-xs">${toGoal}</div>` : ""}`
       : `<div class="sub t-ok">із запасом виводить на мету</div>`;
   }
+  if (t.reached) return `<div class="sub t-ok">${GOAL_REACHED}</div>`;
   const ev = doc && nearestPlanEvent(doc, today());
   return ev
     ? `<div class="sub">${monthYearGen(ev.date)} — ${esc(ev.label)}</div>`
