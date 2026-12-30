@@ -518,6 +518,15 @@ func (h *writesHub) crud(t *testing.T, r writeRow) {
 	}
 	if !r.upsert {
 		missing("правка неіснуючого")(change(mine, ghost, cmp.Or(r.odd, r.edit)))
+		// Нові назви з такої правки в довідниках не лишаються.
+		name := `"Привид: ` + r.name + `"`
+		missing("правка неіснуючого, нові назви")(change(mine, ghost,
+			strings.NewReplacer(`"nord"`, name, `"банк"`, name, `"Фонд"`, name).Replace(r.edit)))
+		for _, dir := range []string{"brokers", "fund-catalog"} {
+			if _, b := h.do(t, mine, "GET", dir, ""); strings.Contains(b, name) {
+				t.Errorf("запису немає, а назва лишилась у %s: %s", dir, b)
+			}
+		}
 	}
 	missing("видалення неіснуючого")(remove(mine, ghost))
 	if after := list(); after != before {

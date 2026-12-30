@@ -134,8 +134,8 @@ func (s *Store) ownsRow(ctx context.Context, table string, id int64) error {
 
 // rowNames — як запис таблиці зветься в помилці: «goals 5» людині не каже нічого.
 var rowNames = map[string]string{
-	"debts": "борг", "goals": "ціль", "npf_accounts": "пенсійний рахунок",
-	"reserve_loans": "позика з резерву", "term_deposits": "вклад",
+	"buyback_offers": "папір без спреду", "debts": "борг", "fund_ops": "операція фонду", "goals": "ціль",
+	"npf_accounts": "пенсійний рахунок", "reserve_loans": "позика з резерву", "term_deposits": "вклад",
 }
 
 func (s *Store) ownsRowIn(ctx context.Context, q querier, table string, id int64) error {
@@ -1336,6 +1336,10 @@ func (s *Store) AddFundOp(ctx context.Context, op domain.FundOp) (int64, error) 
 }
 
 func (s *Store) UpdateFundOp(ctx context.Context, op domain.FundOp) error {
+	// До довідників: правка вже видаленої операції лишала б у них нові назви.
+	if err := s.ownsRow(ctx, "fund_ops", op.ID); err != nil {
+		return err
+	}
 	fund, broker, err := s.refsFor(ctx, op)
 	if err != nil {
 		return err

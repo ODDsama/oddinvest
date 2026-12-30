@@ -41,6 +41,10 @@ func (s *Store) AddBuybackOffer(ctx context.Context, o BuybackOffer) (int64, err
 }
 
 func (s *Store) UpdateBuybackOffer(ctx context.Context, o BuybackOffer) error {
+	// До довідника, як і в UpdateFundOp.
+	if err := s.ownsRow(ctx, "buyback_offers", o.ID); err != nil {
+		return err
+	}
 	broker, isin, err := s.offerRef(ctx, o)
 	if err != nil {
 		return err
