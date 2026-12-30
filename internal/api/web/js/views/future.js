@@ -15,7 +15,7 @@ import { infoBtn } from "../info.js";
 import { needsSetting, legend } from "../components.js";
 import { routeFor } from "../routes.js";
 import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
-import { PAY_TYPES, PAY_CLASS } from "../constants.js";
+import { PAY_TYPES, PAY_CLASS, PAY_NEAR_DAYS } from "../constants.js";
 import { opsGrid } from "../grid.js";
 import { failed } from "../forms.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
@@ -205,9 +205,9 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       <h2 class="card-head">
         <span>Виплати</span>
         <span class="seg">${btn("ahead", "попереду")}${btn("past", "архів")}</span></h2>
-      <div class="note">Виплату з сьогоднішньою датою можна
-        позначити <b>отриманою</b> — тоді вона рахується, не чекаючи опівночі. Окремої позначки
-        «перевкладено» більше немає: чи пішли гроші в діло, застосунок бачить сам із твоїх покупок.</div>
+      <div class="note">Минулу виплату застосунок рахує отриманою сам: відмітка — це звірка з
+        випискою. Заплатили раніше за графік — кнопка є вже за тиждень до дати, і гроші
+        порахуються одразу.</div>
       ${opsGrid({
     cols: [
       { key: "date", label: "Коли", cell: (c) => esc(dayMonth(c.date)) },
@@ -224,9 +224,10 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
           ? `${c.kept_in === "fund" ? "на рахунок" : "з них у портфель"} ${fmtMoney(c.own.amount)}, решта ` : ""}${
           KEPT[c.kept_in][0]}</div>` : "") },
       { key: "acts", label: "", cls: "row-actions nowrap", cell: (c) => {
-        if (!c.status && (estimated(c) || c.date > now)) return "";
-        // Уже позначено — лишається одна дія: зняти позначку. Раз вона
-        // рухає гроші, помилковий клік має бути оборотним.
+        if (!c.status && (estimated(c) || c.date > dayShift(now, PAY_NEAR_DAYS))) return "";
+        // Уже позначено — лишається одна дія: зняти позначку. Наперед вона
+        // рухає гроші, тож помилковий клік має бути оборотним — і до самої
+        // дати теж, інакше зняти позначене в маршруті було б ніде.
         // Розкладати — лише портфельне: own, коли частина рядка вже чиясь.
         const part = c.kept_in ? c.own || {} : c;
         const m = typeof part.amount === "object" && part.amount
@@ -258,13 +259,16 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   // за нею — пропозиція розкласти суму, так само як у маршруті. Доти
   // календар лише ставив позначку, маршрут ще й відкривав розкладку, а
   // чеклист плану мав свою кнопку поруч — три різні наслідки одного слова.
+  //
+  // Старій виплаті вікна немає: два місяці тому її вже розкладено, і порада
+  // внести ті самі гроші ще раз — просто неправда. Лишається сама звірка.
   main.querySelectorAll("[data-st]").forEach((b) =>
     b.addEventListener("click", async () => {
       const d = b.dataset;
       try {
         await ctx.api("POST", "payments/status", { isin: d.isin, pay_date: d.date, status: d.st });
       } catch (err) { failed(ctx, err); return; }
-      if (d.st === "none" || !d.amt) {
+      if (d.st === "none" || !d.amt || d.date < dayShift(now, -PAY_NEAR_DAYS)) {
         ctx.toast(d.st === "none" ? "Позначку знято" : "Позначено отриманим"
           + (d.kept ? `: гроші лишились ${KEPT[d.kept][1]}` : ""));
         ctx.reload();
