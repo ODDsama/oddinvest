@@ -384,8 +384,8 @@ if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спе
 }
 
 // --- курс брокера ---
-// Для гривневого паперу поле сховане: вписане в ньому раніше не мусить їхати в запит.
-for (const [cur, want] of [["USD", "44.5"], ["", "44.5"], ["UAH", ""]]) {
+// Для гривні й «авто» поле сховане: вписане в ньому раніше не мусить їхати в запит.
+for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const elements = { rate: { value: "44.5" }, currency: { value: cur } };
   const form = new Proxy({ elements }, { get: (t, k) => t[k] || elements[k] || { value: "" } });
   same(`курс лота, валюта «${cur}»`, lotBody(form).rate, want);

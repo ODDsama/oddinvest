@@ -59,9 +59,9 @@ export const lotBody = (f) => ({
   price_per_bond: f.price_per_bond.value.trim(),
   fee: f.fee.value.trim(),
   currency: refValue(f, "currency"),
-  // Для гривневого паперу поле сховане (base.css, .fx-rate), а вписане в ньому
-  // лишається: відмову сервера через нього не було б чим виправити.
-  rate: refValue(f, "currency") === "UAH" ? "" : f.rate.value.trim(),
+  // Поки валюта гривня чи «авто», поле сховане (base.css, .fx-rate), а вписане в
+  // ньому лишається: відмову сервера через нього не було б чим виправити.
+  rate: ["", "UAH"].includes(refValue(f, "currency")) ? "" : f.rate.value.trim(),
   buy_date: f.buy_date.value,
   channel: refValue(f, "channel"),
   is_reserve: f.is_reserve.checked,
