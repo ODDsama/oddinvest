@@ -268,9 +268,9 @@ func buildRunway(src *sources, market needMarket, today domain.Date, lost int64)
 	if err != nil {
 		return nil, err
 	}
-	for _, cf := range sch.Cashflow {
+	for _, cf := range upcoming(sch.Cashflow, arrived) {
 		m := max(MonthOffsetRaw(today, cf.Date), 1) - 1
-		if m >= runwayMonths || arrived(cf.ISIN, cf.Date) {
+		if m >= runwayMonths {
 			continue
 		}
 		got, cur := cf.OnAccount().Amount(), cf.Amount.Currency().Code
@@ -316,7 +316,7 @@ func buildRunway(src *sources, market needMarket, today domain.Date, lost int64)
 	in.steps = append(in.steps, papers...)
 	_, _, out.BondsMonths = in.walk(today, spend)
 	out.BondsCapped = out.BondsMonths == runwayMonths
-	locked, npf := lockedMoney(src, today, monthStart(today, last+2))
+	locked, npf := lockedMoney(src, arrived, today, monthStart(today, last+2))
 	out.BondsUAH, out.LockedUAH, out.NPFUAH = state.Major(bonds, money.UAH),
 		state.Major(locked, money.UAH), state.Major(npf, money.UAH)
 	return out, nil
@@ -362,9 +362,10 @@ func earmarkedCash(src *sources, arrived func(string, domain.Date) bool,
 
 // lockedMoney — що дістати не можна зовсім: безвідкличні вклади зі строком не
 // раніше end і пенсійні рахунки, грн.
-func lockedMoney(src *sources, today, end domain.Date) (deposits, npf float64) {
+func lockedMoney(src *sources, arrived func(string, domain.Date) bool,
+	today, end domain.Date) (deposits, npf float64) {
 	for _, d := range src.termDeposits {
-		if d.Active(today) && !d.Revocable && !d.MaturityDate.Before(end) {
+		if !d.Revocable && !d.MaturityDate.Before(end) && depositHeld(d, arrived, today) {
 			deposits += runwayUAH(src.rates, d.BalanceAt(today), d.Currency)
 		}
 	}
@@ -427,7 +428,7 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 			cmp.Compare(a.RateBP, b.RateBP), cmp.Compare(a.ID, b.ID))
 	})
 	for _, d := range deps {
-		if !d.Revocable || !d.Active(today) || arrived(d.SyntheticISIN(), d.MaturityDate) {
+		if !d.Revocable || !depositHeld(d, arrived, today) {
 			continue
 		}
 		add(RunwayStep{Kind: "deposit", Name: d.Bank, Until: d.MaturityDate, Reserve: d.IsReserve,

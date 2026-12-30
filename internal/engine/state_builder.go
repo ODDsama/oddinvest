@@ -221,15 +221,10 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		}
 		ownCashflow = own.Cashflow
 	}
-	// І без того, що вже прийшло: виплату відмічають і раніше за графік, а
-	// погашене за позначкою тіло з портфеля вже вибуло. Лишити її попереду
-	// означало б порахувати ті самі гроші вдруге — у «під рукою за 30 днів» і в
-	// прогнозі, де погашення додало б готівки, не забравши паперу. Середній дохід
-	// на місяць (summarizeIncome) бере повний календар: від позначки портфель не
-	// починає платити менше.
-	ownCashflow = slices.DeleteFunc(slices.Clone(ownCashflow), func(cf domain.CashflowItem) bool {
-		return arrived(cf.ISIN, cf.Date)
-	})
+	// І без того, що вже прийшло (upcoming). Середній дохід на місяць
+	// (summarizeIncome) бере повний календар: від позначки портфель не починає
+	// платити менше.
+	ownCashflow = upcoming(ownCashflow, arrived)
 
 	// Тіло діючих вкладів у грн-екв: усього й по валютах — для капіталу й
 	// валютних часток. Розірвані/погашені не рахуємо: їхнє тіло вже не
@@ -275,7 +270,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		// Погашене тіло, позначене «Отримано» в сам день погашення, уже
 		// лежить на рахунку (цикл гаманця нижче) — у складі вкладів його
 		// бути не може, інакше до півночі воно рахувалось би двічі.
-		if !dep.Active(today) || arrived(dep.SyntheticISIN(), dep.MaturityDate) {
+		if !depositHeld(dep, arrived, today) {
 			continue
 		}
 		// Накопичене тіло (початкове + поповнення), а не сума відкриття:
@@ -1011,7 +1006,9 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 
 	// Процентний ризик, ліквідність і НКД (state_risk.go).
 	rsk := buildRisk(riskInput{
-		Cashflow: ownCashflow, Holdings: hold, Pays: pays, TermDeposits: termDeposits,
+		Cashflow: ownCashflow, Holdings: hold, Pays: pays,
+		TermDeposits: slices.DeleteFunc(slices.Clone(termDeposits),
+			func(d domain.Deposit) bool { return !depositHeld(d, arrived, today) }),
 		Rates: rates, YieldPct: portfolioYield, YieldByCur: portfolioYieldByCur,
 		// ЛІКВІДНА частина подушки, а не вся: резервні вклади проходять цю
 		// фазу як звичайні строкові — у «замкнено» або «зламне» за

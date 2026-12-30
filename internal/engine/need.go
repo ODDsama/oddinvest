@@ -236,8 +236,9 @@ func (e *Engine) Need(ctx context.Context, now time.Time, q NeedQuery) (*NeedDoc
 	out.LossUAH, out.LaterUAH, out.CostUAH = uah(loss), uah(later), uah(loss+later)
 	out.OverUAH = uah(math.Max(0, taken-amount))
 	// Безвідкличний вклад резерву взяти не можна, але запасом він є.
+	arrived := domain.Arrived(src.statuses, today)
 	for _, d := range src.termDeposits {
-		if d.IsReserve && !d.Revocable && d.Active(by) && d.MaturityDate.After(by) {
+		if d.IsReserve && !d.Revocable && d.MaturityDate.After(by) && depositHeld(d, arrived, by) {
 			reserve += runwayUAH(src.rates, d.BalanceAt(by), d.Currency)
 		}
 	}
@@ -246,7 +247,7 @@ func (e *Engine) Need(ctx context.Context, now time.Time, q NeedQuery) (*NeedDoc
 		was, left := domain.Round2(reserve / *v), domain.Round2((reserve-reserveTaken) / *v)
 		out.ReserveWasMonths, out.ReserveLeftMonths = &was, &left
 	}
-	locked, npf := lockedMoney(src, by, by.AddDays(1))
+	locked, npf := lockedMoney(src, arrived, by, by.AddDays(1))
 	out.LockedUAH, out.NPFUAH = uah(locked), uah(npf)
 
 	if wait := today.AddMonths(needWaitMonths); by.Before(wait) {
@@ -509,7 +510,7 @@ func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow
 	}
 
 	for _, d := range src.termDeposits {
-		if !d.Revocable || !d.Active(by) || arrived(d.SyntheticISIN(), d.MaturityDate) {
+		if !d.Revocable || !depositHeld(d, arrived, by) {
 			continue
 		}
 		r := NeedRow{Kind: "deposit", Name: d.Bank, Until: d.MaturityDate, Reserve: d.IsReserve,
@@ -569,8 +570,8 @@ func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by
 	}
 	sums := map[string]float64{}
 	rebought = map[string]int64{}
-	for _, cf := range sch.Cashflow {
-		if cf.Date.After(by) || arrived(cf.ISIN, cf.Date) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
+	for _, cf := range upcoming(sch.Cashflow, arrived) {
+		if cf.Date.After(by) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
 			continue
 		}
 		// Календар веде дивіденди й після закриття, а needFund уже віддав усі гроші.

@@ -43,6 +43,19 @@ type schedule struct {
 	Ladder []domain.LadderEntry
 }
 
+// upcoming — виплати, які ще попереду. Відмічена «Отримано» раніше за графік
+// уже в руках, а в календарі стоїть до своєї дати: хто додає календар до
+// сьогоднішніх грошей, порахував би її двічі.
+func upcoming(cf []domain.CashflowItem, arrived func(string, domain.Date) bool) []domain.CashflowItem {
+	return slices.DeleteFunc(slices.Clone(cf), func(c domain.CashflowItem) bool { return arrived(c.ISIN, c.Date) })
+}
+
+// depositHeld — чи гроші вкладу ще в банку на дату on. Самого строку мало:
+// погашення, відмічене раніше за графік, уже повернуло тіло.
+func depositHeld(d domain.Deposit, arrived func(string, domain.Date) bool, on domain.Date) bool {
+	return d.Active(on) && !arrived(d.SyntheticISIN(), d.MaturityDate)
+}
+
 // buildSchedule складає календар і драбину з усіх трьох інструментів.
 //
 // ДВІ дати, і різниця між ними суттєва. from — звідки ПОКАЗУВАТИ вже

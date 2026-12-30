@@ -281,7 +281,7 @@ func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []
 	count := func() ([]state.GoalInput, error) {
 		held := map[int64][]domain.Deposit{}
 		for _, d := range src.termDeposits {
-			if d.GoalID != 0 && d.Active(today) && !arrived(d.SyntheticISIN(), d.MaturityDate) {
+			if d.GoalID != 0 && depositHeld(d, arrived, today) {
 				held[d.GoalID] = append(held[d.GoalID], d)
 			}
 		}

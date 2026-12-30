@@ -32,10 +32,10 @@ import (
 
 // riskInput — усе, від чого залежать ризик і ліквідність.
 type riskInput struct {
-	Cashflow     []domain.CashflowItem
+	Cashflow     []domain.CashflowItem // лише те, що попереду (upcoming)
 	Holdings     domain.Holdings
 	Pays         []domain.Payment
-	TermDeposits []domain.Deposit
+	TermDeposits []domain.Deposit // лише ті, де гроші ще лежать (depositHeld)
 	Rates        fx.Rates
 
 	// Дохідність портфеля — нею дисконтуються потоки. По валютах, зі

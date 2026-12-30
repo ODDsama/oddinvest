@@ -616,3 +616,58 @@ func TestNeedReinvestingFund(t *testing.T) {
 		}
 	}
 }
+
+// Погашення, відмічене раніше за графік, — ті самі гроші, що й розірваний того дня
+// вклад: вони вже в руках, і вдруге в резерві, «під рукою за 30 днів», у
+// замкненому чи в прогнозі їх бути не може.
+func TestDepositPaidEarlyCountsOnce(t *testing.T) {
+	ctx := context.Background()
+	type numbers struct{ need, needLocked, cash, locked, in30, in90, held, year float64 }
+	measure := func(reserve bool, due domain.Date, early bool) numbers {
+		t.Helper()
+		st, e, now, _ := needFixture(t)
+		dep := domain.Deposit{Bank: "ПРУТ", Currency: money.UAH, Principal: 4_000_000, IsReserve: reserve,
+			OpenDate: "2026-11-01", MaturityDate: due, Payout: domain.PayoutEnd}
+		id, err := st.AddTermDeposit(ctx, dep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if early {
+			dep.ID = id
+			err = st.MarkReceived(ctx, dep.SyntheticISIN(), dep.MaturityDate, now)
+		} else {
+			dep.ID, dep.ClosedDate, dep.ClosedAmount = id, domain.NewDate(now), dep.Principal
+			err = st.UpdateTermDeposit(ctx, dep)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		need, err := e.Need(ctx, now, NeedQuery{Amount: 0, Currency: money.UAH})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, err := e.Runway(ctx, now, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := e.BuildState(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := doc.Liquidity
+		return numbers{need.ReserveWasUAH.Major(), need.LockedUAH.Major(), run.CashUAH.Major(), run.LockedUAH.Major(),
+			l.In30UAH.Major(), l.In90UAH.Major(), l.LockedUAH.Major(), doc.Projection[0].WithReinvest.Major()}
+	}
+	// Другий строк — далі за всі вікна: там вклад рахувався ще й замкненим.
+	for _, due := range []domain.Date{"2027-01-06", "2027-04-06"} {
+		for _, reserve := range []bool{true, false} {
+			if got, want := measure(reserve, due, true), measure(reserve, due, false); got != want {
+				t.Errorf("вклад до %s (резерв: %v), відмічений раніше: %+v\nрозірваний того ж дня: %+v", due, reserve, got, want)
+			}
+		}
+	}
+	// 10 000 з фікстури й 40 000 вкладу.
+	if got := measure(true, "2027-01-06", true).need; got != 50_000 {
+		t.Errorf("резерв %.2f, чекали 50 000", got)
+	}
+}
