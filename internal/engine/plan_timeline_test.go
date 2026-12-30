@@ -47,7 +47,7 @@ func TestBuildPlanHistory(t *testing.T) {
 		{Date: "2026-07-31", MonthTargetUAH: 900_000},
 	}
 
-	got := buildPlanHistory(flows, moves, snaps, nil, nil, today, dayRates{})
+	got := buildPlanHistory(flows, moves, snaps, nil, nil, nil, today, dayRates{})
 	if len(got) != planHistoryMonths {
 		t.Fatalf("мало бути %d місяців, маємо %d", planHistoryMonths, len(got))
 	}
@@ -99,7 +99,7 @@ func TestBuildPlanHistoryCountsGoalOps(t *testing.T) {
 	}
 
 	got := buildPlanHistory(flows, externalMovesFrom(nil, &sources{goalOps: goalOps}),
-		nil, nil, nil, today, dayRates{})
+		nil, nil, nil, nil, today, dayRates{})
 	byMonth := map[string]PlanHistoryPoint{}
 	for _, p := range got {
 		byMonth[p.Month] = p
@@ -134,7 +134,7 @@ func TestBuildPlanHistoryReceived(t *testing.T) {
 			Currency: "UAH", InvestBP: 2000},
 	}
 
-	got := buildPlanHistory(flows, nil, nil, nil, receipts, today, dayRates{})
+	got := buildPlanHistory(flows, nil, nil, nil, receipts, nil, today, dayRates{})
 	byMonth := map[string]PlanHistoryPoint{}
 	for _, p := range got {
 		byMonth[p.Month] = p
@@ -161,6 +161,30 @@ func TestBuildPlanHistoryReceived(t *testing.T) {
 	}
 }
 
+// Сплачена з плану витрата меншає план того місяця, у якому її сплачено, — як і
+// в плані поточного (TestMonthPlanPaidPlannedStays). Доти місяць, закритий
+// плиткою на 100 %, першого числа ставав тут недовиконаним рівно на неї.
+func TestBuildPlanHistoryTakesPaidPlanned(t *testing.T) {
+	today := domain.Date("2026-08-15")
+	flows := []store.PlanFlow{{Name: "зарплата", Kind: "income", Amount: 4_000_000, Currency: "UAH",
+		Cadence: "month", FromDate: "2025-01-17", InvestBP: 10000}}
+	expenses := []domain.PlanExpense{
+		planExp("Котел", "2026-05-20", "2026-07-02", domain.PaidFromPlan, 1_000_000),
+		planExp("Гуми", "2026-07-20", "2026-07-20", domain.PaidFromCard, 800_000),
+		planExp("Страховка", "2026-06-20", "", domain.PaidFromPlan, 500_000),
+	}
+	plan := map[string]float64{}
+	for _, p := range buildPlanHistory(flows, nil, nil, nil, nil, expenses, today, dayRates{}) {
+		plan[p.Month] = p.PlanUAH.Major()
+	}
+	// Місяць — сплати, а не строку; картка й несплачене плану не чіпають.
+	for month, want := range map[string]float64{"2026-05": 40000, "2026-06": 40000, "2026-07": 30000} {
+		if plan[month] != want {
+			t.Errorf("%s: план %v, чекали %v", month, plan[month], want)
+		}
+	}
+}
+
 // Порожній початок відрізається: місяці до появи і плану, і руху грошей — це
 // «застосунком тоді ще не користувались», а не провалений план. Менше двох
 // таких місяців — картки немає взагалі.
@@ -171,7 +195,7 @@ func TestBuildPlanHistoryTrimsEmptyHead(t *testing.T) {
 		Cadence: "month", FromDate: "2026-05-01", InvestBP: 10000,
 	}}
 
-	got := buildPlanHistory(flows, nil, nil, nil, nil, today, dayRates{})
+	got := buildPlanHistory(flows, nil, nil, nil, nil, nil, today, dayRates{})
 	if len(got) != 3 {
 		t.Fatalf("мали лишитись травень-липень, маємо %d місяців: %+v", len(got), got)
 	}
@@ -184,10 +208,10 @@ func TestBuildPlanHistoryTrimsEmptyHead(t *testing.T) {
 		Name: "зарплата", Kind: "income", Amount: 1_000_000, Currency: "UAH",
 		Cadence: "month", FromDate: "2026-07-01", InvestBP: 10000,
 	}}
-	if got := buildPlanHistory(short, nil, nil, nil, nil, today, dayRates{}); got != nil {
+	if got := buildPlanHistory(short, nil, nil, nil, nil, nil, today, dayRates{}); got != nil {
 		t.Errorf("на одному місяці історії картки не мало бути, маємо %+v", got)
 	}
-	if got := buildPlanHistory(nil, nil, nil, nil, nil, today, dayRates{}); got != nil {
+	if got := buildPlanHistory(nil, nil, nil, nil, nil, nil, today, dayRates{}); got != nil {
 		t.Errorf("без плану й руху грошей мав бути nil, маємо %+v", got)
 	}
 }
@@ -281,7 +305,7 @@ func TestBuildPlanHistoryReadsJournalNotTodaysTable(t *testing.T) {
 			Op: "update", Flow: flows[0]},
 	}
 
-	got := buildPlanHistory(flows, nil, nil, revs, nil, today, dayRates{})
+	got := buildPlanHistory(flows, nil, nil, revs, nil, nil, today, dayRates{})
 	byMonth := map[string]PlanHistoryPoint{}
 	for _, p := range got {
 		byMonth[p.Month] = p

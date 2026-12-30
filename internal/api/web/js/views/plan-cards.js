@@ -409,10 +409,15 @@ export function planVsFactHTML(doc, summary) {
   const win = pts.slice(-6);
   const avg = (key) => win.reduce((a, p) => a + (p[key] || 0), 0) / win.length;
   const plan = avg("plan_uah"), fact = avg("actual_uah");
+  const span = `За останні ${win.length} ${plural(win.length, "місяць", "місяці", "місяців")}`;
+  // План не додатний і тоді, коли витрата з портфельних більша за нього:
+  // відсотка тут немає, але сам план був.
   const verdict = plan > 0
-    ? `За останні ${win.length} ${plural(win.length, "місяць", "місяці", "місяців")} план обіцяв
+    ? `${span} план обіцяв
        <b>${fmtUAH(plan)}</b>/міс, зайшло <b>${fmtUAH(fact)}</b>/міс — це ${pct(
     (fact / plan) * 100, 0)} плану.`
+    : win.some((p) => p.plan_uah) ? `${span} витрати забрали весь план: разом із ними він
+       <b>${fmtUAH(plan)}</b>/міс, а зайшло <b>${fmtUAH(fact)}</b>/міс.`
     : `За ці місяці плану заведено не було, тож порівнювати факт нема з чим.`;
 
   // Поточний місяць у стовпчики не входить — він ще триває, і півмісяця

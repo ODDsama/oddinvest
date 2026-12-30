@@ -563,11 +563,17 @@ func monthEnd(key string) time.Time {
 // не читався як «місяць не відмічено» — злиті в одне, ці два стани зробили
 // б увесь ряд безглуздим.
 //
+// СПЛАЧЕНА ВИТРАТА «з портфельних» знімається з плану місяця, у якому її
+// сплачено, — так само, як із плану поточного (paidFromPlanInMonth). Інакше
+// місяць, закритий плиткою на 100 %, першого числа ставав би тут
+// недовиконаним рівно на неї. Платежів за боргами, які брали з плану, тут немає:
+// скільки їх лягало на портфельні гроші тоді, заднім числом не відновити.
+//
 // Відмітки заміщають план лише В МАЙБУТНЬОМУ (там вони — найкраще відоме
 // про місяць). Тут, у минулому, план читається БЕЗ них: інакше обидва ряди
 // збігалися б за побудовою, і порівнювати не було б чого.
 func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.Snapshot,
-	revs []store.PlanFlowRevision, receipts []store.PlanReceipt,
+	revs []store.PlanFlowRevision, receipts []store.PlanReceipt, expenses []domain.PlanExpense,
 	today domain.Date, day dayRates) []PlanHistoryPoint {
 	if len(flows) == 0 && len(moves) == 0 && len(receipts) == 0 {
 		return nil
@@ -640,6 +646,11 @@ func buildPlanHistory(flows []store.PlanFlow, moves []moneyMove, snaps []store.S
 			// частки записану історію не переписує.
 			recv += thenRate(planFlowNativePast(f, today, -k, marks), f.Currency)
 			marked = true
+		}
+		for _, p := range expenses {
+			if p.Paid() && p.PaidFrom == domain.PaidFromPlan && MonthOffsetRaw(today, p.PaidDate) == -k {
+				plan -= thenRate(float64(p.Amount)/100, p.Currency)
+			}
 		}
 		// «Інше» до жодного потоку не прив'язане, тож повз ядро — зі своєю
 		// часткою. У план воно не входить ніде й ніколи: позаплановий дохід
@@ -1012,6 +1023,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 	// Помилка збирача профіль не валить: стрічка малюється й без доходу.
 	var portfolioCF []domain.CashflowItem
 	var moves []moneyMove
+	var expenses []domain.PlanExpense
 	var day dayRates
 	if src, serr := e.loadSources(ctx, today); serr == nil {
 		hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices, src.payoutDays(), today,
@@ -1022,7 +1034,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 		// Рух грошей для «Плану проти факту» — те саме означення, що й
 		// «внесено» в документі. Помилка журналу стрічку не валить: план
 		// малюється й без факту.
-		day = src.day
+		day, expenses = src.day, src.planExpenses
 		moves, _ = externalMoves(src, today) //nolint:errcheck // без факту картка малює план
 	}
 	// Знімки потрібні лише заради колонки «бракувало». Помилку ковтаємо
@@ -1120,7 +1132,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 			doc.NPF, npfAccounts, flows, marks, today, to, rates)
 	}
 	out.History = buildPlanHistory(flows, moves,
-		snaps, revs, receipts, today, day)
+		snaps, revs, receipts, expenses, today, day)
 	// «Історія правок» — лише правки вікна: основа потрібна реконструкції,
 	// а не списку «що мінялось останнім часом».
 	out.FlowRevisions = flowRevisionRows(revisionsSince(revs, revSince))
