@@ -4,8 +4,14 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
 )
 
 // Сторож контракту: JSON Schema має описувати РІВНО те, що віддає код.
@@ -206,4 +212,36 @@ func TestSchemaMatchesNestedTypes(t *testing.T) {
 	// Мапи: тип значення проти <ключ>.additionalProperties.properties.
 	checkAgainst(t, "realized[*]", reflect.TypeOf(RealizedRow{}),
 		additional(t, props, "realized"))
+}
+
+// TestSchemaAllowsEveryNextPayment — найближчою виплатою буває не лише
+// облігація: у календарі нарівні з нею йдуть вклади, фонди й пенсійні виплати,
+// кожне під своїм ключем. Фікстура показує один перший рядок одного портфеля,
+// тож види тут перебрано.
+func TestSchemaAllowsEveryNextPayment(t *testing.T) {
+	isin := nested(t, schemaProps(t), "next_payment")["isin"].(map[string]any)
+	pattern := regexp.MustCompile(isin["pattern"].(string))
+	for _, c := range []struct{ name, key string }{
+		{"ОВДП", "UA4000227748"},
+		{"ОЗДП", "XS2895055981"},
+		{"вклад", domain.Deposit{ID: 1}.SyntheticISIN()},
+		{"фонд", domain.FundISINPrefix + "Inzhur REIT"},
+		{"пенсійна виплата", domain.NPFPlanDest(1)},
+	} {
+		doc := &Doc{}
+		if err := Derive(doc, DeriveInput{
+			Now: time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC),
+			Cashflow: []domain.CashflowItem{
+				{Date: "2026-07-18", ISIN: c.key, Type: domain.PayCoupon, Amount: money.New(100, money.UAH)},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := doc.NextPayment.ISIN; !pattern.MatchString(got) {
+			t.Errorf("%s: сервер пише next_payment.isin %q, а схема дозволяє лише %s", c.name, got, pattern)
+		}
+	}
+	if pattern.MatchString("Inzhur REIT") {
+		t.Errorf("шаблон %s пропускає назву без ключа — він уже нічого не стереже", pattern)
+	}
 }
