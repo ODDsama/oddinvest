@@ -293,6 +293,7 @@ export function bindBrokers(ctx, main) {
 }
 
 export function bindBackup(ctx, main) {
+  const open = ((ctx.portfolios || []).find((p) => p.slug === ctx.portfolio) || {}).name;
   // Експорт: raw, бо відповідь — файл, а не JSON; cookie сесії браузер
   // додає сам (той самий origin).
   main.querySelector("#btnExport")?.addEventListener("click", async () => {
@@ -303,7 +304,9 @@ export function bindBackup(ctx, main) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "oddinvest-backup-" + today() + ".json";
+      // Та сама назва, що й у відповіді сервера (handleBackupExport): браузер бере
+      // цю, бо файл качається з blob.
+      a.download = ["oddinvest-backup", open, today()].filter(Boolean).join("-") + ".json";
       a.click();
       URL.revokeObjectURL(url);
       ctx.toast("Бекап завантажено");
@@ -326,7 +329,6 @@ export function bindBackup(ctx, main) {
       // перенести дані між портфелями — законна дія. Але переплутаний файл
       // стирав увесь портфель так само мовчки, тож, коли назви різні, питання
       // називає обидві. Старі файли назви не мають — для них воно загальне.
-      const open = ((ctx.portfolios || []).find((p) => p.slug === ctx.portfolio) || {}).name;
       const question = data.portfolio && open && data.portfolio !== open
         ? `Це файл портфеля «${data.portfolio}», а відкритий — «${open}». Відновлення ЗАМІНИТЬ усі дані портфеля «${open}»`
         : "Відновити з бекапу? Це ЗАМІНИТЬ усі поточні дані";

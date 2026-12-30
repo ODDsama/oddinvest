@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -80,9 +81,11 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	fname := "oddinvest-backup-" + time.Now().Format("2006-01-02") + ".json"
+	// Портфель — у назві: копії двох портфелів одного дня лежать в одній теці, і
+	// за однаковою назвою не видно, котру відновлювати.
+	fname := "oddinvest-backup-" + b.Portfolio + "-" + time.Now().Format("2006-01-02") + ".json"
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+fname+`"`)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fname}))
 	w.Write(data)
 }
 

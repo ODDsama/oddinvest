@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"os"
 	"strings"
@@ -31,5 +32,29 @@ func TestRestoreLeavesSafetyCopy(t *testing.T) {
 	}
 	if _, err := os.Stat(out.SafetyCopy); err != nil {
 		t.Errorf("копії %s немає на диску: %v", out.SafetyCopy, err)
+	}
+}
+
+// Копії двох портфелів одного дня лягають поруч у теку завантажень: за назвою
+// мусить бути видно, чия котра. Назва кирилицею, тож заголовок кодує її сам.
+func TestBackupFileNamesThePortfolio(t *testing.T) {
+	srv, _ := testHub(t)
+	if resp, body := doP(t, "POST", srv.URL+"/api/portfolios", `{"slug":"peer","name":"Колега"}`, nil); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("створення: %d %s", resp.StatusCode, body)
+	}
+	name := func(slug string) string {
+		t.Helper()
+		resp, _ := doP(t, "GET", srv.URL+"/api/backup", "", inPortfolio(slug))
+		_, p, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
+		if err != nil {
+			t.Fatalf("%s: %v (%q)", slug, err, resp.Header.Get("Content-Disposition"))
+		}
+		return p["filename"]
+	}
+	if n := name("peer"); !strings.HasPrefix(n, "oddinvest-backup-Колега-") || !strings.HasSuffix(n, ".json") {
+		t.Errorf("копія «Колеги» зветься %q", n)
+	}
+	if name("main") == name("peer") {
+		t.Errorf("копії двох портфелів звуться однаково: %q", name("main"))
 	}
 }
