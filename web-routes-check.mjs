@@ -403,6 +403,18 @@ for (const [q, want] of Object.entries({
   "набір": "policy/strategy/main",
   "інфляція": "policy/assumptions/main",
   "курс": "settings/refs/main",
+  "купити папір": "portfolio/all/record/bond",
+  "розірвати": "portfolio/@first:deposit/record",
+  "чвопа": "portfolio/@first:npf/record",
+  "борги": "plan/debts/state",
+  "звірити картку": "plan/debts/reconcile",
+  "оновити": "settings/refs/main",
+  "номінал": "portfolio/all/positions",
+  "накопичений купон": "portfolio/all/positions",
+  "складається дохідність": "portfolio/all/positions",
+  "анкета": "policy/strategy/main",
+  "наступна виплата": "plan/payouts/main",
+  "дохід по місяцях": "portfolio/all/salary",
   "бекап": "settings/backup/main",
   "пароль": "settings/remote/main",
   "вийти": "settings/remote/main",
@@ -411,6 +423,21 @@ for (const [q, want] of Object.entries({
   if (!got || got.href !== routeFor(want)) {
     bad.push(`пошук  «${q}» → ${got ? got.href : "нічого"}  — мало бути ${routeFor(want)}`);
   }
+}
+
+// Поповнення приймає не кожен вклад, а форми на сторінці решти немає.
+{
+  const dep = (id, more) => ({ id, bank: `Банк ${id}`, principal: { amount: "5000.00", currency: "UAH" }, rate_pct: 12, ...more });
+  for (const [what, deposits, want] of [
+    ["перший не поповнюється", [dep(1), dep(2, { replenishable: true }), dep(3, { replenishable: true })], "#/portfolio/deposit:2/record"],
+    ["поповнюваний уже погашено", [dep(1), dep(2, { replenishable: true, matured: true })], routeFor("topup")],
+  ]) {
+    const got = find(entries({}, { deposits }), "поповнити вклад")[0].href;
+    if (got !== want) bad.push(`пошук  «поповнити вклад», ${what} → ${got}  — мало бути ${want}`);
+  }
+  // Хто набрав саму назву, прийшов подивитись, а не записувати.
+  const own = find(entries({}, { deposits: [dep(7)] }), "банк 7")[0].href;
+  if (own !== "#/portfolio/deposit:7/state") bad.push(`пошук  назва вкладу → ${own}  — мало бути до його «Стану»`);
 }
 
 // ---------------------------------------------------------------------

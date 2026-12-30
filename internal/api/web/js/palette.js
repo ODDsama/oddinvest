@@ -35,15 +35,17 @@ const LIMIT = 12;
 // Адреса — те, що розуміє routeFor; підписи тут, бо там лише адреси: форма не
 // знає, як її звуть.
 const FORMS = [
-  ["portfolio/all/record/bond", "Записати покупку паперу", "купити купівля покупка овдп облігація лот"],
+  ["portfolio/all/record/bond", "Записати покупку паперу", "купити купівля покупка папір овдп облігація лот"],
   ["portfolio/all/record/fund", "Операція з фондом", "купити продати сертифікат дивіденд"],
   ["portfolio/all/record/deposit", "Відкрити вклад", "новий депозит банк"],
   ["topup", "Поповнити вклад", "депозит"],
+  ["portfolio/@first:deposit/record", "Розірвати вклад", "депозит достроково закрити"],
   ["portfolio/all/record/npf", "Внесок у НПФ", "пенсійний поповнити"],
+  ["portfolio/@first:npf/record", "ЧВОПА пенсійного рахунку", "нпф вартість одиниці обіцянка"],
   ["portfolio/all/record/reserve", "Рух резерву", "подушка поповнити відкласти зняти"],
   ["portfolio/all/record/goal", "Нова ціль накопичення", "завести збирати на"],
   ["planflow", "Додати джерело доходу", "зарплата аванс"],
-  ["plan/debts/reconcile", "Звірити картку", "картка банк"],
+  ["plan/debts/reconcile", "Картка: звірити з банком", "баланс"],
   ["plan/expenses/main", "Планова витрата", "заплатити"],
   ["portfolio/all/year/tax", "Податок і файл для декларації", "податки csv звіт", "Рік"],
   ["portfolio/all/structure/balancer", "Балансир", "прийшли гроші поділити розкласти вирівняти", "Структура"],
@@ -84,12 +86,19 @@ export function entries(ctx, posData) {
           sub: r.id === "all" ? "" : t.label,
           words: [own.sub, own.words, p.words, head && head.label].filter(Boolean).join(" "),
           href: `#/${t.key}/${seg(r.id)}/${p.key}`,
+          // Перша панель стоїть серед решти, як сам рядок: за «боргами» чи назвою
+          // вкладу йдуть подивитись стан, а не звіряти чи записувати.
+          at: p === panes[0] ? name : "",
         });
       }
     }
   }
+  // Поповнити — перший вклад, який поповнення приймає: маркер «перший вклад»
+  // (routes.js) про це не знає й привів би на сторінку, де форми немає.
+  const grows = new Set(((posData || {}).deposits || []).filter((d) => d.replenishable).map((d) => `deposit:${d.id}`));
+  const topup = grows.size && portfolioRows(ctx, posData).find((r) => grows.has(r.id));
   for (const [what, label, words, sub = "форма"] of FORMS) {
-    out.push({ label, sub, words, href: routeFor(what) });
+    out.push({ label, sub, words, href: what === "topup" && topup ? `#/portfolio/${topup.id}/record` : routeFor(what) });
   }
   // Інші портфелі — дією, а не адресою: перемикання не веде нікуди, воно
   // міняє, ЧИЇ дані показує та сама сторінка (portfolio.js).
@@ -132,7 +141,7 @@ export function find(all, q) {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const seen = new Set();
   return all.map((e) => ({ e, s: score(e, words) })).filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s || a.e.label.localeCompare(b.e.label, "uk"))
+    .sort((a, b) => b.s - a.s || (a.e.at || a.e.label).localeCompare(b.e.at || b.e.label, "uk"))
     .map((x) => x.e)
     .filter((e) => !e.href || (!seen.has(e.href) && seen.add(e.href)))
     .slice(0, LIMIT);
