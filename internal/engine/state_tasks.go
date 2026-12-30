@@ -1344,7 +1344,9 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 				Action:    actPayCard,
 				AmountUAH: state.Major(cardAmountUAH(st.BringByDue, cur), money.UAH),
 			})
-		} else if st.StatementDue > 0 && st.DaysToDue <= taskSoonDays {
+		} else if st.BringByDue > 0 && st.DaysToDue <= taskSoonDays {
+			// Скільки ПРИНЕСТИ, а не скільки у виписці: своїх грошей на картці
+			// буває досить, і «внести 0,00» — не задача.
 			promise := " — і відсотків не буде взагалі"
 			switch {
 			case !grace:
