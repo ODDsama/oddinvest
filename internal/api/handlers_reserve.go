@@ -140,7 +140,7 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *m
 	if err != nil {
 		return nil, nil, err
 	}
-	was, will, err := s.ReserveCash(ctx, append(ops, op))
+	was, will, err := s.ReserveCash(ctx, append(ops, op), nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -152,8 +152,8 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *m
 
 // respendReserve — чи вистачить готівки на нову вартість запису, купленого за
 // неї раніше: його зняття піде за правкою, і сумою, і днем (store.updateSpending).
-// Запис за нові гроші питань не має.
-func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money, on domain.Date) (doubts, error) {
+// Запис за нові гроші питань не має. deps — як у reserveDoubts.
+func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money, on domain.Date, deps []domain.Deposit) (doubts, error) {
 	ops, err := s.st.ListReserveOps(ctx)
 	if err != nil {
 		return nil, err
@@ -171,11 +171,31 @@ func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.M
 			op.Date, op.Amount = on, -cost.Amount()
 		}
 	}
-	was, will, err := s.ReserveCash(ctx, ops)
+	return s.reserveDoubts(ctx, ops, deps)
+}
+
+// reserveDoubts — питання до готівки резерву, коли рухами стануть ops, а вкладами
+// deps. nil — вклади ті самі; інакше пул міняють вони, і takenDoubts мовчить.
+func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit) (doubts, error) {
+	was, will, err := s.ReserveCash(ctx, ops, deps)
 	if err != nil {
 		return nil, err
 	}
-	return append(cashDoubts(was, will), takenDoubts(was, will)...), nil
+	out := cashDoubts(was, will)
+	if deps == nil {
+		out = append(out, takenDoubts(was, will)...)
+	}
+	return out, nil
+}
+
+// askSource — видалення запису, що приніс готівку в резерв: її вже могли
+// витратити. Лишаються рухи ops і вклади deps.
+func (s *Server) askSource(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit) error {
+	out, err := s.reserveDoubts(r.Context(), ops, deps)
+	if err != nil {
+		return err
+	}
+	return out.ask(r)
 }
 
 // cashDoubts — місця, де готівки резерву стане менше нуля.
@@ -183,7 +203,7 @@ func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
 	var out doubts
 	for at, c := range will {
 		if have, left := was[at].Total(), c.Total(); left < 0 && left < have {
-			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) %s, а після запису стане %s.", spotName(at.Bank, at.Place),
+			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) %s, а стане %s.", spotName(at.Bank, at.Place),
 				engine.MoneyText(money.New(have, at.Currency)), engine.MoneyText(money.New(left, at.Currency))))
 		}
 	}
@@ -351,6 +371,16 @@ func (s *Server) ownReserveOp(ctx context.Context, id int64) error {
 func (s *Server) handleDeleteReserveOp(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ops, err := s.st.ListReserveOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	ops = slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.ID == id })
+	if err := s.askSource(r, ops, nil); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

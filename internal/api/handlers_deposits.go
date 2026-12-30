@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -351,7 +352,7 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 	var from *store.ReserveOp
 	var short doubts
 	if cost := money.New(amt, dep.Currency); id != 0 {
-		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost, d)
+		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost, d, nil)
 	} else {
 		from, short, err = s.spendReserve(r.Context(), req.FromReserve, cost, d)
 	}
@@ -492,7 +493,22 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency), d.OpenDate)
+	// Погашений вклад резерву — джерело його готівки: правка міняє її не лише
+	// зняттям на сам вклад.
+	var deps []domain.Deposit
+	if d.IsReserve || saved.IsReserve {
+		if deps, err = s.st.ListTermDeposits(r.Context()); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		d.Topups = saved.Topups
+		for i := range deps {
+			if deps[i].ID == id {
+				deps[i] = d
+			}
+		}
+	}
+	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency), d.OpenDate, deps)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -511,6 +527,22 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleDeleteTermDeposit(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
 	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ops, err := s.st.ListReserveOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	deps, err := s.st.ListTermDeposits(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.askSource(r,
+		slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.DepositID == id }),
+		slices.DeleteFunc(deps, func(d domain.Deposit) bool { return d.ID == id })); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

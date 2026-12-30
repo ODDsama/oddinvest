@@ -49,11 +49,12 @@ type SpotCash struct{ Journal, Pool int64 }
 
 func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
-// ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops.
+// ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops,
+// а вкладами deps (nil — ті, що є).
 //
 // Перераховується цілком, а не додаванням суми: рух заднім числом міняє й те,
 // що згодом узяла з пулу пролонгація.
-func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp) (was, will map[ReserveSpot]SpotCash, err error) {
+func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit) (was, will map[ReserveSpot]SpotCash, err error) {
 	today := domain.NewDate(time.Now())
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
@@ -77,7 +78,9 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp) (was, w
 	if was, err = count(); err != nil {
 		return nil, nil, err
 	}
-	src.reserveOps = ops
+	if src.reserveOps = ops; deps != nil {
+		src.termDeposits = deps
+	}
 	will, err = count()
 	return was, will, err
 }

@@ -125,7 +125,7 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 		}
 		was, _ := checkLot(saved, b, today) //nolint:errcheck // відмови нова версія лота вже пройшла
 		ask = ask.except(was)
-		if short, err = s.respendReserve(ctx, spendKey{lot: id}, cost, bd); err != nil {
+		if short, err = s.respendReserve(ctx, spendKey{lot: id}, cost, bd, nil); err != nil {
 			return out, nil, err
 		}
 	} else {

@@ -14,14 +14,15 @@
 /** Один запис. false — людина передумала.
  *
  *  Сервер відхиляє те, чого не буває, а про схоже на одруку перепитує
- *  (api/guard.go): усі питання — одним вікном, і «Записати» шле той самий запит
- *  із confirm=1. */
+ *  (api/guard.go): усі питання — одним вікном, і «Записати» (чи «Видалити») шле
+ *  той самий запит із confirm=1. */
 async function send(ctx, { method = "POST", path, body }) {
   try {
     await ctx.api(method, path, body);
   } catch (err) {
     if (!err.confirm) throw err;
-    if (!await confirmDialog(ctx, err.message, { yes: "Записати", danger: false })) return false;
+    const yes = method === "DELETE" ? {} : { yes: "Записати", danger: false };
+    if (!await confirmDialog(ctx, err.message, yes)) return false;
     await ctx.api(method, path + (path.includes("?") ? "&" : "?") + "confirm=1", body);
   }
   return true;

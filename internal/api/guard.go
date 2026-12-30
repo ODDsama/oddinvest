@@ -151,7 +151,7 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if op.ID != 0 {
 		ops = slices.DeleteFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID })
 	}
-	was, will, err := s.ReserveCash(r.Context(), append(ops, op))
+	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil)
 	if err != nil {
 		return err
 	}
