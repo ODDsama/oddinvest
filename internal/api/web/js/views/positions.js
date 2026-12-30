@@ -258,7 +258,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
     // щойно розміщений або лот прийшов із виписки раніше за оновлення.
     name: `<b>${esc(p.isin)}</b>${p.unknown
       ? `<div class="sub-xs t-warn">⚠ немає в довіднику НБУ —
-         номінал і строк невідомі, оновити можна кнопкою «↻ Оновити НБУ»</div>` : ""}
+         номінал і строк невідомі. <a class="lnk" href="${routeFor("settings/refs/main")}">Оновити довідник</a></div>` : ""}
       <div class="sub-xs">${p.qty} шт.${reserveQtyText(p)}</div>${p.no_redemption
         ? `<div class="sub-xs t-warn">⚠ НБУ не подає погашення — прогноз неповний</div>` : ""}`,
     invested: fmtMoney(p.invested),

@@ -591,17 +591,10 @@ export class OddInvestApp extends HTMLElement {
              малюється, і порожня, доки знімка місячної давнини немає. -->
         <span id="cap" class="hdr-cap"></span>
         <span id="delta" class="hdr-delta"></span>
-        <!-- ↻ стоїть тут ТИМЧАСОВО. Оновлення довідника НБУ належить
-             «Налаштуванням → Довідники», де живе сам довідник, і туди
-             воно переїде разом із тією вкладкою. Прибрати кнопку зараз
-             означало б лишити застосунок без єдиного способу оновити
-             курси; лишити її без цього абзацу — забути перенести. -->
         <!-- Палітра (palette.js): Ctrl+K або ця кнопка — на телефоні
              клавіш немає. -->
         <button class="hdr-btn" id="palette" title="Пошук по застосунку (Ctrl+K)"
           aria-label="Пошук по застосунку">⌕</button>
-        <button class="hdr-btn" id="refresh" title="Оновити довідник НБУ"
-          aria-label="Оновити довідник НБУ">↻</button>
         <a class="hdr-btn" id="gear" href="#/settings/refs/main"
           title="Налаштування" aria-label="Налаштування">⚙</a>
         <!-- Вихід зʼявляється лише коли бекенд має замок (GET /api/auth):
@@ -808,20 +801,6 @@ export class OddInvestApp extends HTMLElement {
       }
     });
     this._wireLogin();
-    this.shadowRoot.getElementById("refresh")?.addEventListener("click", async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      try {
-        await this._api("POST", "refresh");
-        this._toast("Довідник НБУ оновлено");
-        // Теплим, як і ctx.reload(): вміст на екрані вже є, і міняються
-        // самі числа, а не форма панелі — скелет тут стер би те, на що
-        // людина дивиться, заради даних, які приїдуть за мить.
-        await this._loadPage({ warm: true });
-      }
-      catch (err) { this._toast(String(err.message || err), false); }
-      finally { btn.disabled = false; }
-    });
   }
 
   // ---------- вхід ----------

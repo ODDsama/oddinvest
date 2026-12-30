@@ -93,6 +93,9 @@ const (
 	// банку, і саме вони роблять пороги правдою. Окремої дії «сплати борг»
 	// немає: жодна задача її не ставила, і токен жив лише в схемі.
 	actPayCard = "pay-card"
+	// actRefreshNBU веде туди, де довідник і курс оновлюють руками. У Home
+	// Assistant на це є власна кнопка, а в черзі задача доти лише повідомляла.
+	actRefreshNBU = "refresh-nbu"
 )
 
 // taskSoonDays — вікно «скоро». Одне число на всі дати навмисно: вклад, що
@@ -681,9 +684,8 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			ID: "nbu", Sev: sevWatch, Rank: 20,
 			Title: fmt.Sprintf("Довідник НБУ не оновлювався %d %s", d,
 				domain.Plural(d, "день", "дні", "днів")),
-			Why: "Ставки й графіки виплат можуть бути несвіжі.",
-			// Дії немає: кнопка оновлення стоїть у шапці вебу й видима з
-			// будь-якої сторінки, а в Home Assistant її натискає розклад.
+			Why:    "Ставки й графіки виплат можуть бути несвіжі.",
+			Action: actRefreshNBU,
 		})
 	}
 
@@ -714,7 +716,8 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				Title: fmt.Sprintf("Курс НБУ не оновлювався %d %s", d,
 					domain.Plural(d, "день", "дні", "днів")),
 				Why: fmt.Sprintf("Усі гривневі еквіваленти рахуються за курсом від %s.",
-					src.ratesAsOf),
+					dayMonth(src.ratesAsOf)),
+				Action: actRefreshNBU,
 			})
 		}
 	}

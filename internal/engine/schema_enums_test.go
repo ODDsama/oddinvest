@@ -64,7 +64,7 @@ func TestSchemaKnowsEveryTaskAction(t *testing.T) {
 		actRecordBuy, actTopUpDeposit, actOpenDeposit, actFillReserve, actRecordNPF,
 		actConfirmPay, actRecordReceipt, actReviewLimits, actSeeSuggest,
 		actReviewDeposit, actHowToFund, actMarkFundPrice, actConfirmRoute, actFillGoal,
-		actPayPlanned, actPayCard, actReviewRebalance,
+		actPayPlanned, actPayCard, actReviewRebalance, actRefreshNBU,
 	}
 	for _, a := range want {
 		if !got[a] {

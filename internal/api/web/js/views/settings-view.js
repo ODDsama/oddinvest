@@ -364,7 +364,23 @@ export function bindBackup(ctx, main) {
   });
 }
 
-/** Довідники: брокери, фонди й пенсійні рахунки.
+/** Довідник паперів і курс НБУ: коли оновлено й кнопка, щоб не чекати ранку.
+ *
+ *  Доти кнопка стояла ↻ у шапці, а на телефоні її ховали, тож там оновити було
+ *  нічим, а задачі «довідник не оновлювався» й «курс не оновлювався» нікуди не
+ *  вели. Перша на сторінці, бо сюди приходять саме з них. */
+function nbuCard(s) {
+  const at = s.nbu_refreshed_at ? new Date(s.nbu_refreshed_at).toLocaleString("uk-UA",
+    { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "ще ні разу";
+  return `<div class="card">
+    <h2>Довідник і курс НБУ</h2>
+    <div class="note">Папери, графіки виплат і курс приходять самі щоранку.</div>
+    <div class="pv-row"><span>Останнє оновлення</span><span>${esc(at)}</span></div>
+    <div class="row-h mt-sm"><button type="button" id="btnNBU">Оновити довідник і курс</button></div>
+  </div>`;
+}
+
+/** Довідники: НБУ, брокери, фонди й пенсійні рахунки.
  *
  *  Три м'які читання перед рендером: позначки ціни, журнал операцій фондів
  *  (з нього беруться ціни купівель для кривої) і саме зведення (з нього —
@@ -384,7 +400,24 @@ export async function refs(ctx, main) {
     ctx.soft("quotes", { rows: [], sources: [] }),
   ]);
   setQuotes(quotes);
-  main.innerHTML = catalogsHTML(ctx, marks, fundOps, (sum || {}).funds || []);
+  main.innerHTML = nbuCard(sum || {}) + catalogsHTML(ctx, marks, fundOps, (sum || {}).funds || []);
+  // Відповідь НБУ буває довгою, тож кнопка каже, що працює.
+  main.querySelector("#btnNBU").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Оновлюю…";
+    try {
+      await ctx.api("POST", "refresh");
+      // Про курс тост не обіцяє: сервер каже лише про довідник, а курс, що не
+      // прийшов, лишиться задачею в черзі.
+      ctx.toast("Довідник НБУ оновлено");
+      ctx.reload();
+    } catch (err) {
+      ctx.toast(String(err.message || err), false);
+      btn.disabled = false;
+      btn.textContent = "Спробувати ще раз";
+    }
+  });
   bindBrokers(ctx, main);
   wireFundPrices(ctx, main, marks);
   wireDisclosures(main);

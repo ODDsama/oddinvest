@@ -599,6 +599,18 @@ func TestFXStaleTask(t *testing.T) {
 	if !has(got) {
 		t.Errorf("тижневий курс мав дати задачу: %+v", got)
 	}
+	// Застарілий довідник — та сама кнопка, тож обидві задачі ведуть до неї.
+	old := doc()
+	old.NBURefreshedAt = "2026-09-14T06:10:00Z"
+	got = buildTasks(old, nil, &sources{ratesAsOf: "2026-09-14"}, "2026-09-21")
+	if len(got) != 2 {
+		t.Fatalf("чекали дві задачі, про довідник і про курс: %+v", got)
+	}
+	for _, x := range got {
+		if x.Action != actRefreshNBU {
+			t.Errorf("задача %q нікуди не веде: %q", x.ID, x.Action)
+		}
+	}
 }
 
 // Збої добового прогону видно в застосунку, а не лише в journald.
@@ -681,7 +693,7 @@ func TestTasksCarryTheirRecord(t *testing.T) {
 // позначали»: форма є, а дороги до неї немає. Без дії лишаються тільки названі
 // тут: їх лагодить не людина на сторінці, а розклад чи сервер.
 func TestEveryTaskHasAction(t *testing.T) {
-	silent := map[string]bool{"nbu": true, "nbu-skip": true, "fx-stale": true, "backup-stale": true, "db-integrity": true}
+	silent := map[string]bool{"nbu-skip": true, "backup-stale": true, "db-integrity": true}
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, "state_tasks.go", nil, 0)
 	if err != nil {
