@@ -573,6 +573,10 @@ func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by
 		if cf.Date.After(by) || arrived(cf.ISIN, cf.Date) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
 			continue
 		}
+		// Календар веде дивіденди й після закриття, а needFund уже віддав усі гроші.
+		if fund := src.fundRefs[strings.TrimPrefix(cf.ISIN, domain.FundISINPrefix)]; fundClosed("", fund.CloseDate, cf.Date) {
+			continue
+		}
 		name := "coupon"
 		switch {
 		case domain.IsDepositISIN(cf.ISIN):
@@ -701,11 +705,11 @@ func needFund(src *sources, f *domain.FundPosition, rebought int64, today, by do
 	}
 	r := NeedRow{Kind: "fund", Name: f.Fund, Until: domain.Date(ref.CloseDate), HaveQty: f.Qty,
 		net: domain.NetAfterExitTax(value, cost, float64(exitTax)/100)}
+	if closed {
+		return r // продавати нічого, а податку на закритті не уникнути: він не ціна
+	}
 	if f.Qty > 0 {
 		r.unit = r.net / float64(f.Qty)
-	}
-	if closed {
-		return r // податку на закритті не уникнути, тож він не ціна
 	}
 	r.loss = value - r.net
 	rateCur := cur

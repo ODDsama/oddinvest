@@ -527,6 +527,42 @@ func TestNeedFundOnDate(t *testing.T) {
 	}
 }
 
+// Фонд, що закриється до дати, віддає гроші сам: стоїть перед резервом, штуками не
+// ділиться й після закриття дивідендів не платить. 100 шт. по 12 ₴ під 24 % — це
+// 24 ₴ у січні й лютому, а 15 лютого — усі 1 200.
+func TestNeedFundClosesBeforeDate(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	if err := st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: "2026-11-01", Fund: "Фонд", Kind: domain.FundBuy,
+		Qty: 100, Amount: 120_000, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 50_000, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	funds, err := st.ListFunds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RenameFund(ctx, funds[0].ID, store.Fund{Name: "Фонд", Currency: money.UAH, PayoutDay: 10,
+		ExpectedYieldBP: 2400, ExitTaxBP: 2300, CloseDate: "2027-02-15"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(st, slog.New(slog.DiscardHandler)).Need(ctx, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC),
+		NeedQuery{Amount: 100_550, Currency: money.UAH, By: "2027-06-17"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	near(t, "усього до червня", d.MaxUAH.Major(), 48+1_200+500)
+	near(t, "дивіденди", needRow(t, d, "inflow", "dividend").TakeUAH.Major(), 48)
+	near(t, "із закриття", needRow(t, d, "fund", "Фонд").TakeUAH.Major(), 1_005.50-48)
+	near(t, "з резерву", needRow(t, d, "reserve", "").TakeUAH.Major(), 0)
+	near(t, "зайве", d.OverUAH.Major(), 0)
+}
+
 // Фонд, що сам докуповує сертифікати, порахований руками: 100 шт. по 12 ₴,
 // обіцяє 24 % — рента за три місяці 24,00, 24,48 і 24,96 ₴ (сертифікатів щоразу
 // більше). Це щомісяця два сертифікати, а на рахунок — 0,00, 0,48 і 0,96. За 15 %
