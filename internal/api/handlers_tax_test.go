@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -737,6 +740,86 @@ func TestTaxYearIsWhenMoneyArrived(t *testing.T) {
 			map[string]bool{"купон": true, "нкд": true, "відсотки вкладу": true}, "не позначено отриманим"); math.Abs(got-card.GrossUAH) > 0.005 {
 			t.Errorf("CSV за %d: нараховано %.2f, картка %.2f\n%s", c.year, got, card.GrossUAH, csvBody)
 		}
+	}
+}
+
+// Відмічене наперед стоїть у файлі днем, коли гроші прийшли, і за курсом того
+// самого дня — не за курсом дня графіка. Невідмічене майбутнє у файл не йде, а
+// невідмічене сьогоднішнє йде з приміткою.
+func TestTaxEarlyPaymentTakesArrivalDayRate(t *testing.T) {
+	ctx := context.Background()
+	srv, st := testServer(t)
+	now := time.Now()
+	today := domain.NewDate(now)
+	due, paid := today.AddDays(10), today.AddDays(-1)
+	for on, rate := range map[domain.Date]int64{today.AddDays(-40): 40_0000, today.AddDays(5): 50_0000} {
+		if err := st.SaveRate(ctx, money.USD, rate, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const early, open = "UA4000239099", "UA4000239107"
+	sec := func(isin string, coupons ...domain.Date) nbu.Security {
+		out := nbu.Security{Bond: domain.Bond{ISIN: isin, Nominal: money.New(100000, money.USD),
+			RateBP: 1000, Maturity: today.AddDays(400), Descr: "вигадані"}}
+		for _, d := range coupons {
+			out.Payments = append(out.Payments, domain.Payment{ISIN: isin, PayDate: d, Type: domain.PayCoupon, PerBond: money.New(5000, money.USD)})
+		}
+		return out
+	}
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{sec(early, due, due.AddDays(182)), sec(open, today, today.AddDays(182))}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, isin := range []string{early, open} {
+		if _, err := st.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 2, PricePerBond: money.New(101000, money.USD),
+			Fee: money.New(0, money.USD), BuyDate: today.AddDays(-30), Channel: "Вигаданий"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dep, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "Вигаданий", Currency: money.USD, Principal: 10_000_00,
+		RateBP: 1200, OpenDate: due.AddDays(-365), MaturityDate: due, Payout: domain.PayoutEnd, TaxBP: 2300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{early, domain.Deposit{ID: dep}.SyntheticISIN()} {
+		if err := st.MarkReceived(ctx, key, due, now.AddDate(0, 0, -1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	q := fmt.Sprintf("from=%s&to=%s", today.AddDays(-60), today.AddDays(300))
+	card := getTax(t, srv.URL, q)
+	by := kinds(card)
+	// 100 $ купона, 1200 $ відсотків і 276 $ податку — по 40, а не по 50.
+	if by["bond"] != 4000 || by["deposit"] != 48000 || card.TaxUAH != 11040 {
+		t.Errorf("купон %.2f, відсотки %.2f, податок %.2f — чекали 4000, 48000 і 11040", by["bond"], by["deposit"], card.TaxUAH)
+	}
+	_, csvBody := do(t, "GET", srv.URL+"/api/export/csv?"+q, "")
+	r := csv.NewReader(strings.NewReader(strings.TrimPrefix(csvBody, "\ufeff")))
+	r.Comma = ';'
+	rows, err := r.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gross, tax float64
+	var waiting int
+	for _, row := range rows[1:] {
+		uah, err1 := strconv.ParseFloat(row[8], 64)
+		kept, err2 := strconv.ParseFloat(row[9], 64)
+		if err := errors.Join(err1, err2); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case row[1] == string(paid) && row[7] == "40.0000":
+			gross, tax = gross+uah, tax+kept
+		// Купон іншого паперу разом зі своїм накопиченим.
+		case row[1] == string(today) && strings.Contains(row[10], "не позначено отриманим"):
+			waiting++
+		default:
+			t.Errorf("зайвий рядок у файлі: %v", row)
+		}
+	}
+	if math.Abs(gross-card.GrossUAH) > 0.005 || tax != card.TaxUAH || waiting != 2 {
+		t.Errorf("файл: нараховано %.2f, податок %.2f, чекає %d — на картці %.2f і %.2f", gross, tax, waiting, card.GrossUAH, card.TaxUAH)
 	}
 }
 
