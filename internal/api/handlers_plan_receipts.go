@@ -46,13 +46,18 @@ type planReceiptReq struct {
 
 // planReceiptFromReq — уся валідація відмітки, спільна для POST і PUT.
 //
-// flows потрібні заради двох перевірок, які без них були б неможливі:
+// flows — джерела місяця відмітки (engine.MonthFlows), а не теперішня таблиця:
+// чеклист показує й те, що платило тоді, а відтоді видалене чи змінене. Доти
+// обидві кнопки такого рядка відповідали 404, і задача «запиши надходження»
+// лишалась, хоч виконати її було нічим.
+//
+// Потрібні вони заради двох перевірок, які без них були б неможливі:
 // відмітка мусить вказувати на ІСНУЮЧЕ джерело доходу і мати ЙОГО валюту.
 // Друга — не формальність: нативний вектор проєкції складає суми у валюті
 // потоку, і гривнева відмітка на доларовій зарплаті мовчки додала б
 // тридцятикратну суму (engine/state_plan.go пояснює, чому валютні потоки йдуть у
 // проєкцію повз гривню).
-func planReceiptFromReq(req planReceiptReq, flows []store.PlanFlow, today domain.Date) (store.PlanReceipt, error) {
+func planReceiptFromReq(req planReceiptReq, flows map[int64]store.PlanFlow, today domain.Date) (store.PlanReceipt, error) {
 	var out store.PlanReceipt
 	month := strings.TrimSpace(req.Month)
 	if !monthRe.MatchString(month) {
@@ -64,14 +69,8 @@ func planReceiptFromReq(req planReceiptReq, flows []store.PlanFlow, today domain
 	uses := ""
 
 	if req.FlowID != 0 {
-		var flow *store.PlanFlow
-		for i := range flows {
-			if flows[i].ID == req.FlowID {
-				flow = &flows[i]
-				break
-			}
-		}
-		if flow == nil {
+		flow, ok := flows[req.FlowID]
+		if !ok {
 			return out, fmt.Errorf("джерело доходу %d %w", req.FlowID, store.ErrNotFound)
 		}
 		if flow.Kind != "income" {
@@ -149,7 +148,17 @@ func (s *Server) receiptFromBody(r *http.Request) (store.PlanReceipt, error) {
 	if err != nil {
 		return store.PlanReceipt{}, err
 	}
-	return planReceiptFromReq(req, flows, domain.NewDate(time.Now()))
+	revs, err := s.st.ListPlanFlowRevisions(r.Context(), time.Time{})
+	if err != nil {
+		return store.PlanReceipt{}, err
+	}
+	receipts, err := s.st.ListPlanReceipts(r.Context())
+	if err != nil {
+		return store.PlanReceipt{}, err
+	}
+	today := domain.NewDate(time.Now())
+	month := engine.MonthFlows(flows, revs, engine.NewPlanMarks(receipts), today, strings.TrimSpace(req.Month))
+	return planReceiptFromReq(req, month, today)
 }
 
 func (s *Server) handleListPlanReceipts(w http.ResponseWriter, r *http.Request) {

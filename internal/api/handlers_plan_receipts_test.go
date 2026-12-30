@@ -1,14 +1,18 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // thisMonth / monthPlus — місяці відносно сьогодні, як їх бачить бекенд.
@@ -293,5 +297,100 @@ func TestOtherReceiptKeepsOwnUses(t *testing.T) {
 	_, body := do(t, "GET", srv.URL+"/api/plan/receipts", "")
 	if !strings.Contains(body, `"uses":["goals"]`) {
 		t.Errorf("власний дозвіл позапланового не зберігся: %s", body)
+	}
+}
+
+// Джерело видалили, а місяць, у якому воно ще платило, лишився в чеклисті: його
+// кнопки мусять працювати, інакше задача «запиши надходження» висітиме без
+// способу її виконати. Відмітка бере джерело таким, яким воно тоді було, — разом
+// із валютою.
+func TestMarkMonthOfDeletedSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	srv := httptest.NewServer(New(st, testLogger()).Handler())
+	t.Cleanup(srv.Close)
+
+	flow := func(name, cur string) string {
+		return fmt.Sprintf(`{"name":%q,"kind":"income","amount":"1000.00","currency":%q,`+
+			`"cadence":"month","from_date":"2024-01-17"}`, name, cur)
+	}
+	ids := map[string]int64{}
+	for _, f := range [][2]string{{"Видалене", "UAH"}, {"Змінене", "USD"}} {
+		resp, b := do(t, "POST", srv.URL+"/api/plan/flows", flow(f[0], f[1]))
+		var out struct{ ID int64 }
+		if err := json.Unmarshal([]byte(b), &out); err != nil || resp.StatusCode != http.StatusCreated {
+			t.Fatalf("додавання потоку: %d %s", resp.StatusCode, b)
+		}
+		ids[f[0]] = out.ID
+	}
+	gone, changed := ids["Видалене"], ids["Змінене"]
+	// Заведені давно: мить журнал ставить сам, тож дату — окремим зʼєднанням.
+	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE plan_flow_revisions SET changed_at='2024-01-01T00:00:00Z'`); err != nil {
+		t.Fatal(err)
+	}
+	if resp, b := do(t, "DELETE", fmt.Sprintf("%s/api/plan/flows/%d", srv.URL, gone), ""); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("видалення джерела: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := do(t, "PUT", fmt.Sprintf("%s/api/plan/flows/%d", srv.URL, changed), flow("Змінене", "UAH")); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("зміна валюти: %d %s", resp.StatusCode, b)
+	}
+
+	past := monthPlus(-1)
+	mark := func(method, path string, flowID int64, month, amount string) (*http.Response, string) {
+		t.Helper()
+		return do(t, method, srv.URL+path, fmt.Sprintf(`{"flow_id":%d,"month":%q,"amount":%q}`, flowID, month, amount))
+	}
+	row := func(flowID int64) *engine.ExpectedReceipt {
+		t.Helper()
+		for _, e := range planDoc(t, srv.URL).Expected {
+			if e.FlowID == flowID && e.Month == past {
+				return &e
+			}
+		}
+		t.Fatalf("у чеклисті за %s немає джерела %d", past, flowID)
+		return nil
+	}
+	if r := row(gone); r.Receipt != nil {
+		t.Fatalf("ще не відмічене: %+v", r.Receipt)
+	}
+	if resp, b := mark("POST", "/api/plan/receipts", gone, past, "1000"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("«Отримано» за видаленим джерелом: %d %s", resp.StatusCode, b)
+	}
+	rec := row(gone).Receipt
+	if rec == nil {
+		t.Fatal("відмітки в чеклисті немає")
+	}
+	if resp, b := mark("PUT", fmt.Sprintf("/api/plan/receipts/%d", rec.ID), gone, past, "900"); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("правка суми: %d %s", resp.StatusCode, b)
+	}
+	if got := row(gone).Receipt.Amount.Amount; got != "900.00" {
+		t.Errorf("сума після правки %q", got)
+	}
+	// Джерело, заведене щойно, за минулий місяць відмітити далі можна.
+	if resp, b := do(t, "POST", srv.URL+"/api/plan/flows", flow("Нове", "UAH")); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("додавання потоку: %d %s", resp.StatusCode, b)
+	}
+	if resp, b := mark("POST", "/api/plan/receipts", changed+1, past, "1000"); resp.StatusCode != http.StatusCreated {
+		t.Errorf("щойно заведене джерело: %d %s", resp.StatusCode, b)
+	}
+	// Цього місяця видаленого вже немає ні в плані, ні в чеклисті.
+	if resp, b := mark("POST", "/api/plan/receipts", gone, monthPlus(0), "1000"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("поточний місяць видаленого джерела: %d %s", resp.StatusCode, b)
+	}
+	// Кнопка шле суму без валюти, і в рядку минулого місяця це долари.
+	if resp, b := mark("POST", "/api/plan/receipts", changed, past, "1000"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("джерело зі зміненою валютою: %d %s", resp.StatusCode, b)
+	}
+	if got := row(changed).Receipt.Amount.Currency; got != "USD" {
+		t.Errorf("тисячу доларів записано як %s", got)
 	}
 }

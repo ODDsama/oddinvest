@@ -706,10 +706,28 @@ func receiptDueDate(month string, day int) string {
 	return string(domain.DateOnDay(d.Year(), d.Month(), day))
 }
 
+// MonthFlows — джерела, до яких можна привʼязати відмітку місяця month, за id:
+// такі, якими їх бачить той місяць (planFlowsOfMonth), тобто ті самі, що стоять
+// у його чеклисті, — разом із видаленими пізніше. Запасний шлях — теперішній
+// потік: місяць, якого журнал не покриває, або потік, заведений уже після нього.
+func MonthFlows(flows []store.PlanFlow, revs []store.PlanFlowRevision, marks PlanMarks,
+	today domain.Date, month string) map[int64]store.PlanFlow {
+	out := map[int64]store.PlanFlow{}
+	for _, f := range flows {
+		out[f.ID] = f
+	}
+	if d, err := domain.ParseDate(month + "-01"); err == nil {
+		for _, f := range planFlowsOfMonth(flows, revs, marks, today, MonthOffsetRaw(today, d)) {
+			out[f.ID] = f
+		}
+	}
+	return out
+}
+
 // ReceiptRows — відмітки для UI.
 //
 // Частка в портфель і дозвіл прив'язаної відмітки беруться з потоку ТАКИМ,
-// ЯКИМ ВІН БУВ НА МИТЬ ПРИХОДУ (planFlowsOfMonth), — тим самим правилом,
+// ЯКИМ ВІН БУВ НА МИТЬ ПРИХОДУ (MonthFlows), — тим самим правилом,
 // яким рахується план місяця. Доти тут стояла свідома межа «з теперішнього
 // потоку, бо список про зараз», і вона трималась, доки план поточного
 // місяця читав теперішню таблицю сам. Тепер він читає ревізію, і рядок
@@ -723,35 +741,15 @@ func ReceiptRows(rs []store.PlanReceipt, flows []store.PlanFlow,
 	// Набір потоків залежить від місяця відмітки; місяців серед відміток
 	// небагато, тож кожен рахується раз.
 	byMonth := map[string]map[int64]store.PlanFlow{}
-	flowOf := func(r store.PlanReceipt) (store.PlanFlow, bool) {
-		fs, ok := byMonth[r.Month]
-		if !ok {
-			fs = map[int64]store.PlanFlow{}
-			if d, err := domain.ParseDate(r.Month + "-01"); err == nil {
-				for _, f := range planFlowsOfMonth(flows, revs, marks, today, MonthOffsetRaw(today, d)) {
-					fs[f.ID] = f
-				}
-			}
-			byMonth[r.Month] = fs
-		}
-		f, ok := fs[r.FlowID]
-		return f, ok
-	}
-	// Запасний шлях — теперішній потік: місяць, якого журнал не покриває,
-	// або потік, заведений уже після нього.
-	current := map[int64]store.PlanFlow{}
-	for _, f := range flows {
-		current[f.ID] = f
-	}
 	out := make([]ReceiptRow, 0, len(rs))
 	for _, r := range rs {
 		bp := r.InvestBP
 		use := r.Uses
 		if r.FlowID != 0 {
-			f, ok := flowOf(r)
-			if !ok {
-				f, ok = current[r.FlowID]
+			if byMonth[r.Month] == nil {
+				byMonth[r.Month] = MonthFlows(flows, revs, marks, today, r.Month)
 			}
+			f, ok := byMonth[r.Month][r.FlowID]
 			if ok {
 				bp = f.InvestBP
 			}
