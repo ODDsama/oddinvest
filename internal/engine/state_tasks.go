@@ -709,7 +709,11 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		for _, g := range src.goals {
 			goalName[g.ID] = g.Name
 		}
-		for k, v := range pools.free {
+		keys := slices.SortedFunc(maps.Keys(pools.free), func(a, b earmarkKey) int {
+			return cmp.Or(cmp.Compare(a.goal, b.goal), cmp.Compare(a.bank, b.bank), cmp.Compare(a.cur, b.cur))
+		})
+		for _, k := range keys {
+			v := pools.free[k]
 			if v <= 0 || daysBetween(pools.lastIn[k], today) > taskSoonDays {
 				continue
 			}

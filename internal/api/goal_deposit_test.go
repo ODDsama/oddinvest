@@ -223,3 +223,40 @@ func TestGoalSourceAsksWhenSpent(t *testing.T) {
 		}
 	}
 }
+
+// Задачі про погашені вклади складаються з мапи, а черга мусить бути сталою:
+// інакше вони міняються місцями від запиту до запиту.
+func TestMaturedGoalDepositTasksKeepOrder(t *testing.T) {
+	srv, st := testServer(t)
+	guardDirectory(t, st)
+	for i, c := range []guardCase{
+		{"", "POST", "goals", `{"name":"Авто","amount":"50000"}`},
+		{"", "POST", "goals", `{"name":"Ремонт","amount":"50000"}`},
+		{"", "POST", "term-deposits", `{"bank":"nord","principal":"5000","rate_pct":"0","open_date":"@-100","maturity_date":"@-5","goal_id":"1"}`},
+		{"", "POST", "term-deposits", `{"bank":"nord","principal":"5000","rate_pct":"0","open_date":"@-100","maturity_date":"@-5","goal_id":"2"}`},
+	} {
+		if code, text, _ := guardReply(t, srv.URL, c); code != http.StatusCreated {
+			t.Fatalf("запис %d: %d %s", i, code, text)
+		}
+	}
+	var first string
+	for range 20 {
+		var doc struct{ Tasks []struct{ ID string } }
+		spendGet(t, srv.URL+"/api/summary", &doc)
+		var order string
+		for _, x := range doc.Tasks {
+			if strings.HasPrefix(x.ID, "earmark-matured:") {
+				order += x.ID + " "
+			}
+		}
+		if strings.Count(order, "goal-") != 2 {
+			t.Fatalf("задачі %q, чекали дві", order)
+		}
+		if first == "" {
+			first = order
+		}
+		if order != first {
+			t.Fatalf("порядок змінився: %q → %q", first, order)
+		}
+	}
+}
