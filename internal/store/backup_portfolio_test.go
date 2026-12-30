@@ -321,3 +321,58 @@ func TestRestoreKeepsReceiptOfDeletedFlow(t *testing.T) {
 		})
 	}
 }
+
+// Рішення про лот, якого вже немає, після відновлення не дістає чужого: у новій
+// установці старий номер видаленого лота займає інший.
+func TestRestoreForgetsDeletedDecisionLot(t *testing.T) {
+	ctx := context.Background()
+	src := openTest(t)
+	lot := domain.Lot{ISIN: "UA4000239016", Qty: 3, PricePerBond: money.New(100000, money.UAH), BuyDate: "2026-07-16"}
+	var ids []int64
+	for range 2 {
+		id, err := src.AddLot(ctx, lot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := src.AddDecision(ctx, Decision{MadeOn: "2026-07-16", Kind: BuyBond, Ref: lot.ISIN, Currency: "UAH", OpID: id}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := src.DeleteLot(ctx, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	dump, err := src.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Перший номер зайнятий, тож відновлений лот дістає другий — той, що був у
+	// видаленого.
+	dst := openTest(t)
+	if _, err := dst.AddLot(ctx, lot); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := dst.AddPortfolio(ctx, "second", "Другий")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := dst.For(pid)
+	if err := second.ImportAll(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	lots, err := second.ListLots(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lots) != 1 || lots[0].ID != ids[1] {
+		t.Fatalf("лоти %+v — чекали один із номером %d, інакше тест нічого не перевіряє", lots, ids[1])
+	}
+	decs, err := second.ListDecisions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decs) != 2 || decs[0].OpID != lots[0].ID || decs[1].OpID != 0 {
+		t.Errorf("рішення вказують на лоти %d і %d — чекали %d і жоден", decs[0].OpID, decs[1].OpID, lots[0].ID)
+	}
+}

@@ -1307,11 +1307,11 @@ var decisionOpTable = map[string]string{
 	"goal": "goal_ops", "reserve": "reserve_ops",
 }
 
-// idMaps — старий id → новий, по таблицях, для рядків, чий id із бекапу
-// був зайнятий іншим портфелем (шапка файла).
+// idMaps — id із бекапу → id, під яким рядок ліг, по таблицях: свій, якщо був
+// вільний, інакше новий (шапка файла). Рядка, якого в бекапі немає, немає й тут.
 type idMaps map[string]map[int64]int64
 
-// of — новий id за старим; сам старий, якщо заміни не було (0 лишається 0).
+// of — новий id за старим; сам старий, якщо рядка в бекапі немає (0 лишається 0).
 func (m idMaps) of(table string, old int64) int64 {
 	if n, ok := m[table][old]; ok {
 		return n
@@ -1346,7 +1346,7 @@ func (m idMaps) remapRef(ref string) string {
 }
 
 // insert — вставити рядок з його id з бекапу, якщо той вільний, інакше з
-// новим, і запамʼятати заміну. tmpl має два %s: місце для «id,» у переліку
+// новим, і запамʼятати, під яким він ліг. tmpl має два %s: місце для «id,» у переліку
 // колонок і для «?,» у VALUES. Назва таблиці стоїть у самому tmpl, а не
 // підставляється, — щоб сторож звуження (scope_guard_test.go) бачив і
 // таблицю, і portfolio_id в одному літералі.
@@ -1359,7 +1359,11 @@ func (m idMaps) insert(ctx context.Context, tx *sql.Tx, table string, id int64, 
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE id=?`, id).Scan(&taken); err != nil {
 		return err
 	}
+	if m[table] == nil {
+		m[table] = map[int64]int64{}
+	}
 	if taken == 0 {
+		m[table][id] = id
 		_, err := tx.ExecContext(ctx, fmt.Sprintf(tmpl, "id,", "?,"), append([]any{id}, args...)...)
 		return err
 	}
@@ -1370,9 +1374,6 @@ func (m idMaps) insert(ctx context.Context, tx *sql.Tx, table string, id int64, 
 	newID, err := res.LastInsertId()
 	if err != nil {
 		return err
-	}
-	if m[table] == nil {
-		m[table] = map[int64]int64{}
 	}
 	m[table][id] = newID
 	return nil
@@ -2009,14 +2010,16 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 	for _, d := range b.Decisions {
 		// op_id — «на що рішення перетворилось», і таблицю каже kind
 		// (0035). Перечіплюється за тією самою мапою, що й діти: інакше
-		// після перемапи журнал показував би чужий лот.
+		// після перемапи журнал показував би чужий лот. А давно видаленого лота
+		// в копії немає, і рішення лишається без нього (нуль): його старий id у
+		// новій установці дістався б чужому.
 		if err := ids.insert(ctx, tx, "decisions", d.ID,
 			`INSERT INTO decisions (%sportfolio_id,made_on,kind,ref,currency,amount,real_pct,
 			 rank_pos,top_label,top_real_pct,rank_mode,op_id,note)
 			 VALUES (%s?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.pid, d.MadeOn, d.Kind, d.Ref, d.Currency, d.Amount, d.RealPct,
 			d.RankPos, d.TopLabel, d.TopRealPct, d.RankMode,
-			ids.of(decisionOpTable[d.Kind], d.OpID), d.Note); err != nil {
+			ids[decisionOpTable[d.Kind]][d.OpID], d.Note); err != nil {
 			return fmt.Errorf("рішення %d: %w", d.ID, err)
 		}
 	}
