@@ -85,18 +85,16 @@ func planFlowFromReq(req planFlowReq) (store.PlanFlow, error) {
 	if amt <= 0 {
 		return out, errors.New("сума потоку має бути > 0")
 	}
-	from, err := domain.ParseDate(req.FromDate)
+	from, err := dateOf("дата початку", req.FromDate)
 	if err != nil {
-		return out, fmt.Errorf("дата початку: %w", err)
+		return out, err
 	}
-	var until domain.Date
-	if strings.TrimSpace(req.UntilDate) != "" {
-		if until, err = domain.ParseDate(req.UntilDate); err != nil {
-			return out, fmt.Errorf("дата завершення: %w", err)
-		}
-		if from.After(until) {
-			return out, errors.New("дата завершення має бути не раніше початку")
-		}
+	until, err := optDate("дата завершення", req.UntilDate)
+	if err != nil {
+		return out, err
+	}
+	if until != "" && from.After(until) {
+		return out, errors.New("дата завершення має бути не раніше початку")
 	}
 	growth := int64(0)
 	if strings.TrimSpace(req.GrowthPct) != "" {
@@ -404,9 +402,9 @@ func bpOrUnset(s string) (int64, error) {
 
 func planActionFromReq(req planActionReq) (store.PlanAction, error) {
 	var out store.PlanAction
-	d, err := domain.ParseDate(req.Date)
+	d, err := dateOf("дата", req.Date)
 	if err != nil {
-		return out, fmt.Errorf("дата: %w", err)
+		return out, err
 	}
 	out = store.PlanAction{Date: d, Type: req.Type, USDBP: -1, EURBP: -1, Name: strings.TrimSpace(req.Name), Note: req.Note}
 	switch req.Type {

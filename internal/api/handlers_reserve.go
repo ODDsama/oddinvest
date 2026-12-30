@@ -105,14 +105,9 @@ func (s *Server) reserveLoanFromReq(ctx context.Context, req reserveReq, opID in
 	if l.RateBP < 0 {
 		return l, errors.New("ставка позики не може бути відʼємною")
 	}
-	if txt := strings.TrimSpace(req.LoanDue); txt != "" {
-		d, err := domain.ParseDate(txt)
-		if err != nil {
-			return l, err
-		}
-		l.DueDate = string(d)
-	}
-	return l, nil
+	due, err := optDate("дата повернення", req.LoanDue)
+	l.DueDate = string(due)
+	return l, err
 }
 
 // fromReserveReq — місце готівки резерву (reserve.holdings), з якого взято

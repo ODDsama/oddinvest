@@ -59,17 +59,38 @@ func (d doubts) ask(r *http.Request) error {
 // notFuture — запис про те, що вже сталось. Завтрашній рух ліг би в капітал
 // сьогодні, а завтрашня ціна перебивала б кожну справжню, доки її не знайдуть.
 // what — «дата …», тобто жіночий рід.
-//
-// Знизу теж є межа: «26», набране в полі року, браузер надсилає як 0026, і від
-// такої дати зникала дохідність, а стрічка малювалась за дві тисячі років.
 func notFuture(what string, d, today domain.Date) error {
 	if d.After(today) {
 		return engine.BadRequestf("%s ще не настала: %s", what, d)
 	}
+	return saneYear(what, d)
+}
+
+// saneYear — нижня межа дати, одна на минуле й майбутнє: «26», набране в полі року,
+// браузер надсилає як 0026. Від такої дати зникала дохідність, стрічка малювалась за
+// дві тисячі років, а розстрочка чи плановий дохід тягнулись звідти щомісяця.
+func saneYear(what string, d domain.Date) error {
 	if d.Before("2000-01-01") {
 		return engine.BadRequestf("%s: %s — перевір рік", what, d)
 	}
 	return nil
+}
+
+// dateOf — дата із запиту, яка може бути й попереду: строк, дедлайн, початок потоку.
+func dateOf(what, s string) (domain.Date, error) {
+	d, err := domain.ParseDate(strings.TrimSpace(s))
+	if err != nil {
+		return d, fmt.Errorf("%s: %w", what, err)
+	}
+	return d, saneYear(what, d)
+}
+
+// optDate — те саме для поля, яке законно лишити порожнім.
+func optDate(what, s string) (domain.Date, error) {
+	if strings.TrimSpace(s) == "" {
+		return "", nil
+	}
+	return dateOf(what, s)
 }
 
 // pastDate — дата із запиту, що проходить notFuture.

@@ -161,16 +161,15 @@ func debtFromReq(req debtReq, was domain.Debt) (domain.Debt, error) {
 	for _, f := range []struct {
 		raw string
 		dst *domain.Date
+		lbl string
 	}{
-		{req.FirstPaymentDate, &d.FirstPaymentDate},
-		{req.ExitBy, &d.ExitBy},
-		{req.OpenedDate, &d.OpenedDate},
-		{req.ClosedDate, &d.ClosedDate},
+		{req.FirstPaymentDate, &d.FirstPaymentDate, "дата першого платежу"},
+		{req.ExitBy, &d.ExitBy, "дата виходу в нуль"},
+		{req.OpenedDate, &d.OpenedDate, "дата відкриття"},
+		{req.ClosedDate, &d.ClosedDate, "дата погашення"},
 	} {
-		if v := strings.TrimSpace(f.raw); v != "" {
-			if *f.dst, err = domain.ParseDate(v); err != nil {
-				return domain.Debt{}, err
-			}
+		if *f.dst, err = optDate(f.lbl, f.raw); err != nil {
+			return domain.Debt{}, err
 		}
 	}
 
@@ -469,7 +468,7 @@ func debtOpFromReq(req debtOpReq, debt domain.Debt) (domain.DebtOp, error) {
 	}
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = dateOf("дата руху", req.Date); err != nil {
 			return domain.DebtOp{}, err
 		}
 	}
@@ -640,7 +639,7 @@ func debtMarkFromReq(req debtMarkReq, cur string) (domain.DebtMark, error) {
 	}
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = dateOf("дата звірки", req.Date); err != nil {
 			return domain.DebtMark{}, err
 		}
 	}

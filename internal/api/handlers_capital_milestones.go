@@ -43,10 +43,8 @@ func capitalMilestoneFromReq(r *http.Request) (store.CapitalMilestone, error) {
 		return store.CapitalMilestone{}, errors.New("сума проміжної цілі має бути більшою за нуль")
 	}
 	m := store.CapitalMilestone{Name: strings.TrimSpace(req.Name), Amount: minor, Currency: cur}
-	if d := strings.TrimSpace(req.DueDate); d != "" {
-		if m.DueDate, err = domain.ParseDate(d); err != nil {
-			return store.CapitalMilestone{}, err
-		}
+	if m.DueDate, err = optDate("дата проміжної цілі", req.DueDate); err != nil {
+		return store.CapitalMilestone{}, err
 	}
 	return m, nil
 }

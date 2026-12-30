@@ -68,18 +68,13 @@ func goalFromReq(req goalReq) (store.Goal, error) {
 		Name: name, TargetAmount: minor, Currency: cur,
 		Place: strings.TrimSpace(req.Place), Note: req.Note,
 	}
-	// Порожня дата ЗАКОННА в обох полях, і саме тому вони не йдуть у
-	// ParseDate беззастережно: ціль без дедлайну нікуди не поспішає, а
+	// Порожня дата ЗАКОННА в обох полях: ціль без дедлайну нікуди не поспішає, а
 	// незакрита ціль не має дати закриття.
-	if d := strings.TrimSpace(req.DueDate); d != "" {
-		if g.DueDate, err = domain.ParseDate(d); err != nil {
-			return store.Goal{}, err
-		}
+	if g.DueDate, err = optDate("дата цілі", req.DueDate); err != nil {
+		return store.Goal{}, err
 	}
-	if d := strings.TrimSpace(req.DoneDate); d != "" {
-		if g.DoneDate, err = domain.ParseDate(d); err != nil {
-			return store.Goal{}, err
-		}
+	if g.DoneDate, err = optDate("дата закриття", req.DoneDate); err != nil {
+		return store.Goal{}, err
 	}
 	if p := strings.TrimSpace(req.Priority); p != "" {
 		n, perr := strconv.ParseInt(p, 10, 64)

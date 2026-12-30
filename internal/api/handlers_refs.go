@@ -146,11 +146,21 @@ func (s *Server) handleUpdateFundCatalog(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("податок при виході: %w", err))
 		return
 	}
+	closes, err := optDate("дата закриття фонду", req.CloseDate)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	buyUntil, err := optDate("остання дата купівлі", req.BuyUntil)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.RenameFund(r.Context(), id, store.Fund{
 		Name: req.Name, Currency: req.Currency,
 		ExpectedYieldBP: bp, ExpectedYieldCur: req.ExpectedYieldCurrency,
 		PayoutDay: req.PayoutDay, Kind: req.Kind,
-		CloseDate: req.CloseDate, BuyUntil: req.BuyUntil,
+		CloseDate: string(closes), BuyUntil: string(buyUntil),
 		IncomeTaxBP: taxBP, YieldSimpleYears: req.YieldSimpleYears,
 		ExitTaxBP: exitBP,
 	}); err != nil {

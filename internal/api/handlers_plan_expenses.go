@@ -63,15 +63,12 @@ func planExpenseFromReq(req planExpenseReq) (domain.PlanExpense, error) {
 		Name: name, Amount: minor, Currency: cur,
 		Place: strings.TrimSpace(req.Place), Note: req.Note,
 	}
-	if e.DueDate, err = domain.ParseDate(strings.TrimSpace(req.DueDate)); err != nil {
-		return domain.PlanExpense{}, fmt.Errorf("дата витрати: %w", err)
+	if e.DueDate, err = dateOf("дата витрати", req.DueDate); err != nil {
+		return domain.PlanExpense{}, err
 	}
-	// Порожня дата сплати ЗАКОННА, і саме тому не йде в ParseDate
-	// беззастережно: щойно заведена витрата ще нікому не сплачена.
-	if d := strings.TrimSpace(req.PaidDate); d != "" {
-		if e.PaidDate, err = domain.ParseDate(d); err != nil {
-			return domain.PlanExpense{}, fmt.Errorf("дата сплати: %w", err)
-		}
+	// Порожня дата сплати ЗАКОННА: щойно заведена витрата ще нікому не сплачена.
+	if e.PaidDate, err = optDate("дата сплати", req.PaidDate); err != nil {
+		return domain.PlanExpense{}, err
 	}
 	// Контур перевіряється ТУТ, а не лише CHECK-ом у базі: причина мусить
 	// бути текстом. Цей набір читає арифметика — описка перекинула б гроші

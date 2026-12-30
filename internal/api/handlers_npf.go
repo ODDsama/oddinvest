@@ -88,6 +88,10 @@ func npfAccountFromReq(req npfAccountReq) (domain.NPFAccount, error) {
 			return out, err
 		}
 	}
+	access, err := optDate("дата доступу", req.AccessDate)
+	if err != nil {
+		return out, err
+	}
 	exp, err := pctToBP(req.ExpectedYieldPct)
 	if err != nil {
 		return out, fmt.Errorf("дохідність: %w", err)
@@ -106,7 +110,7 @@ func npfAccountFromReq(req npfAccountReq) (domain.NPFAccount, error) {
 		Name: req.Name, Administrator: req.Administrator, Currency: cur,
 		Nav: nav, NavDate: domain.Date(req.NavDate),
 		ExpectedYieldBP: exp, YieldSimpleYears: req.YieldSimpleYears,
-		AccessDate: domain.Date(req.AccessDate), IncomeTaxBP: tax,
+		AccessDate: access, IncomeTaxBP: tax,
 		ContribDay:  req.ContribDay,
 		PayoutYears: req.PayoutYears, PayoutFreq: req.PayoutFreq,
 		Note: note,

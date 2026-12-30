@@ -52,6 +52,10 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if _, err := optDate("дата мети", req["goal_date"]); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	cur, err := s.st.AllSettings(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

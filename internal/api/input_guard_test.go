@@ -175,6 +175,38 @@ func TestImpossibleInputRejected(t *testing.T) {
 	}
 }
 
+// «26», набране в полі року, браузер надсилає як 0026. Минулу дату тримає notFuture, а
+// строки, дедлайни й початки потоків бувають і попереду — межа знизу в них та сама.
+func TestYearNeedsCentury(t *testing.T) {
+	srv, _ := guardServer(t)
+	if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", "debts",
+		`{"name":"Картка","kind":"card","limit_amount":"10000","statement_day":"1","apr_pct":"48"}`}); code != http.StatusCreated {
+		t.Fatalf("картка: %d %s", code, text)
+	}
+	for _, c := range []guardCase{
+		{"розстрочка 0026 року", "POST", "debts", `{"name":"Холодильник","kind":"installment","original_amount":"12000","payments_total":"12","first_payment_date":"0026-12-01"}`},
+		{"картка 0026 року", "POST", "debts", `{"name":"Картка","kind":"card","limit_amount":"10000","statement_day":"1","apr_pct":"48","exit_by":"0027-06-01"}`},
+		{"рух боргу 0026 року", "POST", "debt-ops", `{"debt_id":"1","date":"0026-12-01","kind":"payment","amount":"100"}`},
+		{"звірка 0026 року", "POST", "debt-marks", `{"debt_id":"1","date":"0026-12-01","balance":"-100"}`},
+		{"ціль на 0027 рік", "POST", "goals", `{"name":"Авто","amount":"1000","due_date":"0027-06-01"}`},
+		{"закрита ціль 0026 року", "PUT", "goals/1", `{"name":"Авто","amount":"1000","done_date":"0026-12-01"}`},
+		{"проміжна ціль на 0027 рік", "POST", "capital-milestones", `{"amount":"1000","due_date":"0027-06-01"}`},
+		{"дохід із 0026 року", "POST", "plan/flows", `{"name":"Зарплата","kind":"income","amount":"1000","cadence":"month","from_date":"0026-12-01"}`},
+		{"дохід до 0027 року", "POST", "plan/flows", `{"name":"Зарплата","kind":"income","amount":"1000","cadence":"month","from_date":"@0","until_date":"0027-06-01"}`},
+		{"витрата 0026 року", "POST", "plan/expenses", `{"name":"Котел","amount":"1000","due_date":"0026-12-01"}`},
+		{"сплачено 0026 року", "POST", "plan/expenses", `{"name":"Котел","amount":"1000","due_date":"@0","paid_date":"0026-12-01"}`},
+		{"рішення плану 0027 року", "POST", "plan/actions", `{"type":"set_shares","date":"0027-06-01","usd_share_pct":"10"}`},
+		{"позика до 0027 року", "POST", "reserve", `{"date":"@0","amount":"-1","loan":true,"loan_due":"0027-06-01"}`},
+		{"фонд закрився 0027 року", "PUT", "fund-catalog/1", `{"name":"Фонд","close_date":"0027-06-01"}`},
+		{"НПФ із 0051 року", "PUT", "npf-accounts/1", `{"name":"НПФ","access_date":"0051-06-01"}`},
+		{"мета на 0035 рік", "PUT", "settings", `{"goal_date":"0035-06-01"}`},
+	} {
+		if code, text, ask := guardReply(t, srv.URL, c); code != http.StatusBadRequest || ask || !strings.Contains(text, "перевір рік") {
+			t.Errorf("%s: %d %s", c.name, code, text)
+		}
+	}
+}
+
 // Схоже на одруку — перепитати, і згода записує те саме тіло.
 func TestSuspiciousInputAsks(t *testing.T) {
 	srv, _ := guardServer(t)
