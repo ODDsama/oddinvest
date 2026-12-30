@@ -63,6 +63,9 @@ type HistoryMove struct {
 	day   domain.Date
 	minor int64
 	value int64
+	// moved — нога переведення лота в резерв (instrFlow.Moved): для самої
+	// позиції це внесок чи вихід, а для портфеля цілком — ні те, ні інше.
+	moved bool
 }
 
 // HistoryPoint — стан на кінець дня.
@@ -285,7 +288,7 @@ func historyMoves(in flowInputs) ([]HistoryMove, error) {
 			kind = moveRemoved
 		}
 		out = append(out, HistoryMove{day: f.Date, Kind: kind, Label: f.Label,
-			minor: amount, Currency: f.Currency})
+			minor: amount, Currency: f.Currency, moved: f.Moved})
 	}
 	return out, nil
 }

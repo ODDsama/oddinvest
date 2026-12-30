@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"maps"
 	"math"
 	"slices"
 	"testing"
@@ -328,6 +329,22 @@ func TestReserveBondMovedLater(t *testing.T) {
 	}
 	if sum.Income != 800_00 || sum.Own() != 10_105_00-3_000_00-800_00 {
 		t.Errorf("рух грошей: дохід %d, своїх %d — переведення порахувалось грошима", sum.Income, sum.Own())
+	}
+	// «Машина часу» каже те саме: повернулось лише продане, а переведення —
+	// одна подія, а не вихід із паперу поруч із внеском у резерв.
+	line, err := e.Timeline(ctx, time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := map[string]int64{}
+	for _, p := range line.Points[:line.Today+1] {
+		for _, ev := range p.Events {
+			events[ev.Kind+" "+ev.Label] += ev.Amount.Minor()
+		}
+	}
+	if want := map[string]int64{"added " + lot.ISIN: 10_105_00, "payout " + lot.ISIN: 800_00,
+		"removed " + lot.ISIN: 3_000_00, "moved " + lot.ISIN: sum.Moved}; !maps.Equal(events, want) {
+		t.Errorf("події стрічки %v, чекали %v", events, want)
 	}
 	rows, err := journalRecords(src, nil)
 	if err != nil {
