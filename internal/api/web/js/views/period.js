@@ -80,7 +80,7 @@ function needText(p) {
   const n = p.need;
   if (!n) return esc(p.need_note || "");
   const need = `${fmtUAH(n.need_uah)}/міс`;
-  if (n.gap_only) return `тоді до мети бракувало понад план ${need}; скільки треба всього, ще не записувалось`;
+  if (n.gap_only) return `тоді до мети бракувало ${need}, коли план доходу вже враховано; скільки треба всього, ще не записувалось`;
   if (!n.need_uah) return "вносити на мету вже не було потреби";
   if (n.plan_enough && n.done_pct < 100) return `план тоді сам виводив на мету (треба ${need})`;
   return `в інструменти — ${n.done_pct}% від потрібного на мету: ${need}`;
