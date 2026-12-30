@@ -370,6 +370,13 @@ for (const f of texts) {
   }
 }
 
+// Заголовок картки, до якого веде посилання, мусить стати вгорі екрана: читають
+// те, що під ним. Без запасу знизу він ставав посередині, як «Податок за рік».
+const lifted = (readFileSync("internal/api/web/css/base.css", "utf8").match(/([^{}]*)\{\s*scroll-margin-bottom/) || ["", ""])[1];
+for (const [key, sel] of Object.entries(ANCHORS)) {
+  if (/^#(?!.*Form$)/.test(sel) && !lifted.includes(sel)) bad.push(`якір  ${key} → ${sel}  — стане посеред екрана: додай до scroll-margin-bottom у base.css`);
+}
+
 // ---------------------------------------------------------------------
 // 9. Довідки «i»
 // ---------------------------------------------------------------------
