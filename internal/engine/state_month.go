@@ -235,15 +235,9 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// СУМОЮ, а не «темп мінус відкладене»: інакше ремонт, оплачений із
 	// резерву, чи куплене авто забирали б внески в папери, яких не чіпали.
 	// Темп при цьому буває й меншим за неї — тоді резерв або цілі меншають.
-	first := today
+	inWindow, first := paceMoves(externalMovesFrom(flows, src), today)
 	var totalUAH, investUAH int64
-	for _, m := range externalMovesFrom(flows, src) {
-		if n := domain.DaysBetween(m.Date, today); n < 0 || n > actualWindowDays {
-			continue
-		}
-		if m.Date.Before(first) {
-			first = m.Date
-		}
+	for _, m := range inWindow {
 		// Нетто: виплата, яку не перевклали, теж рух капіталу — інакше
 		// прогноз «За фактом» малював би дисципліну, якої немає.
 		if u, cerr := fx.ToUAH(money.New(m.Amount, m.Currency), rates); cerr == nil {
@@ -290,6 +284,42 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 		debtCoverUAH(src.debts, src.debtMarks, src.debtOps, rates, today, true),
 		reserveOwedInterestUAH(reserveLoans(src.reserveLoans, src.reserveOps, today, rates)))
 	return out, nil
+}
+
+// paceMoves — рухи, з яких міряється темп: ті, що потрапили у вікно, і день
+// найдавнішого з них.
+//
+// ПЕРЕВЕДЕНИЙ ЛОТ — ТЕ САМЕ, ЩО КУПЛЕНИЙ ОДРАЗУ В РЕЗЕРВ: обидві ноги
+// переведення стають днем і ціною купівлі (lotOrigin). Так вони гасять її
+// рівно й виходять із вікна разом із нею. За власним днем вони лишались у вікні
+// самі, і лот на 40 000 ₴, куплений пів року тому, читався щомісячним відпливом
+// із паперів: дата мети від'їжджала на роки в день, коли ніхто нічого не
+// записував.
+//
+// Продаж частини лота до переведення — звичайний вихід, як у будь-якого лота.
+func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first domain.Date) {
+	first = today
+	for _, m := range moves {
+		if m.Date.After(today) {
+			continue
+		}
+		if o := m.Origin; o.Date != "" {
+			m.Date = o.Date
+			if m.Amount < 0 {
+				m.Amount = -o.Cost
+			} else {
+				m.Amount = o.Cost
+			}
+		}
+		if domain.DaysBetween(m.Date, today) > actualWindowDays {
+			continue
+		}
+		if m.Date.Before(first) {
+			first = m.Date
+		}
+		in = append(in, m)
+	}
+	return in, first
 }
 
 // paceMonths — знаменник фактичного темпу: скільки МІСЯЦІВ фінансує

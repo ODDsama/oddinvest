@@ -9,6 +9,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
@@ -160,6 +161,87 @@ func TestTimelineMarksSitOnPortfolioLine(t *testing.T) {
 		got := line.Points[line.Today+m].Put.Major() - now.Put.Major()
 		if want := domain.RealContributed(0, doc.ActualMonthlyUAH.Major(), deval, m); math.Abs(got-want) > 1 {
 			t.Errorf("indexed=%v: за два роки внесено %.2f, а весь темп дає %.2f", indexed, got, want)
+		}
+	}
+}
+
+// Лот, переведений у резерв, для темпу — куплений одразу в резерв: у папери він
+// не додає нічого, доки його купівля у вікні, і не забирає нічого, коли вона з
+// вікна вийшла. Доти переведення лишалось у вікні саме: 183-го дня пара
+// гасилась, а 184-го, без жодного запису, темп у папери падав, і мета
+// від'їжджала на роки.
+//
+// Поруч — той самий портфель, у якому є лише штуки, продані до переведення: це
+// звичайний вихід. Продаж уже з резерву портфеля не стосується.
+func TestReserveTransferIsNotInvestPace(t *testing.T) {
+	ctx := context.Background()
+	const isin = "UA4000777777"
+	type fact struct {
+		invest, total state.Money
+		months, goal  int
+	}
+	build := func(qty, sold int64, moved bool) func(day int) fact {
+		st, e, today := paceSplitStore(t)
+		pay := func(days int, typ domain.PayType, v int64) domain.Payment {
+			return domain.Payment{ISIN: isin, PayDate: today.AddDays(days), Type: typ, PerBond: money.New(v, money.UAH)}
+		}
+		if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+			Bond: domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(360)},
+			Payments: []domain.Payment{pay(-185, domain.PayCoupon, 80_00), pay(-3, domain.PayCoupon, 80_00),
+				pay(180, domain.PayCoupon, 80_00), pay(360, domain.PayCoupon, 80_00), pay(360, domain.PayRedemption, 1000_00)},
+		}}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if qty > 0 {
+			lot := domain.Lot{ISIN: isin, Qty: qty, PricePerBond: money.New(1000_00, money.UAH),
+				BuyDate: today.AddDays(-actualWindowDays), Channel: "nord"}
+			if moved {
+				lot.IsReserve, lot.ReserveSince = true, today.AddDays(-10)
+			}
+			id, err := st.AddLot(ctx, lot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for days, n := range map[int]int64{-50: sold, -5: 5} {
+				if n == 0 || (days == -5 && !moved) {
+					continue
+				}
+				if _, err := st.AddSale(ctx, domain.Sale{LotID: id, SaleDate: today.AddDays(days), Qty: n,
+					CleanPerBond: money.New(1010_00, money.UAH), Accrued: money.New(0, money.UAH)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return func(day int) fact {
+			t.Helper()
+			doc, err := e.BuildState(ctx, time.Now().AddDate(0, 0, day))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := fact{invest: doc.ActualInvestMonthlyUAH, total: doc.ActualMonthlyUAH, months: doc.ActualMonths}
+			for _, r := range doc.Forecast.Rows {
+				if r.Key == "actual" {
+					f.goal = r.GoalMonths
+				}
+			}
+			if f.goal <= 0 {
+				t.Fatalf("мети за фактом немає — тест нічого не перевіряє: %+v", f)
+			}
+			return f
+		}
+	}
+	for _, sold := range []int64{0, 10} {
+		with, without := build(40+sold, sold, true), build(sold, sold, false)
+		// Купівля ще у вікні: 40 000 прийшли ззовні й лежать у резерві.
+		got, want := with(0), without(0)
+		if d := got.total.Major() - want.total.Major(); math.Abs(d-40_000/(actualWindowDays/30.44)) > 0.02 {
+			t.Errorf("продано %d: весь темп більший на %.2f", sold, d)
+		}
+		if want.total = got.total; got != want {
+			t.Errorf("продано %d, купівля у вікні: %+v, а без переведеного лота %+v", sold, got, want)
+		}
+		if got, want := with(1), without(1); got != want {
+			t.Errorf("продано %d, купівля вийшла з вікна: %+v, а без переведеного лота %+v", sold, got, want)
 		}
 	}
 }

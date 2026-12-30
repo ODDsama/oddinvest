@@ -58,6 +58,15 @@ type instrFlow struct {
 	// виручку продаж-ноги (domain.FundBuyNew). Читає «дохід без діла».
 	New   int64
 	Label string
+	// Origin — лише в ніг переведення лота в резерв (paceMoves).
+	Origin lotOrigin
+}
+
+// lotOrigin — якого дня й за скільки (мінорні, з комісією) куплено штуки, що
+// переходять у резерв.
+type lotOrigin struct {
+	Date domain.Date
+	Cost int64
 }
 
 // aside — гроші відкладено в резерв чи ціль. Їхні папери й вклади поза
@@ -110,14 +119,23 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 	// Лоти — ціна разом із комісією; продаж на вторинці — вихід (чиста
 	// ціна + НКД).
 	lotISIN := make(map[int64]string, len(in.lots))
+	bought := make(map[int64]lotOrigin, len(in.lots))
+	lotQty := make(map[int64]int64, len(in.lots))
 	for _, l := range in.lots {
 		lotISIN[l.ID] = l.ISIN
 		cost, cerr := domain.LotCost(l)
 		if cerr != nil {
 			return nil, cerr
 		}
+		bought[l.ID], lotQty[l.ID] = lotOrigin{l.BuyDate, cost.Amount()}, l.Qty
 		add(instrFlow{Instr: "bond", Date: l.BuyDate, Amount: -cost.Amount(), Currency: cost.Currency().Code,
 			Kind: flowPurchase, New: cost.Amount(), Label: l.ISIN})
+	}
+	// Портфельна половина переведеного лота має відʼємний id (takeReserveLots).
+	origin := func(lotID, qty int64) lotOrigin {
+		o := bought[lotID]
+		o.Cost = o.Cost * qty / max(lotQty[lotID], 1)
+		return o
 	}
 	// Папери резерву: зайшло лише те, що понад пул, а виплати й продаж у
 	// пулі й лишаються — те саме правило, що у вкладів резерву нижче.
@@ -132,7 +150,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			if l.ReserveSince != "" {
 				// Переведений лот нових грошей не взяв: поруч стоїть рівний
 				// йому вихід із портфеля.
-				f.New, f.Label = 0, "переведено в резерв "+l.ISIN
+				f.New, f.Label, f.Origin = 0, "переведено в резерв "+l.ISIN, origin(-l.ID, l.Qty)
 			}
 			add(f)
 		}
@@ -145,12 +163,12 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if serr != nil {
 			return nil, serr
 		}
-		label := "продаж "
+		label, from := "продаж ", lotOrigin{}
 		if sl.LotID < 0 && sl.ID == 0 {
-			label = "переведено в резерв "
+			label, from = "переведено в резерв ", origin(sl.LotID, sl.Qty)
 		}
 		add(instrFlow{Instr: "bond", Date: sl.SaleDate, Amount: proceeds.Amount(), Currency: proceeds.Currency().Code,
-			Kind: flowExit, Label: label + lotISIN[sl.LotID]})
+			Kind: flowExit, Origin: from, Label: label + lotISIN[sl.LotID]})
 	}
 
 	// Фонди. Купівля — повна сума: ноги конвертації йдуть покупкою з

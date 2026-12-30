@@ -34,6 +34,8 @@ type moneyMove struct {
 	// Aside — рух у резерв чи ціль (instrFlow.aside і їхні журнали): капітал
 	// від нього росте, а портфель ні.
 	Aside bool
+	// Origin — instrFlow.Origin: рух переводить у резерв уже куплений лот.
+	Origin lotOrigin
 }
 
 // flowInputsOf — вхід журналу інструментів із уже прочитаних джерел.
@@ -54,7 +56,8 @@ func flowInputsOf(src *sources, today domain.Date) (flowInputs, error) {
 func instrumentMoves(flows []instrFlow) []moneyMove {
 	out := make([]moneyMove, 0, len(flows))
 	for _, f := range flows {
-		out = append(out, moneyMove{Date: f.Date, Amount: -f.Amount, Currency: f.Currency, Aside: f.aside()})
+		out = append(out, moneyMove{Date: f.Date, Amount: -f.Amount, Currency: f.Currency,
+			Aside: f.aside(), Origin: f.Origin})
 	}
 	return out
 }

@@ -570,20 +570,10 @@ func kindPath(lead []domain.SeriesPoint, in projectionInput, strategy []OutlookS
 }
 
 // paceSpanMonths — на скільки місяців поділено суму у вікні темпу.
-// Близнюк блоку в buildMonth (state_month.go): той самий відбір і той
-// самий paceMonths, лише без суми.
+// Близнюк блоку в buildMonth (state_month.go), лише без суми.
 func paceSpanMonths(moves []moneyMove, today domain.Date) int {
-	first, seen := today, false
-	for _, m := range moves {
-		if n := domain.DaysBetween(m.Date, today); n < 0 || n > actualWindowDays {
-			continue
-		}
-		seen = true
-		if m.Date.Before(first) {
-			first = m.Date
-		}
-	}
-	if !seen {
+	in, first := paceMoves(moves, today)
+	if len(in) == 0 {
 		return 0
 	}
 	return int(paceMonths(first, today) + 0.5)
