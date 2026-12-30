@@ -226,6 +226,10 @@ func TestUnconfirmedCountsRedemptionWithCouponOnce(t *testing.T) {
 	if !ok || got.Title != "1 виплата без відмітки" {
 		t.Errorf("задача %q, чекали «1 виплата без відмітки»", got.Title)
 	}
+	// Задача не лякає: числа ці гроші вже мають, відмітка — лише звірка.
+	if !strings.Contains(got.Why, "На числа відмітка не впливає") {
+		t.Errorf("задача не каже, що відмітка — лише звірка: %q", got.Why)
+	}
 }
 
 // Розірвання вкладу не ховає виплат, яких іще не звірено: календар показує їх без
@@ -396,7 +400,7 @@ func TestCardOverspendTextInMinus(t *testing.T) {
 		return ""
 	}
 
-	got := overspend(-3_770_00, 0, "2026-12-31")
+	got := overspend(-5_400_00, 0, "2026-12-31")
 	if strings.Contains(got, "Витратиш") || strings.Contains(got, "за випискою") ||
 		!strings.Contains(got, "Своїх грошей на картці немає") ||
 		!strings.Contains(got, "1 000,00 ₴ частинами розстрочок") {
@@ -404,12 +408,12 @@ func TestCardOverspendTextInMinus(t *testing.T) {
 	}
 	// Прострочена виписка: частини спишуться до НАСТУПНОЇ дати, а «вчасно»
 	// вже запізно радити.
-	got = overspend(-3_770_00, 3_770_00, "2026-12-31")
+	got = overspend(-5_400_00, 5_400_00, "2026-12-31")
 	if !strings.Contains(got, "до 2027-01-30") || strings.Contains(got, "вчасно") {
 		t.Errorf("мінус із простроченою випискою: %q", got)
 	}
 	// У плюсі застереження лишається: саме заради нього задача й існує.
-	if got = overspend(2_000_00, 3_690_00, "2026-12-29"); !strings.Contains(got, "Витратиш ці гроші") {
+	if got = overspend(2_000_00, 4_873_00, "2026-12-29"); !strings.Contains(got, "Витратиш ці гроші") {
 		t.Errorf("плюс, менший за виписку: %q", got)
 	}
 }
