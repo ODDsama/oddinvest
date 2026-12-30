@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -863,6 +864,13 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 	if derr != nil {
 		return nil, derr
 	}
+	arrived, aerr := e.Arrived(ctx, today)
+	if aerr != nil {
+		return nil, aerr
+	}
+	// Вклад, що вже повернувся, — не місце для грошей: розкладка, відкрита одразу
+	// після «Отримано», радила покласти їх назад у нього ж.
+	deps = slices.DeleteFunc(deps, func(d domain.Deposit) bool { return !depositHeld(d, arrived, today) })
 	// Скільки вже стоїть у вкладах КОЖНОЇ валюти, у самій валюті.
 	// Порівнюється з транзитом цієї ж валюти: доки менше — вклад іще про
 	// наступний папір, щойно більше — черга своє відстояла.
@@ -876,7 +884,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 	// справжню — саме тим коштом, що подушка й папір це різні гроші.
 	depByCur := map[string]float64{}
 	for _, d := range deps {
-		if d.Active(today) && !d.Earmarked() {
+		if !d.Earmarked() {
 			depByCur[d.Currency] += float64(d.BalanceAt(today)) / 100
 		}
 	}
@@ -897,7 +905,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		// в якій саме формі, каже драбина доступу, а не цей перелік.
 		// Цільові вклади (0062) виходять звідси з того самого доводу й
 		// поповнюються своєю стелею goals_fill_share_pct.
-		if !d.Replenishable || d.Earmarked() || !d.Active(today) || d.Principal <= 0 {
+		if !d.Replenishable || d.Earmarked() || d.Principal <= 0 {
 			continue
 		}
 		c := d.Currency

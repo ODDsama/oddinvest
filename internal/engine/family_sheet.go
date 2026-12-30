@@ -223,7 +223,7 @@ func buildFamilySheet(src *sources, today domain.Date) (*FamilySheet, error) {
 	}
 
 	for _, d := range src.termDeposits {
-		if !d.Active(today) || arrived(d.SyntheticISIN(), d.MaturityDate) {
+		if !depositHeld(d, arrived, today) {
 			continue
 		}
 		it := FamilyItem{Kind: "deposit", Until: d.MaturityDate,

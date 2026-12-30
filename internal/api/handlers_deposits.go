@@ -352,6 +352,16 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 	if err := topupFits(dep, d); err != nil {
 		return domain.DepositTopup{}, nil, http.StatusBadRequest, err
 	}
+	// Повернувся — отже, поповнювати нічого: докладене того дня чи пізніше стало б
+	// тілом, що вже прийшло, і змінило б ту суму заднім числом.
+	arrived, err := s.Arrived(r.Context(), domain.NewDate(time.Now()))
+	if err != nil {
+		return domain.DepositTopup{}, nil, http.StatusInternalServerError, err
+	}
+	if back := dep.Returned(); dep.ClosedDate == "" && arrived(dep.SyntheticISIN(), dep.MaturityDate) && !d.Before(back) {
+		return domain.DepositTopup{}, nil, http.StatusBadRequest,
+			engine.BadRequestf("поповнення від %s: вклад уже повернувся %s. Відкрий новий або зніми з погашення «Отримано»", d, back)
+	}
 	amt, err := domain.ParseDecimalToMinor(req.Amount, dep.Currency)
 	if err != nil {
 		return domain.DepositTopup{}, nil, http.StatusBadRequest, fmt.Errorf("сума: %w", err)

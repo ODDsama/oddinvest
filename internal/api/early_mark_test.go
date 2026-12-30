@@ -80,3 +80,46 @@ func TestCloseAfterEarlyInterestAsksNothing(t *testing.T) {
 		t.Errorf("розірвання: %d %s", resp.StatusCode, b)
 	}
 }
+
+// Вклад повернувся, і це відмічено — у день строку чи раніше. Класти в нього більше
+// нема куди: порад його поповнити немає, і поповнення тим днем не записується. А
+// забуте, датоване до повернення, — можна.
+func TestReturnedDepositTakesNoMoney(t *testing.T) {
+	today := domain.NewDate(time.Now())
+	for name, due := range map[string]domain.Date{"у день строку": today, "раніше за строк": today.AddDays(3)} {
+		srv, _ := testServer(t)
+		if resp, b := do(t, "POST", srv.URL+"/api/term-deposits", fmt.Sprintf(
+			`{"bank":"ПРУТ","principal":"50000","rate_pct":"30","open_date":%q,"maturity_date":%q,"replenishable":true}`,
+			today.AddDays(-90), due)); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("вклад: %d %s", resp.StatusCode, b)
+		}
+		advised := func() bool {
+			t.Helper()
+			_, b := do(t, "GET", srv.URL+"/api/reinvest", "")
+			return strings.Contains(b, `"kind":"deposit"`)
+		}
+		topup := func(on domain.Date) (int, string) {
+			t.Helper()
+			resp, b := do(t, "POST", srv.URL+"/api/term-deposits/1/topups", fmt.Sprintf(`{"date":%q,"amount":"1000"}`, on))
+			return resp.StatusCode, b
+		}
+		if !advised() {
+			t.Fatalf("%s: діючий вклад мав бути в порадах", name)
+		}
+		if code, b := topup(today); code != http.StatusCreated {
+			t.Errorf("%s: діючий вклад поповнення не прийняв: %d %s", name, code, b)
+		}
+		if code, b := markPayment(t, srv.URL, "deposit:1", due); code != http.StatusNoContent {
+			t.Fatalf("%s: позначка: %d %s", name, code, b)
+		}
+		if advised() {
+			t.Errorf("%s: помічник радить поповнити вклад, який щойно повернувся", name)
+		}
+		if code, b := topup(today); code != http.StatusBadRequest || !strings.Contains(b, "вклад уже повернувся") {
+			t.Errorf("%s: поповнення вкладу, якого вже немає: %d %s", name, code, b)
+		}
+		if code, b := topup(today.AddDays(-1)); code != http.StatusCreated {
+			t.Errorf("%s: забуте поповнення до повернення: %d %s", name, code, b)
+		}
+	}
+}
