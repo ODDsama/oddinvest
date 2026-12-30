@@ -33,6 +33,11 @@
 //   Дзеркального боку («а якби гривня зміцнилась»). Питання не ставилось,
 //   а показаний поруч він читався б як половина поради.
 //
+//   Дати, коли дохід покриє життя. Витрати, задані в гривні, від шоку тут не
+//   дорожчають (ціни модель не рухає), а доларові купони дорожчають, і рядок
+//   обіцяв би, що після падіння гривні життя покриється РАНІШЕ. Про те, що
+//   справді змінилось на шляху до мети, каже «Бракує до мети».
+//
 // ЧОМУ ВІКНО ЗАПАМʼЯТОВУЄТЬСЯ В LOCALSTORAGE. Той самий прийом і той
 // самий довід, що в «Ціні моїх рішень» (rivals.js): це не частина плану
 // й не політика, а зручність читача на цьому пристрої. У базі йому місця
@@ -43,7 +48,7 @@ import { esc, uah2 as fmtUAH } from "../format.js";
 import { currency, BOOK, ALT } from "../currency.js";
 import { empty } from "../components.js";
 import { infoBtn } from "../info.js";
-import { delta, dateDelta, targetTail } from "./impact.js";
+import { delta, targetTail } from "./impact.js";
 import { contribTriad } from "../contrib.js";
 import { pref, wirePrefs } from "../uistate.js";
 
@@ -122,7 +127,6 @@ function consequences(ctx, after) {
   const before = ctx.summary || {};
   const st = before.settings || {};
   const a = before.reserve || {}, b = after.reserve || {};
-  const indA = before.independence || {}, indB = after.independence || {};
   const debtA = before.debt || {}, debtB = after.debt || {};
 
   const goals = (after.goals || []).map((g) => {
@@ -151,7 +155,6 @@ function consequences(ctx, after) {
         ? "Борг гривневий, тож у гривнях він не рухається — рухається те, скільки він важить проти капіталу."
         : `Гривневий борг у ${currency() === ALT ? "доларах" : "євро"} меншає разом із гривнею: у гривнях він той самий.`}</div>`
     : ""}
-    ${indA.date || indB.date ? dateDelta("Точка незалежності", indA.date, indB.date) : ""}
     ${contribTriad(ctx).gap == null ? "" // без мети бракувати нема до чого
     : delta("Бракує до мети, на місяць", before.month_target_uah, after.month_target_uah, fmtUAH)}`;
 }

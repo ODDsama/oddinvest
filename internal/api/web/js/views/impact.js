@@ -1,5 +1,4 @@
-// Ідіома «зараз → стане»: три рядки, якими малюються наслідки будь-якої
-// гіпотези.
+// Ідіома «зараз → стане»: рядок, яким малюються наслідки будь-якої гіпотези.
 //
 // ЧОМУ ОКРЕМИЙ МОДУЛЬ. Вони народились у «Плані купівель» і жили там
 // доти, доки гіпотеза була одна. Щойн поруч став валютний шок — той
@@ -45,14 +44,3 @@ export function delta(label, now, will, fmt, tail = "") {
 // лише при *target > 0.
 export const targetTail = (t) =>
   !t ? "" : ` <span class="muted fine-xs">· ціль ${t}%</span>`;
-
-// dateDelta — те саме для дат.
-//
-// Дати порівнюються як РЯДКИ: обидві ISO, і Date тут дав би лише привід
-// думати про часовий пояс.
-export function dateDelta(label, now, will) {
-  const a = now || "—", b = will || "—";
-  const arrow = a === b ? `<span class="muted">без змін</span>` : `<b>${esc(b)}</b>`;
-  return `<div class="pv-row"><span>${esc(label)}</span>
-    <span><span class="muted">${esc(a)} →</span> ${arrow}</span></div>`;
-}

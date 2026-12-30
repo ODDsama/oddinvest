@@ -789,6 +789,9 @@ export function wireImport(ctx, main) {
 //
 // Таблиця — виписка (.ledger): дві колонки, підпис і сума; на всю ширину
 // main сума відʼїжджала б від статті на пів монітора.
+//
+// Кожної покупки окремо тут немає: сервер шле самі підсумки, а записи по одному
+// показує «Журнал».
 export function flowHTML(f) {
   if (!f) return "";
   // Рядки виписки — дані, а не розмітка: підпис і число з тим знаком, з яким
@@ -804,7 +807,6 @@ export function flowHTML(f) {
     { label: "= внесено в інструменти", uah: signed(f.contributed_uah) },
     f.outside_uah ? { label: "± у резерв і цілі", uah: signed(f.outside_uah, "+") } : null,
   ].filter(Boolean);
-  const detail = (f.rows || []).filter((r) => r.kind === "purchase" && r.uah < 0);
   return `<div class="card">
     <h2 class="h-row">Рух грошей ${infoBtn("cashflow")}</h2>
     <div class="note">${esc(f.from)} → ${esc(f.to)}</div>
@@ -819,21 +821,6 @@ export function flowHTML(f) {
     caption: `Рух грошей ${esc(f.from)} — ${esc(f.to)}: стаття й сума`,
     foot: [{ cell: "= своїх разом" }, { cell: signed(f.own_uah), num: true }],
   })}
-    ${detail.length ? `<details class="disclosure" data-fold="flowbuys">
-      <summary>Куди пішли<span class="hint">${detail.length} ${
-  plural(detail.length, "операція", "операції", "операцій")}</span></summary>
-      <div class="disclosure-body">${opsGrid({
-    head: false,
-    cls: "ledger",
-    cols: [
-      { key: "date", label: "Дата", cls: "muted", cell: (r) => esc(r.date) },
-      { key: "label", label: "Що", cell: (r) => esc(r.label) },
-      { key: "uah", label: "Сума", num: true, cell: (r) => fmtUAH(Math.abs(r.uah)) },
-    ],
-    rows: detail,
-    caption: "Куди пішли гроші: дата, операція, сума",
-  })}</div>
-    </details>` : ""}
   </div>`;
 }
 
