@@ -135,9 +135,10 @@ func TestRunway(t *testing.T) {
 	near(t, "цілі в капіталі — разом із вкладом", sum.GoalsUAH.Major(), 94_123.4)
 
 	// Перший місяць: витрати, вся заборгованість картки й прострочений котел.
-	near(t, "борг картки", doc.CardUAH.Major(), 7_000)
 	near(t, "борг січня", doc.Rows[0].DebtUAH.Major(), 7_000)
 	near(t, "котел", doc.Rows[0].PlannedUAH.Major(), 4_000)
+	near(t, "треба в січні", doc.Rows[0].NeedUAH.Major(), 31_000)
+	near(t, "треба в лютому", doc.Rows[1].NeedUAH.Major(), 20_000)
 	near(t, "лютий без боргу", doc.Rows[1].DebtUAH.Major()+doc.Rows[1].PlannedUAH.Major(), 0)
 	near(t, "погашення березня", doc.Rows[2].PayoutsUAH.Major(), 10_827.5)
 

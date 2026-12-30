@@ -83,7 +83,8 @@ type RunwayStep struct {
 // RunwayRow — один місяць.
 type RunwayRow struct {
 	Month string `json:"month"`
-	// SpendUAH + DebtUAH + PlannedUAH — скільки треба.
+	// NeedUAH — скільки треба: SpendUAH + DebtUAH + PlannedUAH.
+	NeedUAH    state.Money `json:"need_uah"`
 	SpendUAH   state.Money `json:"spend_uah"`
 	DebtUAH    state.Money `json:"debt_uah"`
 	PlannedUAH state.Money `json:"planned_uah"`
@@ -126,9 +127,8 @@ type RunwayDoc struct {
 	ShortMonth string `json:"short_month,omitempty"`
 
 	SpendUAH state.Money `json:"spend_uah"`
-	// CardUAH — пільговий борг карток, що лягає на перший місяць.
-	CardUAH state.Money `json:"card_uah,omitzero"`
-	// CashUAH — готівка подушки й цілей; ReachUAH — усе, що в черзі.
+	// CashUAH — резерв і готівка цілей, «Під рукою» в ліквідності; ReachUAH —
+	// усе, що в черзі.
 	CashUAH  state.Money `json:"cash_uah"`
 	ReachUAH state.Money `json:"reach_uah"`
 
@@ -239,8 +239,7 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 			card += runwayUAH(src.rates, debtOwed(src, d, today), d.Currency)
 		}
 	}
-	card = math.Max(0, card)
-	in.debt[0] += card
+	in.debt[0] += math.Max(0, card)
 
 	arrived := domain.Arrived(src.statuses, today)
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
@@ -278,9 +277,6 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 		}
 	}
 	out.SpendUAH = state.Major(spend, money.UAH)
-	if card > 0 {
-		out.CardUAH = state.Major(card, money.UAH)
-	}
 	out.CashUAH, out.ReachUAH = state.Major(cash, money.UAH), state.Major(reach, money.UAH)
 	out.Steps, out.Rows, out.Months = in.walk(today, spend)
 	out.Capped = out.Months == runwayMonths
@@ -496,7 +492,7 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 			taken += got
 		}
 
-		row := RunwayRow{Month: month,
+		row := RunwayRow{Month: month, NeedUAH: state.Major(need, money.UAH),
 			SpendUAH: state.Major(spend, money.UAH), DebtUAH: state.Major(in.debt[m], money.UAH),
 			PlannedUAH: state.Major(in.planned[m], money.UAH),
 			IncomeUAH:  state.Major(in.income[m], money.UAH),

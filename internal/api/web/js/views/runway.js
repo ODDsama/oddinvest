@@ -41,7 +41,7 @@ function picker(d) {
 }
 
 const STEP_NAME = {
-  reserve: () => "Резерв, доступний одразу",
+  reserve: () => "Резерв: готівка й папери",
   goals: () => "Відкладене під цілі",
   deposit: (s) => `Вклад${s.name ? " · " + esc(s.name) : ""}`,
   fund: (s) => `Фонд · ${esc(s.name)}`,
@@ -116,22 +116,31 @@ function months(d) {
   }));
 }
 
+/** Перший місяць дорожчий за звичайний: на нього лягають борг картки й усе
+ *  прострочене. Без цього рядка «менше місяця» стояло б поруч із сумою, якої
+ *  на місяць начебто вистачає. */
+function firstMonth(d) {
+  const r = d.rows[0];
+  const more = [r.debt_uah && `борги ${uah0(r.debt_uah)}`, r.planned_uah && `заплановане ${uah0(r.planned_uah)}`]
+    .filter(Boolean).map((t) => `<span class="need-sum">${t}</span>`);
+  return more.length && `${monthYear(r.month)} — ${uah0(r.need_uah)}, бо ще ${more.join(" і ")}`;
+}
+
 export function runwayCard(d) {
   if (!d) return `<div class="card"><h2>${TITLE}</h2>${empty("", "Бекенд не віддав розрахунок.")}</div>`;
   if (!d.known) {
     return needsSetting(TITLE, "Запас міряється місяцями життя, тож спершу задай «місячні витрати».",
       routeFor("policy/money/main"));
   }
-  const sub = (t) => `<div class="sub">${t}</div>`;
+  const sub = (t) => (t ? `<div class="sub">${t}</div>` : "");
   return `<div class="card">
     <h2 class="card-head"><span>${TITLE}</span>${picker(d)}</h2>
     <div class="tiles flush">
       ${tile("Вистачить на", span(d), sub(d.capped
     ? "далі не рахуємо" : `перший непокритий — ${monthYear(d.short_month)}`),
   { hero: true, tone: d.capped ? "t-ok" : d.months < 3 ? "t-danger" : "" })}
-      ${tile("Треба на місяць", uah0(d.spend_uah), d.card_uah
-    ? sub(`і ${uah0(d.card_uah)} боргу картки першого місяця`) : "")}
-      ${tile("Можна дістати", uah0(d.reach_uah), sub(`з них готівкою ${uah0(d.cash_uah)}`))}
+      ${tile("Треба на місяць", uah0(d.spend_uah), sub(firstMonth(d)))}
+      ${tile("Можна дістати", uah0(d.reach_uah), sub(`з них під рукою ${uah0(d.cash_uah)}`))}
       ${d.tighter.map((t) => tile(`Якщо стиснути на ${t.cut_pct}%`, span(t),
     sub(`${uah0(t.spend_uah)} на місяць`))).join("")}
     </div>

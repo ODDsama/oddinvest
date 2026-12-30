@@ -45,7 +45,7 @@ const INFLOW = { coupon: "Купони", redemption: "Погашення ОВД�
 
 const NAME = {
   inflow: (r) => `${INFLOW[r.name]} до дати`,
-  reserve: () => "Резерв, доступний одразу",
+  reserve: () => "Резерв: готівка",
   reserve_bond: (r) => `Резерв · ${esc(r.name)}`,
   goal: (r) => `Ціль «${esc(r.name)}»`,
   deposit: (r) => `Вклад${r.name ? " · " + esc(r.name) : ""}`,
