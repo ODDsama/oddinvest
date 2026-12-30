@@ -24,7 +24,7 @@ import (
 
 // SnapshotOf — рядок знімка за дату date з документа стану.
 func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
-	return withForecast(Snapshot{
+	return Snapshot{
 		Date:         date,
 		InvestedUAH:  doc.InvestedUAH.Minor(),
 		NominalUAHEq: doc.NominalUAHEq.Minor(),
@@ -33,11 +33,9 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		// — це факт про день, а не порожнеча. Сентинел −1 із міграції 0061
 		// лишається виключно в рядках, старших за саму колонку, і саме на
 		// цьому стоїть право обох екранів показувати їх прочерком.
-		EURShareBP:     int64(math.Round(doc.EURSharePct * 100)),
-		UninvestedUAH:  doc.UninvestedUAH.Minor(),
-		MonthTargetUAH: doc.MonthTargetUAH.Minor(),
-		MonthNeedUAH:   monthNeed(doc),
-		FundsUAH:       doc.FundsUAH.Minor(),
+		EURShareBP:    int64(math.Round(doc.EURSharePct * 100)),
+		UninvestedUAH: doc.UninvestedUAH.Minor(),
+		FundsUAH:      doc.FundsUAH.Minor(),
 		// Тіло вкладів — без накопичених відсотків: вони йдуть у колонку
 		// накопиченого разом із купоном (нижче), щоб порівняння зі знімками,
 		// старшими за колонку, лишалось «яблука з яблуками».
@@ -72,7 +70,15 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 		// З 0064 — купон і нараховані відсотки вкладів разом: усе
 		// накопичене, що сидить у капіталі.
 		AccruedUAH: doc.AccruedUAH.Minor() + doc.DepositsAccruedUAH.Minor(),
-	}, doc)
+	}.WithGoal(doc)
+}
+
+// WithGoal — той самий рядок із відповідями про мету з документа: скільки
+// треба, скільки бракує й коли вона збереться. Грошей дня не чіпає, тож ними
+// можна дописати й ранковий знімок (jobs.Runner.Snapshot).
+func (sn Snapshot) WithGoal(doc *state.Doc) Snapshot {
+	sn.MonthTargetUAH, sn.MonthNeedUAH = doc.MonthTargetUAH.Minor(), monthNeed(doc)
+	return withForecast(sn, doc)
 }
 
 // monthNeed — «Треба» місяця; −1, коли мети чи дедлайну немає: тоді й питання

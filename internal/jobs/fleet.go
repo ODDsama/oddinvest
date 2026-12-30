@@ -140,7 +140,7 @@ func (f *Fleet) markIntegrity(ctx context.Context, v string) {
 
 // refreshRetries — скільки разів за день повторити прогін, якщо НБУ
 // лежав: щогодини до 12:10. Далі — завтра о 06:10, як і доти. Повтор —
-// увесь прогін, бо він ідемпотентний (upsert знімка, перезапис дампа).
+// увесь прогін, бо він ідемпотентний (Runner.Snapshot, перезапис дампа).
 const refreshRetries = 6
 
 // RunDaily — цикл: щодня о 06:10 Києва добовий прогін.
@@ -152,19 +152,20 @@ const refreshRetries = 6
 // змінилось».
 //
 // Коштує наздоганяння нічого, бо крок ідемпотентний: (portfolio_id, date)
-// у snapshots — PRIMARY KEY, а SaveSnapshot робить upsert, тож повторний
-// прогін того самого дня перезаписує рядок тими самими числами.
+// у snapshots — PRIMARY KEY, а гроші в рядку лишаються від першого прогону дня
+// (Runner.Snapshot).
+//
+// ЗНІМОК, ЩО ВЖЕ Є, ПРИ СТАРТІ ДОПИСУЄТЬСЯ (catchUp). Оновлення ставлять
+// серед дня, і рядок за сьогодні вже записала попередня версія: нової колонки
+// в ньому немає, а завтра писатимуть уже завтрашній. Випуск 31 грудня лишив би
+// так без «Треба» весь грудень.
 //
 // ПОВТОР ПІСЛЯ ЗБОЮ. Доти НБУ, що лежав о 06:10, коштував цілої доби
 // несвіжих даних: наступна спроба — лише завтра. Тепер прогін, чиє
 // оновлення впало, повторюється щогодини (refreshRetries разів), і
 // лічильник скидається першим же вдалим прогоном.
 func (f *Fleet) RunDaily(ctx context.Context) {
-	failed := false
-	if f.needsCatchUp(ctx) {
-		f.main.log.Info("знімка за сьогодні немає — наздоганяю")
-		failed = f.dailyRun(ctx) != nil
-	}
+	failed := f.catchUp(ctx)
 	loc := f.main.loc
 	retries := 0
 	for {
@@ -189,6 +190,23 @@ func (f *Fleet) RunDaily(ctx context.Context) {
 			failed = f.dailyRun(ctx) != nil
 		}
 	}
+}
+
+// catchUp — робота старту: бракує знімка за сьогодні — добовий прогін цілком,
+// є — дописати йому те, чого він не знав, з того, що вже в базі, без походу в
+// НБУ. Каже, чи впало оновлення НБУ.
+func (f *Fleet) catchUp(ctx context.Context) (failed bool) {
+	if f.needsCatchUp(ctx) {
+		f.main.log.Info("знімка за сьогодні немає — наздоганяю")
+		return f.dailyRun(ctx) != nil
+	}
+	defer guard(f.main.log, "знімок при старті", nil)
+	for _, r := range f.runners() {
+		if err := r.Snapshot(ctx); err != nil {
+			r.log.Warn("знімок при старті не дописано", "err", err)
+		}
+	}
+	return false
 }
 
 // nextDaily — найближчі 06:10 у часовому поясі now.

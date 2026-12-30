@@ -484,6 +484,13 @@ func (r *Runner) BackfillAuctionsIfThin(ctx context.Context, weeks, minDays int)
 // кривої «Як росте» будує сьогоднішній день (engine.SnapshotSeries). Доти
 // воно жило тут літералом, і друга копія розійшлася б на першій новій
 // колонці.
+//
+// ГРОШІ ДНЯ ЗАПИСУЄ ЛИШЕ ПЕРШИЙ ПРОГІН, решта прогонів того ж дня — повтор
+// після збою НБУ, перезапуск — оновлюють тільки відповіді про мету (WithGoal).
+// Від знімка відлічують «за 30 днів» і «Що змінилось», і рухи його дня вони
+// додають самі. Рядок, переписаний серед дня, уже містив би куплене зранку, і ті
+// самі гроші рахувались би двічі: раз у «Своїх грошах», раз мінусом у «Решті».
+// Ціна — курс: якщо о 06:10 НБУ мовчав, рядок лишається за вчорашнім.
 func (r *Runner) Snapshot(ctx context.Context) error {
 	// Зона тут та сама, що в даті рядка нижче, і це не косметика: доти
 	// документ будувався за UTC, а датувався знімок за Києвом — з півночі
@@ -494,7 +501,15 @@ func (r *Runner) Snapshot(ctx context.Context) error {
 		return err
 	}
 	today := domain.NewDate(time.Now().In(r.loc))
-	if err := r.st.SaveSnapshot(ctx, store.SnapshotOf(today, doc)); err != nil {
+	had, err := r.st.ListSnapshots(ctx, today, today)
+	if err != nil {
+		return err
+	}
+	sn := store.SnapshotOf(today, doc)
+	if len(had) > 0 {
+		sn = had[0].WithGoal(doc)
+	}
+	if err := r.st.SaveSnapshot(ctx, sn); err != nil {
 		return err
 	}
 	return r.st.SaveMilestoneETAs(ctx, today, doc)
