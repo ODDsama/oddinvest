@@ -249,7 +249,8 @@ function leverShift(r) {
 }
 
 // Величина після зсуву — у своїй одиниці. Одиницю знає лише важіль, тож
-// вибір тут, а не у форматері.
+// вибір тут, а не у форматері. У ставки такої величини немає: рукавів кілька, і
+// сервер шле там той самий зсув — рядок двічі казав «+3 п.п.».
 //
 // Гривневі важелі читають value_uah, а не value: value — float змішаних
 // одиниць, і у валюту звітності бекенд перекладає лише грошове поле поруч
@@ -259,7 +260,6 @@ function leverValue(r) {
   switch (r.lever) {
     // Від нуля зсув і є внеском: два однакові числа поруч — зайве.
     case "contrib": case "step_contrib": return amt === r.delta_uah ? "" : `${uah0(amt)}/міс`;
-    case "rate": return `${r.value > 0 ? "+" : ""}${r.value} п.п.`;
     case "step_rate": return "до дохідності";
     case "deval": return `${pct(r.value)}/рік`;
     case "deadline": return humanMonths(r.value);
