@@ -23,7 +23,7 @@ import { goalOpFormHTML, goalsEmptyHTML } from "./internal/api/web/js/views/goal
 import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
-import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
+import { monthKeyOffset, openReceiptMonth, receiptsHTML, wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { record, showRecord } from "./internal/api/web/js/views/portfolio-view.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
 import { tasksHTML } from "./internal/api/web/js/views/tasks.js";
@@ -151,6 +151,21 @@ const ctxOf = (data = {}, more = {}) => ({
   same("планова витрата, «так»", main.ask('[data-res="plan-expenses"][data-del]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");
   await tick();
   same("планова витрата, тост", toasts.join(), "Планову витрату видалено");
+}
+
+// --- місяць «Що заходить» ---
+// Після запису — той, на якому стояли, а сторінка, відкрита заново, — поточний:
+// у січні вона лишалась на грудні, і надходження лягало в минулий рік.
+{
+  const open = (anchor, painted) => {
+    openReceiptMonth(anchor, { querySelector: () => (painted ? {} : null) });
+    return (receiptsHTML({ receipts: [{}] }).match(/id="otherReceiptForm"[^>]*data-month="([^"]*)"|data-month="([^"]*)"[^>]*id="otherReceiptForm"/) || []).slice(1).join("");
+  };
+  const now = monthKeyOffset(0), past = monthKeyOffset(-1);
+  same("надходження, відкрито", open("", false), now);
+  same("надходження, з задачі про минулий місяць", open(past, false), past);
+  same("надходження, після запису", open("", true), past);
+  same("надходження, відкрито заново", open("", false), now);
 }
 
 // --- правка просто в рядку ---

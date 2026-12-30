@@ -62,7 +62,7 @@ import {
  *  хоч обидва й малюють графіки: вони відповідають на «чи прийшло те, що
  *  планувалось», тобто на питання ЦІЄЇ сторінки, а не на «куди це веде». */
 export async function inflow(ctx, main) {
-  openReceiptMonth(ctx.anchor);
+  openReceiptMonth(ctx.anchor, main);
   const [flows, actions, timeline, split] = await Promise.all([
     ctx.soft("plan/flows", []),
     ctx.soft("plan/actions", []),

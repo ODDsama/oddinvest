@@ -58,8 +58,14 @@ const RECEIPT_BACK = 12;
 const RECEIPT_FWD = 12;
 
 /** Відкрити місяць, названий в адресі («…/main/2026-12»): з ним сюди веде
- *  задача про невідмічені надходження. Інший якір вибору не чіпає. */
-export function openReceiptMonth(anchor) {
+ *  задача про невідмічені надходження.
+ *
+ *  Без нього на щойно відкритій сторінці (main іще порожній) — поточний: на
+ *  початку січня чеклист лишався на грудні, з якого його щойно закрили, і нове
+ *  надходження лягало в минулий рік. Після запису сторінка та сама, і вибраний
+ *  місяць теж. */
+export function openReceiptMonth(anchor, main) {
+  if (!main.querySelector("[data-monthstep]")) monthSel = 0;
   for (let i = -RECEIPT_BACK; i <= RECEIPT_FWD; i++) if (monthKeyOffset(i) === anchor) monthSel = i;
 }
 
