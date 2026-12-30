@@ -1321,7 +1321,9 @@ func moneyAmount(m MoneyJSON) float64 {
 //     або платити треба вже цими днями: застереження тоді стоїть у самому
 //     платежі. А доки до дати далеко, вона найгостріша — не витрачати треба
 //     сьогодні, вносити ще ні, — і лишається окремою;
-//   - стара звірка поруч із простроченим платежем: він до звірки й кличе.
+//   - стара звірка: кнопка в неї та сама, «Звірити картку», тож поруч із
+//     платежем чи перевитратою вона — речення в поясненні, а не друга задача.
+//     Прострочений платіж до звірки кличе й так.
 func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 	mt := moneyTextOf(doc)
 	var out []state.Task
@@ -1335,6 +1337,7 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 		if !d.IsCard() || d.Closed() {
 			continue
 		}
+		first := len(out)
 		st := domain.CardState(d, src.debtMarks, src.debtOps, src.debts, today)
 		cur := d.Currency
 		owed := func(minor int64) string { return debtMoney(mt, doc.Rates, minor, cur) }
@@ -1479,6 +1482,24 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 			})
 		}
 
+		// Застаріла звірка лікується ПОКАЗОМ, а не блокуванням — той самий
+		// підхід, що з ціною фонду (price_stale). Числа лишаються на
+		// екрані, але вік названий.
+		if st.MarkAgeDays > cardMarkStaleDays && !overdue {
+			age := fmt.Sprintf("%d %s", st.MarkAgeDays, domain.Plural(int(st.MarkAgeDays), "день", "дні", "днів"))
+			if len(out) > first {
+				out[len(out)-1].Why += " Звірці вже " + age + " — спершу онови її: суми могли змінитись."
+			} else {
+				out = append(out, state.Task{
+					ID: "card-mark-stale-" + d.Name, Sev: sevWatch, Rank: 20, Kind: "debt",
+					Title: fmt.Sprintf("Звірити «%s»: числам %s", d.Name, age),
+					Why: "Баланс кредитки рухається щодня. Пороги, «вільно» і черга погашення " +
+						"стоять на цій звірці, тож місячної давнини число — це вже спогад.",
+					Action: actPayCard,
+				})
+			}
+		}
+
 		// Вихід із ліміту: зʼявляється лише тоді, коли темп НЕ ВСТИГАЄ до
 		// названої дати. Коли встигає — задачі немає, і це правильно:
 		// черга рішень не місце для «усе гаразд».
@@ -1502,20 +1523,6 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 				Title: "Не встигаєш вийти з лімітів до " + dayMonthYear(exit.ExitBy),
 				Why:   why, Action: actPayCard,
 				AmountUAH: exit.ShortPerMonthUAH,
-			})
-		}
-
-		// Застаріла звірка лікується ПОКАЗОМ, а не блокуванням — той самий
-		// підхід, що з ціною фонду (price_stale). Числа лишаються на
-		// екрані, але вік названий.
-		if st.MarkAgeDays > cardMarkStaleDays && !overdue {
-			out = append(out, state.Task{
-				ID: "card-mark-stale-" + d.Name, Sev: sevWatch, Rank: 20, Kind: "debt",
-				Title: fmt.Sprintf("Звірити «%s»: числам %d %s", d.Name, st.MarkAgeDays,
-					domain.Plural(int(st.MarkAgeDays), "день", "дні", "днів")),
-				Why: "Баланс кредитки рухається щодня. Пороги, «вільно» і черга погашення " +
-					"стоять на цій звірці, тож місячної давнини число — це вже спогад.",
-				Action: actPayCard,
 			})
 		}
 	}
