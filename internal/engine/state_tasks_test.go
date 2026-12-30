@@ -476,6 +476,26 @@ func TestCardTasksCallToDifferentActions(t *testing.T) {
 	}
 }
 
+// Дата виходу з лімітів — словами й лише в заголовку: Home Assistant показує його
+// сам, а рік потрібен, бо до неї буває не один.
+func TestCardExitTaskSpeaksTheDate(t *testing.T) {
+	src := &sources{
+		debts:     []domain.Debt{{ID: 1, Name: "nord", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30}},
+		debtMarks: []domain.DebtMark{{DebtID: 1, Date: "2026-12-28"}},
+	}
+	doc := &state.Doc{Debt: &state.DebtPlan{Exit: &state.DebtExit{Cards: []string{"nord"}, ExitBy: "2027-04-04",
+		ETADate: "2028-05-01", ShortPerMonthUAH: state.Major(1_000, money.UAH)}}}
+	tasks := cardTasks(src, doc, "2026-12-29")
+	if len(tasks) != 1 {
+		t.Fatalf("чекали одну задачу, про вихід: %+v", tasks)
+	}
+	got := tasks[0]
+	if got.Title != "Не встигаєш вийти з лімітів до 4 квітня 2027" || got.When != "" ||
+		!strings.Contains(got.Why, "вихід буде 1 травня 2028") || strings.Contains(got.Why, "2027-04-04") {
+		t.Errorf("дата виходу: %q (%q), %q", got.Title, got.When, got.Why)
+	}
+}
+
 // Те, що треба сплатити, — у валюті боргу, а в дужках — у валюті звітності:
 // переказ роблять у гривні. Заголовок такий самий: його читає Home Assistant.
 func TestDebtTasksNameTheCurrencyOfTheDebt(t *testing.T) {
