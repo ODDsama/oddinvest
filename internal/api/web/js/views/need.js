@@ -60,6 +60,14 @@ const SPREAD = {
   bid: () => "твоя ціна",
 };
 
+/** Фонд, що закриється до обраної дати, віддасть гроші сам. */
+const closing = (r) => r.until && r.until <= data.by;
+
+/** Чи зачеплено портфель: нуль у ціні ще не означає, що ні. Вклад, чий дохід
+ *  зʼїдає знецінення, нічого не коштує, але розірвати його доведеться. */
+const fromPortfolio = (r) => r.take_uah && (r.kind === "bond" || (r.kind === "deposit" && !r.reserve && !r.goal)
+  || (r.kind === "fund" && !closing(r)));
+
 function facts(r) {
   const out = {
     inflow: ["прийде само"],
@@ -69,7 +77,7 @@ function facts(r) {
     bond: [r.broker, `дадуть ${r.spread_from === "bid" ? "" : "≈ "}${r.bid ? moneyText(r.bid) : "—"} за шт`,
       r.spread_from && SPREAD[r.spread_from](r),
       r.spread_from !== "bid" && (r.quoted ? `ціна ${r.quoted_by ? r.quoted_by + " " : ""}від ${dayMonth(r.quoted)}` : "ціни брокера немає, рахую від купівлі")],
-    fund: [r.until && r.until <= data.by ? `закриється ${dayMonth(r.until)}, гроші прийдуть самі`
+    fund: [closing(r) ? `закриється ${dayMonth(r.until)}, гроші прийдуть самі`
       : "за останньою ціною, мінус податок"],
   }[r.kind] || [];
   return out.filter(Boolean).map(esc).join(" · ");
@@ -110,7 +118,8 @@ function tilesHTML() {
   const cost = d.short_uah
     ? tile("Не вистачить", uah0(d.short_uah), sub(`усього можна дістати ${uah0(d.max_uah)}`), { hero: true, tone: "t-danger" })
     : tile("Коштуватиме", d.cost_uah ? uah0(d.cost_uah) : "нічого", sub(d.cost_uah
-      ? halves(d, uah0, "втрачений дохід за рік") : "портфель лишається цілим"), { hero: true });
+      ? halves(d, uah0, "втрачений дохід за рік")
+      : d.rows.some(fromPortfolio) ? "втрат немає, хоч береться з портфеля" : "портфель лишається цілим"), { hero: true });
   const months = d.reserve_left_months;
   const reserve = !d.reserve_was_uah ? "" : tile("Резерву лишиться", uah0(d.reserve_left_uah), sub(months == null
     ? `було ${uah0(d.reserve_was_uah)}`
