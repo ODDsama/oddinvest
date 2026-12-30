@@ -226,12 +226,14 @@ func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
 	return nil
 }
 
-// askNav — ЧВОПА, що більш ніж у півтора раза розходиться з найближчою за датою
-// відомою: так виглядають переплутані сума й одиниці або зайвий нуль. Питання
-// одне на всю вклеєну історію — перше.
+// askNav — ЧВОПА, що більш ніж у півтора раза розходиться з обома найближчими за
+// датою відомими: так виглядають переплутані сума й одиниці або зайвий нуль.
+// Питання одне на всю вклеєну історію — перше.
 //
 // Відоме — усе записане, разом із тим, що саме правлять: незмінне число
-// збігається саме із собою, і правка нотатки ні про що не питає.
+// збігається саме із собою, і правка нотатки ні про що не питає. Тому ж однієї
+// найближчої мало: коли правлять одруку, найближча — вона сама, і питання
+// підозрювало б правильне число.
 func (s *Server) askNav(r *http.Request, npfID int64, check string, fresh ...domain.NPFNav) error {
 	var all []domain.NPFNav
 	accounts, err := s.st.ListNPFAccounts(r.Context())
@@ -272,16 +274,22 @@ func navDoubts(fresh, known []domain.NPFNav, check string) doubts {
 	}
 	far := func(a, b int64) bool { return a*2 > b*3 || a*3 < b*2 }
 	for i, p := range fresh {
-		var near domain.NPFNav
-		best := int64(math.MaxInt64)
+		var near, next domain.NPFNav
+		best, second := int64(math.MaxInt64), int64(math.MaxInt64)
 		for j, k := range all {
 			gap := max(days[j]-days[len(known)+i], days[len(known)+i]-days[j])
-			if j == len(known)+i || k.Nav <= 0 || gap > best || (gap == best && far(p.Nav, k.Nav)) {
+			if j == len(known)+i || k.Nav <= 0 {
 				continue
 			}
-			near, best = k, gap
+			// З рівновіддалених перша та, з якою число сходиться.
+			fits := !far(p.Nav, k.Nav)
+			if gap < best || (gap == best && fits) {
+				near, best, next, second = k, gap, near, best
+			} else if gap < second || (gap == second && fits) {
+				next, second = k, gap
+			}
 		}
-		if near.Nav > 0 && p.Nav > 0 && far(p.Nav, near.Nav) {
+		if near.Nav > 0 && p.Nav > 0 && far(p.Nav, near.Nav) && (next.Nav == 0 || far(p.Nav, next.Nav)) {
 			return doubts{fmt.Sprintf("ЧВОПА %s на %s далека від %s на %s — перевір %s.",
 				decText(p.Nav, npfScaleDigits), p.Date, decText(near.Nav, npfScaleDigits), near.Date, check)}
 		}

@@ -424,6 +424,41 @@ func TestNavComparedWithNearest(t *testing.T) {
 	if d := navDoubts(known, nil, "число"); len(d) != 0 {
 		t.Errorf("першу ЧВОПА звіряти нема з чим, маємо %v", d)
 	}
+	// Одрука, яку правлять, лежить серед відомих найближчою. Судить друга за
+	// датою, і порядок записів не важить.
+	saved := []domain.NPFNav{p("2026-02-01", 101_000_000), p("2026-01-01", 10_000_000), p("2020-01-01", 1_000_000)}
+	for range saved {
+		if d := navDoubts([]domain.NPFNav{p("2026-02-01", 10_100_000)}, saved, "число"); len(d) != 0 {
+			t.Errorf("виправлена одрука сходиться з сусідньою, маємо %v", d)
+		}
+		if d := navDoubts([]domain.NPFNav{p("2026-02-01", 1_000_000)}, saved, "число"); len(d) != 1 {
+			t.Errorf("далеке від обох найближчих — питання, хоч третя й збігається, маємо %v", d)
+		}
+		saved = append(saved[1:], saved[0])
+	}
+}
+
+// Одруку виправляють мовчки: питання «10 далека від 0,1» підозрювало б правильне
+// число. А зіпсувати правильне так само тихо не можна.
+func TestFixingNavTypoIsSilent(t *testing.T) {
+	srv, _ := guardServer(t) // у фікстурі внесок і точка за ЧВОПА 2,5
+	for _, c := range []struct{ name, method, path, wrong, right string }{
+		{"внесок", "PUT", "npf/1", `{"npf_id":1,"date":"@-60","amount":"100","units":"250"}`, `{"npf_id":1,"date":"@-60","amount":"250","units":"100"}`},
+		{"точка", "PUT", "npf-nav/1", `{"date":"@-50","nav":"25"}`, `{"date":"@-50","nav":"2,5"}`},
+		{"та сама дата наново", "POST", "npf-nav", `{"npf_id":1,"points":[{"date":"@-50","nav":"25"}]}`, `{"npf_id":1,"points":[{"date":"@-50","nav":"2,5"}]}`},
+	} {
+		typo := guardCase{c.name, c.method, c.path, c.wrong}
+		if code, text, ask := guardReply(t, srv.URL, typo); !ask {
+			t.Errorf("%s, одрука: %d %s, чекали питання", c.name, code, text)
+		}
+		typo.path += "?confirm=1"
+		if code, text, _ := guardReply(t, srv.URL, typo); code >= http.StatusBadRequest {
+			t.Fatalf("%s, одрука після згоди: %d %s", c.name, code, text)
+		}
+		if code, text, _ := guardReply(t, srv.URL, guardCase{c.name, c.method, c.path, c.right}); code >= http.StatusBadRequest {
+			t.Errorf("%s, виправлення: %d %s", c.name, code, text)
+		}
+	}
 }
 
 // Фонд, набраний іншим регістром, — той самий: залишок для продажу рахується
