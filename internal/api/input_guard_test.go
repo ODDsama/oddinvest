@@ -184,6 +184,7 @@ func TestYearNeedsCentury(t *testing.T) {
 		t.Fatalf("картка: %d %s", code, text)
 	}
 	for _, c := range []guardCase{
+		{"виписка", "PUT", "import/since", `{"since":"0026-12-01"}`},
 		{"розстрочка 0026 року", "POST", "debts", `{"name":"Холодильник","kind":"installment","original_amount":"12000","payments_total":"12","first_payment_date":"0026-12-01"}`},
 		{"картка 0026 року", "POST", "debts", `{"name":"Картка","kind":"card","limit_amount":"10000","statement_day":"1","apr_pct":"48","exit_by":"0027-06-01"}`},
 		{"рух боргу 0026 року", "POST", "debt-ops", `{"debt_id":"1","date":"0026-12-01","kind":"payment","amount":"100"}`},

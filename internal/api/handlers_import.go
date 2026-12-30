@@ -269,7 +269,7 @@ func (s *Server) handleImportSince(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Since != "" {
-			if _, err := domain.ParseDate(req.Since); err != nil {
+			if _, err := dateOf("дата виписки", req.Since); err != nil {
 				writeErr(w, http.StatusBadRequest, err)
 				return
 			}
