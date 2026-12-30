@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -723,6 +724,112 @@ func TestBackToReserveMatches(t *testing.T) {
 	} {
 		if got := backToReserve(c.in); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, чекали %v", name, got, c.want)
+		}
+	}
+}
+
+// Куплене за готівку резерву ще й заробляє, і цей заробіток буває раніше за
+// власні купівлі. Відліку темпу він не починає — ні сам, ні відкладений назад разом
+// із тілом: нових грошей від нього не більшає.
+func TestReserveBoughtYieldStartsNoPace(t *testing.T) {
+	ctx := context.Background()
+	const isin = "UA4000777777"
+	type yields struct {
+		payout domain.DepositPayout
+		close  int64 // сума розірвання; 0 — погашено
+		coupon bool
+		sold   bool    // той самий папір продано, а не дочекався купона
+		back   []int64 // відкладено назад, одним чи кількома рухами
+		own    bool    // у вкладі є й свої гроші
+	}
+	read := func(c *yields) (months int, invest float64) {
+		t.Helper()
+		st, today := testStore(t), domain.NewDate(time.Now())
+		must := func(_ int64, err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, days := range []int{-30, -20} {
+			must(st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(days), Fund: "Тест",
+				Kind: domain.FundBuy, Qty: 10, Amount: 10_000_00, Currency: money.UAH}))
+		}
+		must(st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-300), Amount: 90_000_00, Currency: money.UAH, Bank: "nord"}))
+		switch {
+		case c == nil:
+		case c.coupon:
+			pay := func(days int, typ domain.PayType, v int64) domain.Payment {
+				return domain.Payment{ISIN: isin, PayDate: today.AddDays(days), Type: typ, PerBond: money.New(v, money.UAH)}
+			}
+			if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+				Bond:     domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(360)},
+				Payments: []domain.Payment{pay(-100, domain.PayCoupon, 80_00), pay(360, domain.PayRedemption, 1000_00)},
+			}}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			lot := domain.Lot{ISIN: isin, Qty: 10, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
+			id, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 10_000_00, "nord", ""))
+			must(id, err)
+			if c.sold {
+				must(0, sellLot(st, id, 10, today.AddDays(-110)))
+			}
+		default:
+			dep := reserveDeposit("nord", 10_000_00, today.AddDays(-150), today.AddDays(-100))
+			dep.IsReserve, dep.RateBP, dep.Payout = false, 1500, c.payout
+			if c.own {
+				dep.OpenDate = today.AddDays(-250) // своє поповнення теж за вікном темпу
+			}
+			if c.close != 0 {
+				dep.MaturityDate = today.AddDays(200)
+			}
+			id, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "nord", ""))
+			must(id, err)
+			if dep.ID = id; c.close != 0 {
+				dep.ClosedDate, dep.ClosedAmount = today.AddDays(-100), c.close
+				must(0, st.UpdateTermDeposit(ctx, dep))
+			}
+			if c.own {
+				must(st.AddDepositTopup(ctx, domain.DepositTopup{DepositID: id, Date: today.AddDays(-240), Amount: 5_000_00}))
+			}
+		}
+		if c != nil {
+			for i, v := range c.back {
+				must(st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-95 + i), Amount: v, Currency: money.UAH, Bank: "nord"}))
+			}
+		}
+		doc := mustState(t, New(st, testLogger()))
+		return doc.ActualMonths, doc.ActualInvestMonthlyUAH.Major()
+	}
+	months, invest := read(nil)
+	if months != 2 {
+		t.Fatalf("без купленого за резерв %d міс — тест нічого не перевіряє", months)
+	}
+	// 10 000 під 15 % за 50 днів — 158,22 ₴ після податку.
+	for name, c := range map[string]yields{
+		"усе одним рухом":         {payout: domain.PayoutEnd, back: []int64{10_158_22}},
+		"тіло й відсотки окремо":  {payout: domain.PayoutEnd, back: []int64{10_000_00, 158_22}},
+		"відсотки лишились собі":  {payout: domain.PayoutEnd, back: []int64{10_000_00}},
+		"нічого ще не відкладено": {payout: domain.PayoutEnd},
+		"відсотки щомісяця":       {payout: domain.PayoutMonthly, back: []int64{10_158_00}},
+		"розірвано з відсотками":  {payout: domain.PayoutEnd, close: 10_050_00, back: []int64{10_050_00}},
+		"папір продано":           {coupon: true, sold: true, back: []int64{10_000_00}},
+		"купон паперу":            {coupon: true, back: []int64{800_00}},
+	} {
+		m, v := read(&c)
+		// Не відкладене назад забрала собі перша ж купівля (unplaced), тож там
+		// звіряється лише відлік.
+		if m != months || c.back != nil && math.Abs(v-invest) > invest*0.05 {
+			t.Errorf("%s: темп %.2f за %d міс, а без цього %.2f за %d", name, v, m, invest, months)
+		}
+	}
+	// Своє відлік починає: і гроші, додані до повернутих, і поповнення такого вкладу.
+	for name, c := range map[string]yields{
+		"додано своїх до повернутих": {payout: domain.PayoutEnd, back: []int64{12_000_00}},
+		"вклад поповнено своїми":     {payout: domain.PayoutEnd, own: true},
+	} {
+		if m, _ := read(&c); m <= months {
+			t.Errorf("%s: %d міс, а відлік мав початись раніше", name, m)
 		}
 	}
 }

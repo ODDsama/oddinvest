@@ -64,6 +64,10 @@ type instrFlow struct {
 	// Back — скільки з Amount повернуло куплене за готівку резерву: погашення,
 	// розірвання, продаж. Читає backToReserve.
 	Back int64
+	// BySpent — усе, що прийшло цим рухом, принесло лише куплене за готівку резерву:
+	// і відсотки з купонами, яких Back не рахує. Відліку темпу такий рух не починає
+	// (paceMoves).
+	BySpent bool
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
 	// виручку продаж-ноги (domain.FundBuyNew), а за готівку резерву — нуль.
@@ -169,16 +173,17 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		f := instrFlow{Instr: "bond", Date: in.markDays.Arrival(cf.ISIN, cf.Date, in.today), Amount: cf.Amount.Amount(),
 			Currency: cf.Amount.Currency().Code, Kind: flowIncome,
 			Principal: cf.Type == domain.PayRedemption, Label: cf.ISIN}
-		if f.Principal {
-			var all, spent int64
-			for _, l := range in.lots {
-				if l.ISIN == cf.ISIN {
-					qty := domain.HolderQty(l, in.sales, cf.Came())
-					if all += qty; in.lotSpent(l.ID) {
-						spent += qty
-					}
+		var all, spent int64
+		for _, l := range in.lots {
+			if l.ISIN == cf.ISIN {
+				qty := domain.HolderQty(l, in.sales, cf.Came())
+				if all += qty; in.lotSpent(l.ID) {
+					spent += qty
 				}
 			}
+		}
+		f.BySpent = spent == all
+		if f.Principal {
 			f.Back = f.Amount / all * spent
 		}
 		add(f)
@@ -248,7 +253,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			Kind: flowExit, Moved: moved, Origin: from, FromReserve: moved && in.lotSpent(sl.LotID),
 			Label: label + lotISIN[sl.LotID]}
 		if !moved && in.lotSpent(sl.LotID) {
-			f.Back = f.Amount
+			f.Back, f.BySpent = f.Amount, true
 		}
 		add(f)
 	}
@@ -331,13 +336,14 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if dep.Earmarked() {
 			continue
 		}
+		bySpent := spent > 0 && spent == dep.BalanceAt(in.today) // своїх грошей у ньому немає
 		credit := func(cf domain.CashflowItem) {
 			if !in.arrived(cf.ISIN, cf.Date) {
 				return
 			}
 			f := instrFlow{Instr: "deposit", Date: in.markDays.Arrival(cf.ISIN, cf.Date, in.today), Amount: cf.Amount.Amount(),
 				Currency: cf.Amount.Currency().Code, Kind: flowIncome,
-				Principal: cf.Type == domain.PayRedemption, Label: "відсотки " + dep.Bank}
+				Principal: cf.Type == domain.PayRedemption, Label: "відсотки " + dep.Bank, BySpent: bySpent}
 			if f.Principal {
 				f.Label, f.Back = "тіло вкладу "+dep.Bank, spent
 			}
@@ -351,7 +357,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			}
 			if !dep.ClosedDate.After(in.today) {
 				add(instrFlow{Instr: "deposit", Date: dep.ClosedDate, Amount: dep.ClosedAmount, Currency: dep.Currency,
-					Kind: flowExit, Label: "розірвано " + dep.Bank, Back: min(spent, dep.ClosedAmount)})
+					Kind: flowExit, Label: "розірвано " + dep.Bank, Back: min(spent, dep.ClosedAmount), BySpent: bySpent})
 			}
 			continue
 		}

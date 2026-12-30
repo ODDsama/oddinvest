@@ -270,6 +270,8 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 // записано (unplaced), а відкладене назад виходом не є зовсім (withReturned). З тієї ж
 // причини воно не починає й відліку: погашений у серпні вклад за резерв додавав місяці
 // портфелю, який сам купує лише з вересня, і темп меншав від грошей, що нікуди не йшли.
+// Відліку не починають і його відсотки з купонами, ні самі, ні відкладені назад разом
+// із тілом: без них правило діяло б лише для вкладу під 0 %, якого не буває.
 func paceMoves(moves []moneyMove, rates fx.Rates, today domain.Date) (in []moneyMove, first domain.Date) {
 	first = today
 	for _, m := range moves {
@@ -289,15 +291,37 @@ func paceMoves(moves []moneyMove, rates fx.Rates, today domain.Date) (in []money
 		}
 		in = append(in, m)
 	}
-	for i, back := range backToReserve(in) {
+	back, order := backToReserve(in), byDate(in)
+	earned := map[string]int64{} // принесене купленим за резерв понад саме куплене
+	for _, i := range order {
 		m := in[i]
-		// Погашене з купленого за резерв і воно ж, відкладене назад.
-		returned := m.Back > 0 && m.Back == -m.Amount || back > 0 && back == m.Amount
-		if !returned && m.Date.Before(first) {
+		if m.BySpent {
+			earned[m.Currency] -= m.Amount + m.Back
+			continue
+		}
+		if own := m.Amount - back[i]; m.Aside && m.Amount > 0 && own <= earned[m.Currency] {
+			earned[m.Currency] -= own // те саме, відкладене назад
+			continue
+		}
+		if m.Date.Before(first) {
 			first = m.Date
 		}
+		break // далі рухи лише пізніші
 	}
 	return append(withReturned(in), unplaced(in, rates)...), first
+}
+
+// byDate — номери рухів за датою, а в межах дня спершу вихід: відкладене раніше за
+// нього цими грошима не було.
+func byDate(in []moneyMove) []int {
+	order := make([]int, len(in))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Or(cmp.Compare(in[a].Date, in[b].Date), cmp.Compare(in[b].Back, in[a].Back))
+	})
+	return order
 }
 
 // unplaced — гроші купленого за готівку резерву, що вийшли з паперів, а ні
@@ -369,16 +393,9 @@ func withReturned(in []moneyMove) []moneyMove {
 // Першим повертається найдавніший вихід. Ноги купівель за резерв (Swap) грошей
 // назад не несуть.
 //
-// Рухи йдуть за датою, а в межах дня спершу вихід: відкладене раніше за нього
-// цими грошима не було.
+// Рухи йдуть за датою (byDate).
 func backToReserve(in []moneyMove) []int64 {
-	order := make([]int, len(in))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortStableFunc(order, func(a, b int) int {
-		return cmp.Or(cmp.Compare(in[a].Date, in[b].Date), cmp.Compare(in[b].Back, in[a].Back))
-	})
+	order := byDate(in)
 	out := make([]int64, len(in))
 	exits := map[string][]int{}
 	for _, i := range order {
