@@ -134,12 +134,13 @@ export function kindPill(kind, label = KIND_LABEL[kind]) {
 }
 
 /** Легенда під графіком: кольоровий квадратик + підпис, кілька штук
- *  поспіль. Items — масив {color, label, faint?}; falsy-елемент
+ *  поспіль. Items — масив {color, label, faint?, dash?}: dash — пунктирна
+ *  лінія, тож і зразок штрихом, а не квадратом смуги. Falsy-елемент
  *  пропускається, щоб умовний пункт («коридор ринку», «рік тому») писався
  *  одним виразом замість неповного рядка розмітки в кожному виклику. */
 export function legend(items) {
   return `<div class="lg">${items.filter(Boolean).map((it) =>
-    `<span><i${it.faint ? ` class="faint"` : ""} style="--oi-c:${it.color}"></i>${esc(it.label)}</span>`,
+    `<span><i${it.dash ? ` class="dash"` : it.faint ? ` class="faint"` : ""} style="--oi-c:${it.color}"></i>${esc(it.label)}</span>`,
   ).join("")}</div>`;
 }
 

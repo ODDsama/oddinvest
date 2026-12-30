@@ -104,11 +104,15 @@ function whenText(p) {
 const sub = (t) => `<div class="sub-xs">${t}</div>`;
 
 /** Головне число — над графіком, і завжди тієї самої висоти: інакше графік
- *  стрибав би під пальцем, щойно перетнеш сьогодні. */
+ *  стрибав би під пальцем, щойно перетнеш сьогодні чи місяць, з якого почався
+ *  резерв. Другий рядок — число, яким міряють мету: без нього під великими
+ *  94 тисячами стояла б «Мета капіталу 61» і читалась би як помилка. */
 function heroHTML() {
   const p = data.points[at];
+  const rest = !hasOutside() ? ""
+    : sub(p.portfolio === p.value ? "&nbsp;" : `без резерву й цілей — ${uah0(p.portfolio)}`);
   return tile(whenText(p), uah0(p.value), sub(at > data.today ? TODAY_FX
-    : at < data.today ? "у грошах того дня" : "увесь капітал, разом із резервом і цілями"), { hero: true });
+    : at < data.today ? "у грошах того дня" : "увесь капітал, разом із резервом і цілями") + rest, { hero: true });
 }
 
 function readHTML() {
@@ -146,8 +150,9 @@ function eventsHTML() {
 }
 
 /** Лінія без резерву й цілей: на ній стоять мета й проміжні цілі. Немає
- *  відкладеного — немає й другої лінії. */
-const PORTFOLIO = { label: "Без резерву й цілей", color: "var(--oi-muted)" };
+ *  відкладеного — немає й другої лінії. Колір — світлий, як у самої вартості:
+ *  сірий зливався зі смугою «Резерв і цілі», межею якої вона й іде. */
+const PORTFOLIO = { label: "Без резерву й цілей", color: "var(--oi-text)", dash: "4 3" };
 const hasOutside = () => data.points.some((p) => p.portfolio !== p.value);
 const legendHTML = () => legend([...areas(), hasOutside() && PORTFOLIO]);
 
@@ -170,7 +175,7 @@ function drawChart(w, h) {
   const dots = pts.flatMap((p, i) =>
     (p.events.some((e) => LANDMARK.includes(e.kind)) ? [{ i, v: p.portfolio }] : []));
   const lines = [{ color: "var(--oi-text)", values: value }];
-  if (hasOutside()) lines.push({ color: PORTFOLIO.color, values: pts.map((p) => p.portfolio), dash: "4 3" });
+  if (hasOutside()) lines.push({ ...PORTFOLIO, values: pts.map((p) => p.portfolio) });
   return svgBandLine(axis(w), {}, lines, 0, {
     W: w, H: h, hits: true, mark: at, split: data.today, dots,
     areas: areas().map((b) => ({ color: b.color, values: b.values.slice(0, pts.length) })),
