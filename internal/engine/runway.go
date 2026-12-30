@@ -153,10 +153,12 @@ func (e *Engine) Runway(ctx context.Context, now time.Time, lost int64) (*Runway
 	return buildRunway(src, today, lost)
 }
 
-// runwayFlow — одна майбутня виплата, грн.
+// runwayFlow — одна майбутня виплата, грн: скільки ляже на рахунок і на скільки
+// фонд докупить собі сертифікатів. Докуплене — не гроші на життя: витратити його
+// можна, лише коли черга дійде до самого фонду.
 type runwayFlow struct {
-	key string
-	uah float64
+	key           string
+	uah, rebought float64
 }
 
 // runwayInput — усе по місяцях; індекс 0 — наступний місяць.
@@ -260,8 +262,9 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 		if m >= runwayMonths || arrived(cf.ISIN, cf.Date) {
 			continue
 		}
+		got, cur := cf.OnAccount().Amount(), cf.Amount.Currency().Code
 		in.flows[m] = append(in.flows[m], runwayFlow{key: cf.ISIN,
-			uah: runwayUAH(src.rates, cf.Amount.Amount(), cf.Amount.Currency().Code)})
+			uah: runwayUAH(src.rates, got, cur), rebought: runwayUAH(src.rates, cf.Amount.Amount()-got, cur)})
 		if cf.Type == domain.PayRedemption && domain.IsDepositISIN(cf.ISIN) {
 			in.matures[cf.ISIN] = m
 		}
@@ -456,8 +459,9 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 		for _, f := range in.flows[m] {
 			k := 1.0
 			if s := byKey[f.key]; s != nil {
-				// Продане й розірване більше не платить.
+				// Продане й розірване більше не платить і не докуповує.
 				k = s.left / s.net
+				s.left, s.net = s.left+f.rebought*k, s.net+f.rebought
 			}
 			payouts += f.uah * k
 		}

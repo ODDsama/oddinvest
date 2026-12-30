@@ -30,10 +30,10 @@ func TestRunwayWalk(t *testing.T) {
 		{Kind: "fund", key: "fund:A", net: 9_000},
 	}}
 	for m := range runwayMonths {
-		in.flows[m] = []runwayFlow{{"fund:A", 100}, {"deposit:1", 200}}
+		in.flows[m] = []runwayFlow{{key: "fund:A", uah: 100}, {key: "deposit:1", uah: 200}}
 	}
-	in.flows[1] = append(in.flows[1], runwayFlow{"UA1", 1_000})
-	in.flows[4] = append(in.flows[4], runwayFlow{"deposit:1", 20_000})
+	in.flows[1] = append(in.flows[1], runwayFlow{key: "UA1", uah: 1_000})
+	in.flows[4] = append(in.flows[4], runwayFlow{key: "deposit:1", uah: 20_000})
 
 	steps, rows, n := in.walk("2026-12-17", 10_000)
 	if n != 4 || len(rows) != 5 {
@@ -62,7 +62,7 @@ func TestRunwayWalkMatured(t *testing.T) {
 	in := runwayInput{matures: map[string]int{"deposit:1": 1}, steps: []RunwayStep{
 		{Kind: "reserve", net: 25_000}, {Kind: "deposit", key: "deposit:1", net: 20_000},
 	}}
-	in.flows[1] = []runwayFlow{{"deposit:1", 20_000}}
+	in.flows[1] = []runwayFlow{{key: "deposit:1", uah: 20_000}}
 	steps, rows, n := in.walk("2026-12-17", 10_000)
 	if n != 4 || !steps[1].Matured || steps[1].From != "" {
 		t.Fatalf("покрито %d, вклад %+v", n, steps[1])
@@ -172,5 +172,47 @@ func TestRunway(t *testing.T) {
 	}
 	if _, err = e.Runway(ctx, now, a+b+100); !errors.Is(err, ErrRunwayIncome) {
 		t.Errorf("невідоме джерело: %v", err)
+	}
+}
+
+// Фонд, що сам докуповує сертифікати, порахований руками: 100 шт. по 12 ₴,
+// обіцяє 24 %, витрати 400 ₴. Рента 24,00, 24,48 і 24,96 ₴ — щоразу це два
+// сертифікати, тож на рахунок лягає 0,00, 0,48 і 0,96, а 24 ₴ додаються до самого
+// фонду. Продана частка більше не платить і не докуповує.
+func TestRunwayReinvestingFund(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	if err := st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "monthly_expenses", "400"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: "2026-11-01", Fund: "Фонд", Kind: domain.FundBuy,
+		Qty: 100, Amount: 120_000, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	funds, err := st.ListFunds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RenameFund(ctx, funds[0].ID, store.Fund{Name: "Фонд", Currency: money.UAH,
+		Kind: store.FundReinvesting, PayoutDay: 10, ExpectedYieldBP: 2400}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := New(st, slog.New(slog.DiscardHandler)).Runway(ctx, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Months != 3 || len(doc.Rows) != 4 {
+		t.Fatalf("вистачить на %d, рядків %d — чекали 3 і 4", doc.Months, len(doc.Rows))
+	}
+	for i, w := range []struct{ payouts, left float64 }{
+		{0, 824},       // 1 200 + 24 − 400
+		{0.32, 440.48}, // лишилось 824 із 1 224: 0,48 і 24 ₴ на цю частку
+		{0.34, 49.29},
+	} {
+		near(t, doc.Rows[i].Month+" виплати", doc.Rows[i].PayoutsUAH.Major(), w.payouts)
+		near(t, doc.Rows[i].Month+" лишилось", doc.Rows[i].LeftUAH.Major(), w.left)
 	}
 }
