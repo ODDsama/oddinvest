@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
+
+	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
@@ -153,6 +156,114 @@ func TestRivalsLevelGapEqualsThreeJournals(t *testing.T) {
 	}
 	if all.LevelLabel != "Усі гроші" || one.LevelLabel != "Портфель" {
 		t.Errorf("рівні мусять називатись: %q / %q", one.LevelLabel, all.LevelLabel)
+	}
+}
+
+// Накопичений купон — теж мої гроші, і на обох рівнях: папір куплено разом із
+// ним, тож у внесеному він сидить.
+//
+// Доти «портфель» його губив: різниця рівнів була більша за резерв, цілі й
+// пенсійний рівно на купон, а картка писала, що я програю ринковій ОВДП, хоч я
+// був попереду.
+func TestRivalsPortfolioCountsAccrued(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := t.Context()
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	on := today.AddDays(-30)
+	openWindow(t, st, on, store.Snapshot{})
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 40,
+		PricePerBond: money.New(1000_00, money.UAH), BuyDate: on, Channel: "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	fundOp(t, st, on, domain.FundBuy, 5_000_00)
+	if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 20_000_00,
+		RateBP: 1400, OpenDate: on, MaturityDate: on.AddMonths(12), Payout: domain.PayoutEnd}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: 7_000_00, Currency: "UAH", Place: "готівка"}); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 100_000_00, Currency: "UAH"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddGoalOp(ctx, store.GoalOp{GoalID: goal, Date: on, Amount: 3_000_00, Currency: "UAH"}); err != nil {
+		t.Fatal(err)
+	}
+	npf, err := st.AddNPFAccount(ctx, domain.NPFAccount{Name: "Дивокрай", Currency: "UAH", Nav: 3_000_000, NavDate: on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNPFOp(ctx, domain.NPFOp{NPFID: npf, Date: on, Units: 300_000_000, Amount: 900_00}); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Accrued         float64 `json:"accrued_uah"`
+		DepositsAccrued float64 `json:"deposits_accrued_uah"`
+		Reserve         float64 `json:"reserve_uah"`
+		Goals           float64 `json:"goals_uah"`
+		NPF             float64 `json:"npf_uah"`
+	}
+	_, body := do(t, "GET", srv.URL+"/api/summary", "")
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Accrued <= 0 || doc.DepositsAccrued <= 0 || doc.Reserve <= 0 || doc.Goals <= 0 || doc.NPF <= 0 {
+		t.Fatalf("фікстура не перевіряє всіх доданків: %+v", doc)
+	}
+	one, all := getRivals(t, srv.URL, engine.LevelPortfolio), getRivals(t, srv.URL, engine.LevelAll)
+	if got, want := all.ActualUAH.Major()-one.ActualUAH.Major(), doc.Reserve+doc.Goals+doc.NPF; math.Abs(got-want) > 0.02 {
+		t.Errorf("різниця рівнів %.2f, а резерв, цілі й НПФ — %.2f (накопичений купон %.2f)", got, want, doc.Accrued)
+	}
+}
+
+// Знімки, старші за колонку накопиченого, не дають стрибка: купон і відсотки
+// вкладу на їхній день рахуються з лотів і вкладів. Доти крива й відкриття вікна були без нього, а від
+// дня міграції — із ним, і весь накопичений купон читався заробітком одного дня.
+func TestRivalsOldSnapshotsKnowAccrued(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	twoRatePoints(t, st, "USD", 400000, 400000)
+	today := domain.NewDate(time.Now())
+	// Найстаріший знімок — того ж дня, що й купівля: лот у ньому вже є.
+	old, migrated := today.AddDays(-20), today.AddDays(-10)
+	if resp, body := do(t, "POST", srv.URL+"/api/lots",
+		`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000.00","buy_date":"`+string(old)+`","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("лот: %d %s", resp.StatusCode, body)
+	}
+	dep := domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 5_000_00, RateBP: 1400, TaxBP: domain.TaxBPByLaw,
+		OpenDate: old, MaturityDate: old.AddMonths(12), Payout: domain.PayoutEnd}
+	if _, err := st.AddTermDeposit(t.Context(), dep); err != nil {
+		t.Fatal(err)
+	}
+	pays, err := st.PaymentsFor(t.Context(), []string{"UA4000227748"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accrued := func(on domain.Date) int64 {
+		acc, err := domain.EstimateAccrued(pays, "UA4000227748", on)
+		if err != nil || acc.Amount() <= 0 {
+			t.Fatalf("купон на %s: %v, %v", on, acc, err)
+		}
+		return 10*acc.Amount() + dep.AccruedNet(on)
+	}
+	if dep.AccruedNet(migrated) <= 0 {
+		t.Fatal("відсотків вкладу немає — тест їх не перевіряє")
+	}
+	for on, known := range map[domain.Date]int64{old: -1, today.AddDays(-11): -1, migrated: accrued(migrated)} {
+		openWindow(t, st, on, store.Snapshot{NominalUAHEq: 10_000_00, DepositsUAH: 5_000_00, AccruedUAH: known})
+	}
+	for _, level := range []string{engine.LevelPortfolio, engine.LevelAll} {
+		rv := getRivals(t, srv.URL, level)
+		if want := 15_000 + float64(accrued(old))/100; math.Abs(rv.OpenUAH.Major()-want) > 0.01 {
+			t.Errorf("%s: відкриття %v, а з накопиченим %.2f", level, rv.OpenUAH, want)
+		}
+		// Крива росте на день купона й відсотків, а не на все накопичене.
+		i := slices.Index(rv.Days, string(migrated))
+		if step, day := rv.Actual[i].Minor()-rv.Actual[i-1].Minor(), accrued(migrated)-accrued(migrated.AddDays(-1)); step != day {
+			t.Errorf("%s: у день міграції крива стрибнула на %d коп., а купон наріс на %d", level, step, day)
+		}
 	}
 }
 

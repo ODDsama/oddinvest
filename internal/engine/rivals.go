@@ -203,9 +203,15 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 		return out, nil
 	}
 
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return out, err
+	}
+	fillAccrued(src, snaps)
+
 	ar := NewAsOfRates(e.st)
 	ar.latestOn = today
-	flows, err := e.rivalFlows(ctx, level, ar, from)
+	flows, err := rivalFlows(ctx, src, level, ar, from, today)
 	if err != nil {
 		return out, err
 	}
@@ -291,7 +297,7 @@ func diffSeries(mine, rival []float64) []float64 {
 //
 // Порядок журналів тут не має значення (RunRivals сортує сам), а от
 // СКЛАД — має, і він же є означенням рівня.
-func (e *Engine) rivalFlows(ctx context.Context, level string, ar *asOfRates, from domain.Date) ([]domain.Contribution, error) {
+func rivalFlows(ctx context.Context, src *sources, level string, ar *asOfRates, from, today domain.Date) ([]domain.Contribution, error) {
 	out := []domain.Contribution{}
 	add := func(on domain.Date, minor int64, cur string) error {
 		if minor == 0 || on < from {
@@ -328,11 +334,6 @@ func (e *Engine) rivalFlows(ctx context.Context, level string, ar *asOfRates, fr
 	//
 	// Папір чи вклад резерву й цілі туди ж: у вартості портфеля їх немає, і
 	// пораховані внеском вони читались би втратою на всю свою суму.
-	today := domain.NewDate(time.Now())
-	src, err := e.loadSources(ctx, today)
-	if err != nil {
-		return nil, err
-	}
 	in, err := flowInputsOf(src, today)
 	if err != nil {
 		return nil, err
@@ -447,14 +448,55 @@ func rivalActual(snaps []store.Snapshot, doc *state.Doc, level string, days []do
 	return out
 }
 
+// fillAccrued дописує накопичені купони й відсотки знімкам, старшим за цю
+// колонку (0063): рахує їх на день знімка з лотів, вкладів і курсу того дня.
+//
+// Без них крива й відкриття вікна були б нижчими за справжні, а в день, коли
+// колонка зʼявилась, крива стрибала б на весь накопичений купон — на
+// заробіток, якого того дня не було. Нуль перераховується теж: виміряний так
+// нулем і лишиться.
+func fillAccrued(src *sources, snaps []store.Snapshot) {
+	uah := src.day
+	uah.report = money.UAH
+	for i := range snaps {
+		sn := &snaps[i]
+		if sn.AccruedUAH > 0 {
+			continue
+		}
+		sn.AccruedUAH = 0
+		for _, l := range src.lots {
+			acc, err := domain.EstimateAccrued(src.pays, l.ISIN, sn.Date)
+			if err != nil || acc == nil {
+				continue
+			}
+			// Кінець дня знімка — початок наступного (HolderQty).
+			qty := domain.HolderQty(l, src.sales, sn.Date.AddDays(1))
+			sn.AccruedUAH += uah.conv(domain.MinorForQty(acc.Amount(), qty, l.ISIN), acc.Currency().Code, sn.Date)
+		}
+		for _, d := range src.termDeposits {
+			if d.Earmarked() || (d.ClosedDate != "" && !sn.Date.Before(d.ClosedDate)) {
+				continue
+			}
+			d.ClosedDate = "" // до дня розірвання вклад був звичайним діючим
+			sn.AccruedUAH += uah.conv(d.AccruedNet(sn.Date), d.Currency, sn.Date)
+		}
+	}
+}
+
 // snapshotLevelUAH / docLevelUAH — рівень грошей із двох різних джерел, і
 // формула в них ОДНА на обидва.
 //
 // Знімок і документ — це те саме питання на різні дати, тож розійтись їм
 // не можна: розбіжність виглядала б стрибком кривої в останній точці, а
 // не помилкою.
+//
+// Накопичене — частина портфеля на обох рівнях: папір купують разом із
+// купоном, тож у внесеному він сидить, і без нього в моїй сумі суперник був би
+// попереду рівно на купон. Лежить воно по-різному: у знімку одна колонка на
+// купони й відсотки, а вклади — тілом; у документі відсотки вже в DepositsUAH,
+// і окремо стоїть лише купон.
 func snapshotPortfolioUAH(sn store.Snapshot) int64 {
-	return sn.NominalUAHEq + sn.FundsUAH + sn.DepositsUAH
+	return sn.NominalUAHEq + max(0, sn.AccruedUAH) + sn.FundsUAH + sn.DepositsUAH
 }
 
 func snapshotLevelUAH(sn store.Snapshot, level string) int64 {
@@ -468,5 +510,5 @@ func docLevelUAH(doc *state.Doc, level string) float64 {
 	if level == LevelAll {
 		return doc.CapitalUAH.Major()
 	}
-	return domain.Round2(doc.NominalUAHEq.Major() + doc.FundsUAH.Major() + doc.DepositsUAH.Major())
+	return domain.Round2(doc.NominalUAHEq.Major() + doc.AccruedUAH.Major() + doc.FundsUAH.Major() + doc.DepositsUAH.Major())
 }

@@ -115,16 +115,12 @@ func buildCapitalDelta(src *sources, capitalNow, accruedNow float64, rates fx.Ra
 // вона тут одним рядком, щоб не бути домовленістю. Читачі: підсумок
 // місяця, ціна рішень, віхи капіталу й ця дельта — одне означення на всіх.
 //
-// Накопичений купон (0063) додається, коли знімок його знає: облігації в
+// Накопичений купон (0063) — у портфелі, коли знімок його знає: облігації в
 // капіталі — «номінал + накопичений купон». Знімок, старший за колонку
 // (−1), дає капітал БЕЗ купона — і порівнювати його треба з таким самим
 // (comparableNow).
 func snapshotCapitalUAH(sn store.Snapshot) int64 {
-	c := snapshotPortfolioUAH(sn) + sn.ReserveUAH + sn.GoalsUAH + sn.NPFUAH
-	if sn.AccruedUAH > 0 {
-		c += sn.AccruedUAH
-	}
-	return c
+	return snapshotPortfolioUAH(sn) + sn.ReserveUAH + sn.GoalsUAH + sn.NPFUAH
 }
 
 // SnapshotCapitalPair — капітал двох знімків у ОДНАКОВОМУ складі: якщо
@@ -135,13 +131,7 @@ func SnapshotCapitalPair(a, b store.Snapshot) (int64, int64) {
 	if AccruedKnown(a) && AccruedKnown(b) {
 		return snapshotCapitalUAH(a), snapshotCapitalUAH(b)
 	}
-	strip := func(sn store.Snapshot) int64 {
-		c := snapshotCapitalUAH(sn)
-		if sn.AccruedUAH > 0 {
-			c -= sn.AccruedUAH
-		}
-		return c
-	}
+	strip := func(sn store.Snapshot) int64 { return snapshotCapitalUAH(sn) - max(0, sn.AccruedUAH) }
 	return strip(a), strip(b)
 }
 
