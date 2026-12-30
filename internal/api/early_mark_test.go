@@ -135,3 +135,50 @@ func TestReturnedDepositTakesNoMoney(t *testing.T) {
 		}
 	}
 }
+
+// Папір погасився раніше за строк, і це відмічено: купити його того дня вже ні в
+// кого, а продати — нема чого. Гроші за весь лот прийшли, і продаж порахував би їх
+// удруге. До того дня і те, й інше записується, як завжди.
+func TestRedeemedEarlyPaperIsNotTraded(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	post := func(path, body string) (int, string) {
+		t.Helper()
+		resp, b := do(t, "POST", srv.URL+"/api/"+path, body)
+		return resp.StatusCode, b
+	}
+	lot := func(on domain.Date, rest string) (int, string) {
+		t.Helper()
+		return post("lots", fmt.Sprintf(`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":%q,"channel":"nord"%s}`, on, rest))
+	}
+	sale := func(on domain.Date) (int, string) {
+		t.Helper()
+		return post("sales", fmt.Sprintf(`{"lot_id":1,"qty":1,"clean_per_bond":"1000","sale_date":%q}`, on))
+	}
+	if code, b := lot(today.AddDays(-30), ""); code != http.StatusCreated {
+		t.Fatalf("лот: %d %s", code, b)
+	}
+	if code, b := markPayment(t, srv.URL, "UA4000227748", seedMaturity()); code != http.StatusNoContent {
+		t.Fatalf("погашення: %d %s", code, b)
+	}
+	if rows := switchList(t, srv.URL).Rows; len(rows) != 0 {
+		t.Errorf("погашений папір стоїть серед тих, що варто міняти: %+v", rows)
+	}
+	gone := "погашено " + string(today)
+	if code, b := lot(today, ""); code != http.StatusBadRequest || !strings.Contains(b, gone) {
+		t.Errorf("купівля погашеного: %d %s", code, b)
+	}
+	if code, b := lot(today.AddDays(-20), fmt.Sprintf(`,"is_reserve":true,"reserve_since":%q`, today)); code != http.StatusBadRequest || !strings.Contains(b, gone) {
+		t.Errorf("переведення погашеного в резерв: %d %s", code, b)
+	}
+	if code, b := sale(today); code != http.StatusBadRequest || !strings.Contains(b, gone) {
+		t.Errorf("продаж погашеного: %d %s", code, b)
+	}
+	if code, b := lot(today.AddDays(-1), ""); code != http.StatusCreated {
+		t.Errorf("забута купівля до погашення: %d %s", code, b)
+	}
+	if code, b := sale(today.AddDays(-1)); code != http.StatusCreated {
+		t.Errorf("забутий продаж до погашення: %d %s", code, b)
+	}
+}

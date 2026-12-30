@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,7 +99,7 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 	}
 	lot := domain.Lot{ID: id, ISIN: isin, Qty: req.Qty, PricePerBond: price, Fee: fee,
 		BuyDate: bd, Channel: channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}
-	b, err := s.st.GetBond(ctx, isin)
+	b, err := s.bondLife(ctx, isin)
 	if err != nil {
 		return out, nil, err
 	}
@@ -206,6 +207,19 @@ func (s *Server) handleUpdateLot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// bondLife — папір із довідника, строк якого скінчився того дня, коли погашення
+// прийшло насправді. Відмічене раніше за графік — такий самий кінець: купленого після
+// нього вже нічим не погасять, а продане порахувало б ті самі гроші вдруге.
+func (s *Server) bondLife(ctx context.Context, isin string) (*domain.Bond, error) {
+	b, err := s.st.GetBond(ctx, isin)
+	if err != nil || b == nil {
+		return b, err
+	}
+	marks, err := s.st.PaymentMarkDays(ctx)
+	b.Maturity = cmp.Or(marks.Early(isin, b.Maturity), b.Maturity)
+	return b, err
 }
 
 // lotByID — збережений лот: у правці з ним звіряють нову версію, у продажу з

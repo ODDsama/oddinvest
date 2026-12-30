@@ -58,7 +58,7 @@ func (s *Server) saleFromReq(r *http.Request, req saleReq, id int64) (domain.Sal
 	if accrued.IsNegative() {
 		return out, engine.BadRequestf("накопичений купон не буває відʼємним")
 	}
-	b, err := s.st.GetBond(ctx, lot.ISIN)
+	b, err := s.bondLife(ctx, lot.ISIN)
 	if err != nil {
 		return out, err
 	}
