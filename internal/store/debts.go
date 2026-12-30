@@ -240,7 +240,7 @@ func (s *Store) UpdateDebtMark(ctx context.Context, m domain.DebtMark) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "звірку боргу")
+	return affectedOne(res, "звірка боргу")
 }
 
 func (s *Store) DeleteDebtMark(ctx context.Context, id int64) error {

@@ -200,8 +200,11 @@ func (s *Store) UpdateGoalOp(ctx context.Context, op GoalOp) error {
 }
 
 func (s *Store) DeleteGoalOp(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM goal_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := s.db.ExecContext(ctx, `DELETE FROM goal_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	return affectedOne(res, "рух цілі")
 }
 
 // ListGoalOps — усі рухи всіх цілей, хронологічно.

@@ -27,9 +27,6 @@ import (
 // неіснуючим id віддавав 400 — той самий код, що й «сума має бути > 0», —
 // і клієнт не міг відповісти на просте питання: це я надіслав дурницю чи
 // рядок уже видалили в іншій вкладці.
-//
-// store.ErrNotFound поки читають лише планові гендлери; решта користується
-// тим самим affectedOne і далі віддає 400 (див. коментар при сентинелі).
 func writeStoreErr(w http.ResponseWriter, err error, fallback int) {
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)

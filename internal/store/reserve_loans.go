@@ -47,7 +47,7 @@ func (s *Store) UpdateReserveLoan(ctx context.Context, l ReserveLoan) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "позику з резерву")
+	return affectedOne(res, "позика з резерву")
 }
 
 // DeleteReserveLoan знімає з руху статус позики — сам рух лишається.
@@ -68,7 +68,7 @@ func (s *Store) DeleteReserveLoan(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := affectedOne(res, "позику з резерву"); err != nil {
+	if err := affectedOne(res, "позика з резерву"); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -43,7 +43,7 @@ func (s *Server) handleBalancer(w http.ResponseWriter, r *http.Request) {
 		err = s.Present(r.Context(), doc)
 	}
 	if err != nil {
-		writeStoreErr(w, err, http.StatusInternalServerError)
+		writeCalcErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)

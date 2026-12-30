@@ -136,7 +136,7 @@ func (s *Store) RenameBroker(ctx context.Context, id int64, name string) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "брокера")
+	return affectedOne(res, "брокер")
 }
 
 // SetBrokerQuoteSource — зіставити брокера з джерелом цін (або зняти
@@ -151,7 +151,7 @@ func (s *Store) SetBrokerQuoteSource(ctx context.Context, id int64, source strin
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "брокера")
+	return affectedOne(res, "брокер")
 }
 
 // SetBrokerEntry — сказати, чи операції фондів цього брокера приносить
@@ -166,7 +166,7 @@ func (s *Store) SetBrokerEntry(ctx context.Context, id int64, entry string) erro
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "брокера")
+	return affectedOne(res, "брокер")
 }
 
 // MarkStatementBroker — брокер, під яким щойно писала виписка, стає
@@ -220,7 +220,7 @@ func (s *Store) DeleteBroker(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "брокера")
+	return affectedOne(res, "брокер")
 }
 
 // Fund — рядок довідника фондів.

@@ -197,9 +197,7 @@ func (s *Store) Maintain(ctx context.Context) error {
 // і гендлери віддавали на обидва випадки 400. Розрізняти через errors.Is,
 // а не порівнянням рядків.
 //
-// ЗАСТЕРЕЖЕННЯ: сентинел уміють читати поки що лише планові гендлери.
-// Продажі, вклади й довідники користуються тим самим affectedOne і далі
-// віддають 400 на неіснуючий id — це не недогляд, а межа цієї фази.
+// У 404 його перекладає writeStoreErr (api/handlers_plan.go).
 var ErrNotFound = errors.New("не знайдено")
 
 // ErrIntegrity — PRAGMA integrity_check знайшла пошкодження (див. Maintain).
@@ -212,15 +210,16 @@ var ErrIntegrity = errors.New("цілісність БД порушена")
 // сторінку». Гендлер перекладає його в 409.
 var ErrConflict = errors.New("уже існує")
 
-// affectedOne перетворює «оновлено 0 рядків» на помилку: без цього PUT за
-// неіснуючим id тихо повертав би успіх.
+// affectedOne перетворює «оновлено 0 рядків» на помилку: без цього PUT чи
+// DELETE за неіснуючим id тихо повертав би успіх. Двокрапка — щоб рід слова не
+// важив: «проміжна ціль не знайдено» читалось як збій.
 func affectedOne(res sql.Result, what string) error {
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%s %w", what, ErrNotFound)
+		return fmt.Errorf("%s: %w", what, ErrNotFound)
 	}
 	return nil
 }
@@ -272,8 +271,11 @@ func (s *Store) UpdateLot(ctx context.Context, l domain.Lot) error {
 }
 
 func (s *Store) DeleteLot(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM lots WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := s.db.ExecContext(ctx, `DELETE FROM lots WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	return affectedOne(res, "лот")
 }
 
 func (s *Store) ListLots(ctx context.Context) ([]domain.Lot, error) {
@@ -1299,7 +1301,7 @@ func (s *Store) UpdateFundOp(ctx context.Context, op domain.FundOp) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "операцію фонду")
+	return affectedOne(res, "операція фонду")
 }
 
 // nullID перетворює 0 на SQL NULL: «немає пари» — це відсутність
@@ -1599,7 +1601,7 @@ func (s *Store) LinkFundOps(ctx context.Context, a, b int64) error {
 	if err != nil {
 		return err
 	}
-	if err := affectedOne(res, "операцію фонду"); err != nil {
+	if err := affectedOne(res, "операція фонду"); err != nil {
 		return err
 	}
 	res, err = s.db.ExecContext(ctx,
@@ -1607,5 +1609,5 @@ func (s *Store) LinkFundOps(ctx context.Context, a, b int64) error {
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "операцію фонду")
+	return affectedOne(res, "операція фонду")
 }
