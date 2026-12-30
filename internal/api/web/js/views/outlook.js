@@ -232,8 +232,10 @@ function drawChart(w, h) {
   });
 }
 
-const tipRow = (color, label, v) =>
-  `<div class="r"><span><i style="--oi-c:${color}"></i>${esc(label)}</span><b>${uah0(v)}</b></div>`;
+// own — назва, яку дав власник: довша за екран телефона, вона мусить
+// переноситись, інакше виштовхує за край суми всіх рядків.
+const tipRow = (color, label, v, own = false) =>
+  `<div class="r"><span${own ? ' class="tip-note"' : ""}><i style="--oi-c:${color}"></i>${esc(label)}</span><b>${uah0(v)}</b></div>`;
 
 function tipHTML(i) {
   const p = data.points[i];
@@ -246,7 +248,7 @@ function tipHTML(i) {
   // Точка ширша за свій місяць: на десяти роках місяць — три пікселі, і
   // влучити рівно в нього пальцем не вийде.
   const near = marks().filter((m) => Math.abs(m.month - i) <= windowEnd() / 60)
-    .map((m) => tipRow(C_MARK, `${m.label} · ${dayMonth(m.date)}`, m.value)).join("");
+    .map((m) => tipRow(C_MARK, `${m.label} · ${dayMonth(m.date)}`, m.value, true)).join("");
   if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan) + near;
   return head + tipRow(C_ACTUAL, "за темпом", p.amount)
     + (i <= planEnd() ? tipRow(C_PLAN, planName(), p.plan) : "")
