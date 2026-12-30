@@ -47,12 +47,16 @@ func TestTakeCheapestWhole(t *testing.T) {
 	}
 }
 
-// Безплатний вклад не привід рвати ще один, якого сума не потребує.
+// Безплатний вклад не привід рвати ще один, якого сума не потребує, а з двох
+// безплатних іде менший, хоч би в якому порядку вони стояли.
 func TestTakeCheapestNoSpareDeposit(t *testing.T) {
-	a := &NeedRow{Kind: "deposit", net: 20_000, whole: true}
-	b := &NeedRow{Kind: "deposit", net: 30_000, whole: true}
-	if short := takeCheapest(15_000, []*NeedRow{a, b}); short != 0 || a.take+b.take != a.net {
-		t.Errorf("узято %.0f і %.0f, бракує %.0f", a.take, b.take, short)
+	small := &NeedRow{Kind: "deposit", net: 20_000, whole: true}
+	big := &NeedRow{Kind: "deposit", net: 90_000, whole: true}
+	for _, rows := range [][]*NeedRow{{small, big}, {big, small}} {
+		small.take, big.take = 0, 0
+		if short := takeCheapest(15_000, rows); short != 0 || small.take != 20_000 || big.take != 0 {
+			t.Errorf("узято %.0f і %.0f, бракує %.0f", small.take, big.take, short)
+		}
 	}
 }
 

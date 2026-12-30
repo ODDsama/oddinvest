@@ -283,7 +283,8 @@ func takeStages(need float64, stages [][]*NeedRow) float64 {
 // може коштувати більше за десяток дорожчих паперів, коли бракує дрібниці.
 // Тож вклади перебираються всіма поєднаннями, а решту кожне добирає
 // подільними місцями за ціною. Зайвого вкладу поєднання не нахапає: ціна
-// відʼємною не буває, а за рівної виграє перше, тобто менше.
+// відʼємною не буває, а за рівної виграє перше. Менші вклади стоять попереду,
+// тож із двох безплатних рветься той, якого досить, а не вдесятеро більший.
 func takeCheapest(need float64, rows []*NeedRow) float64 {
 	slices.SortStableFunc(rows, func(a, b *NeedRow) int { return cmp.Compare(a.ratio(), b.ratio()) })
 	if need < 0.005 {
@@ -300,6 +301,7 @@ func takeCheapest(need float64, rows []*NeedRow) float64 {
 			extra = append(extra, r)
 		}
 	}
+	slices.SortStableFunc(whole, func(a, b *NeedRow) int { return cmp.Compare(a.net, b.net) })
 	fill := func(left float64, set bool) (cost, short float64) {
 		for _, r := range parts {
 			t := math.Max(0, math.Min(left, r.net))
