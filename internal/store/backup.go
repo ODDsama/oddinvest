@@ -1900,13 +1900,40 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		}
 	}
 	// План FK не має — порядок серед решти вставок вільний.
+	knownFlow := map[int64]bool{0: true} // 0 — позапланова відмітка
 	for _, f := range b.PlanFlows {
+		knownFlow[f.ID] = true
 		if err := ids.insert(ctx, tx, "plan_flows", f.ID,
 			`INSERT INTO plan_flows (%sportfolio_id,name,kind,amount,currency,cadence,from_date,until_date,
 			 growth_bp,invest_bp,dest,uses,note) VALUES (%s?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.pid, f.Name, f.Kind, f.Amount, f.Currency, f.Cadence, f.FromDate, f.UntilDate,
 			f.GrowthBP, f.InvestBP, ids.remapRef(f.Dest), f.Uses, f.Note); err != nil {
 			return fmt.Errorf("плановий потік %d: %w", f.ID, err)
+		}
+	}
+	// Видалений потік лишив по собі ревізії й відмітки, а його самого у файлі
+	// немає. Під його номером тут може жити інше джерело, і чужі відмітки
+	// дістались би йому, тож номер добирається тим самим insert, що й живому.
+	// Рядок одразу зникає, а номера вже не дістане ніхто (AUTOINCREMENT).
+	var gone []int64
+	for _, r := range b.PlanFlowRevisions {
+		gone = append(gone, r.FlowID)
+	}
+	for _, r := range b.PlanReceipts {
+		gone = append(gone, r.FlowID)
+	}
+	for _, id := range gone {
+		if knownFlow[id] {
+			continue
+		}
+		knownFlow[id] = true
+		if err := ids.insert(ctx, tx, "plan_flows", id, `INSERT INTO plan_flows
+			(%sportfolio_id,name,kind,amount,cadence,from_date) VALUES (%s?,'','',0,'','')`, s.pid); err != nil {
+			return fmt.Errorf("видалений потік %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM plan_flows WHERE id=? AND portfolio_id=?`,
+			ids.of("plan_flows", id), s.pid); err != nil {
+			return fmt.Errorf("видалений потік %d: %w", id, err)
 		}
 	}
 	// Ревізії — після потоків, хоч FK між ними й немає: порядок читається

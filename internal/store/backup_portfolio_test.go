@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	money "github.com/Rhymond/go-money"
 
@@ -205,5 +206,118 @@ func TestImportIntoSecondPortfolioRemapsIDs(t *testing.T) {
 	fb, _ := json.Marshal(final)
 	if string(fb) != string(before) {
 		t.Errorf("головний після власного restore відрізняється від дампа")
+	}
+}
+
+// Відмітка й ревізії видаленого джерела їдуть у копії без нього самого.
+// Відновлені деінде, вони лишаються відміткою того самого зниклого джерела: ні
+// до чужого живого не чіпляються, ні відновлення не валять. І номер їхній не
+// дістається джерелу, яке заведуть потім.
+func TestRestoreKeepsReceiptOfDeletedFlow(t *testing.T) {
+	ctx := context.Background()
+	flow := func(t *testing.T, st *Store, name string) int64 {
+		t.Helper()
+		id, err := st.AddPlanFlow(ctx, PlanFlow{Name: name, Kind: "income", Amount: 100000,
+			Currency: "UAH", Cadence: "month", FromDate: "2026-01-05", InvestBP: 10000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	flows := func(t *testing.T, st *Store, names ...string) (ids []int64) {
+		t.Helper()
+		for _, n := range names {
+			ids = append(ids, flow(t, st, n))
+		}
+		return ids
+	}
+	portfolio := func(t *testing.T, st *Store) *Store {
+		t.Helper()
+		pid, err := st.AddPortfolio(ctx, "peer", "Колега")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.For(pid)
+	}
+	// Копія: живе A3 і серпень видаленого A5.
+	source := func(t *testing.T) (*Store, *Backup) {
+		t.Helper()
+		st := openTest(t)
+		ids := flows(t, st, "A1", "A2", "A3", "A4", "A5")
+		if _, err := st.AddPlanReceipt(ctx, PlanReceipt{FlowID: ids[4], Month: "2026-08", Name: "A5",
+			Amount: 77700, Currency: "UAH"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, i := range []int{0, 1, 3, 4} {
+			if err := st.DeletePlanFlow(ctx, ids[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dump, err := st.ExportAll(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st, dump
+	}
+	for _, c := range []struct {
+		name string
+		into func(t *testing.T) (*Store, *Backup)
+	}{
+		{"в інший портфель тієї самої бази", func(t *testing.T) (*Store, *Backup) {
+			st, dump := source(t)
+			return portfolio(t, st), dump
+		}},
+		// Джерела B тримають номери 1–4, тож A3 дістає 5 — номер видаленого A5.
+		{"в іншу установку", func(t *testing.T) (*Store, *Backup) {
+			_, dump := source(t)
+			st := openTest(t)
+			flows(t, st, "B1", "B2", "B3", "B4")
+			return portfolio(t, st), dump
+		}},
+		{"у порожню базу", func(t *testing.T) (*Store, *Backup) {
+			_, dump := source(t)
+			return openTest(t), dump
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st, dump := c.into(t)
+			if err := st.ImportAll(ctx, dump); err != nil {
+				t.Fatal(err)
+			}
+			live, err := st.ListPlanFlows(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rcpts, err := st.ListPlanReceipts(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(live) != 1 || live[0].Name != "A3" || len(rcpts) != 1 || rcpts[0].Name != "A5" {
+				t.Fatalf("чекали живе A3 і відмітку A5: %+v / %+v", live, rcpts)
+			}
+			owner := rcpts[0].FlowID
+			if owner == live[0].ID {
+				t.Errorf("відмітка видаленого A5 дісталась живому A3 (номер %d)", owner)
+			}
+			revs, err := st.ListPlanFlowRevisions(ctx, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen := false
+			for _, r := range revs {
+				if (r.Flow.Name == "A5") != (r.FlowID == owner) {
+					t.Errorf("ревізія «%s» під номером %d, а відмітка A5 — під %d", r.Flow.Name, r.FlowID, owner)
+				}
+				seen = seen || r.FlowID == owner
+			}
+			if !seen {
+				t.Errorf("ревізій A5 немає: %+v", revs)
+			}
+			for next := int64(0); next < owner; {
+				if next = flow(t, st, "нове"); next == owner {
+					t.Errorf("нове джерело дістало номер видаленого A5: %d", next)
+				}
+			}
+		})
 	}
 }
