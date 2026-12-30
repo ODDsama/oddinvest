@@ -29,10 +29,7 @@ func buildMilestones(in projectionInput, factory sleeveFactory) []state.CapitalM
 		return nil
 	}
 	plan := factory.build(0, 0)
-	var actual []domain.Sleeve
-	if in.ActualMonthly > 0 {
-		actual = factory.buildPlanFree(in.ActualMonthly, 0)
-	}
+	actual := factory.buildPlanFree(in.ActualMonthly, 0)
 	// Той самий старт, від якого крокує модель: інакше смужка показувала б
 	// 100 %, а прогноз — «ще місяць».
 	now := domain.ProjectSleeves(plan, in.Deval, 0).TodayUAH
@@ -55,7 +52,7 @@ func buildMilestones(in projectionInput, factory sleeveFactory) []state.CapitalM
 
 		eta := domain.MonthsToReachSleeves(plan, in.Deval, goal, goalHorizonMonths)
 		row.PlanMonths, row.PlanDate = eta, goalDate(in.Today, eta)
-		if actual != nil {
+		if in.hasPace() {
 			eta = domain.MonthsToReachSleeves(actual, in.Deval, goal, goalHorizonMonths)
 			row.ActualMonths, row.ActualDate = eta, goalDate(in.Today, eta)
 		}

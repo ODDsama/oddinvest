@@ -18,6 +18,7 @@ import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS } from "../constants.js";
 import { opsGrid } from "../grid.js";
 import { pref, wirePrefs } from "../uistate.js";
+import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
 
 // Дохід по місяцях: коли саме надійдуть купони й погашення на рік наперед.
@@ -421,18 +422,20 @@ function independenceHTML(ctx) {
     ? "стільки коштує місяць життя" : "задано в налаштуваннях";
   // Рядок «за фактом» лише тоді, коли темп відомий і відрізняється:
   // дві однакові дати поруч читаються як помилка, а не як збіг.
-  const showActual = ind.actual_months !== undefined
-    && ind.actual_months !== ind.plan_months;
+  // Нуль місяців — «не досягається» — у документі не їде, тож про темп
+  // питаємо зведення, а не наявність поля.
+  const { hasActual } = contribTriad(ctx);
+  const showActual = hasActual && (ind.actual_months || 0) !== ind.plan_months;
   return `<div class="rule-top">
     <div class="sub-xs mb-xs">Коли реальний дохід покриє ${inc(ind.target_uah)}/міс
       <span class="muted">· ${esc(from)}</span></div>
     <div class="kv">
-      <span class="muted fine">за планом</span>
+      <span class="muted fine">${hasActual ? "за планом" : "за планом доходу"}</span>
       <span><b>${esc(when(ind.plan_months, ind.plan_date))}</b></span>
     </div>
     ${showActual ? `<div class="kv mt-xs">
       <span class="muted fine">за фактичним темпом</span>
-      <span>${esc(when(ind.actual_months, ind.actual_date))}</span>
+      <span>${esc(when(ind.actual_months || 0, ind.actual_date))}</span>
     </div>` : ""}
     ${ind.capital_uah > 0 ? `<div class="sub-xs mt-xs">на той момент за цим стоятиме
       ${fmtUAH(ind.capital_uah)} капіталу</div>` : ""}

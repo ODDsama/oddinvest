@@ -85,7 +85,7 @@ func TestTimelineLandmarks(t *testing.T) {
 	in := mixedInput(t)
 	in.Milestones = []store.CapitalMilestone{{ID: 1, Name: "рубіж", Amount: 40_000_000, Currency: money.UAH}}
 	prj := buildProjection(in)
-	marks := timelineLandmarks(projectionTap{in: in, contribM: prj.ContribM})
+	marks := timelineLandmarks(in)
 	at := map[string]int{}
 	for m, events := range marks {
 		for _, e := range events {

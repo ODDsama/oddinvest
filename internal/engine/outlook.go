@@ -67,7 +67,8 @@ type OutlookPoint struct {
 	Low  state.Money `json:"low"`
 	High state.Money `json:"high"`
 	// Plan — за планом: планові надходження плюс внесок під мету. Колонка
-	// «За планом» колишньої таблиці проєкцій.
+	// «За планом» колишньої таблиці проєкцій. Без темпу (OutlookDoc.Why) —
+	// самі планові надходження: тоді ця лінія головна.
 	Plan state.Money `json:"plan"`
 	// Income / IncomePlan — скільки капітал цього місяця приноситиме
 	// ЩОМІСЯЦЯ, за темпом і за планом: реальний дохід, який можна забирати,
@@ -243,7 +244,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		scope = OutlookPortfolio
 	}
 	outsidePace := outside
-	if scope == OutlookAll && in.ActualMonthly > 0 {
+	if scope == OutlookAll {
 		outsidePace.monthly, outsidePace.indexed = in.AsideMonthly, in.ContribIndexed
 	}
 
@@ -261,7 +262,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		DevaluationPct: domain.Round2(in.Deval),
 	}
 
-	planSleeves := factory.build(tap.contribM, 0)
+	planSleeves := factory.build(in.planContrib(tap.contribM), 0)
 	// Ставка — гривневого рукава, як і в рядках прогнозу до дедлайну: під
 	// неї росте основна валюта портфеля. Від внеску вона не залежить, тож
 	// береться з рукавів плану, які є завжди.
@@ -276,7 +277,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	// Рукави, якими малюється головна лінія: за темпом, а без темпу — плану.
 	leadSleeves := planSleeves
 	var actual, low, high []domain.SeriesPoint
-	if in.ActualMonthly > 0 {
+	if in.hasPace() {
 		leadSleeves = factory.buildPlanFree(in.ActualMonthly, 0)
 		actual = domain.ProjectSleevesSeries(leadSleeves, in.Deval, months, 1)
 		low = domain.ProjectSleevesSeries(factory.buildPlanFree(in.ActualMonthly, -rateSpreadPP),
@@ -284,7 +285,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		high = domain.ProjectSleevesSeries(factory.buildPlanFree(in.ActualMonthly, rateSpreadPP),
 			math.Max(0, in.Deval-devalSpreadPP), months, 1)
 	} else {
-		out.Why = "У папери за останні пів року нових грошей не додалось."
+		out.Why = "За останні пів року нових грошей не додалось."
 	}
 
 	// Скільки в кожному рукаві лежить сьогодні — нульовий крок тієї самої

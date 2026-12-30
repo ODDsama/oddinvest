@@ -122,13 +122,17 @@ func TestForecastHistorySurvivesBackup(t *testing.T) {
 		t.Errorf("після відновлення %+v, чекали %+v", got, want)
 	}
 
-	// Усе відкладене пішло в резерв — дати рубежу немає, і не пишеться нічого.
-	doc.ActualInvestMonthlyUAH, doc.ActualMonthlyUAH = state.Money{}, state.Major(5_000, "UAH")
-	if err := s.SaveMilestoneETAs(ctx, "2026-11-16", doc); err != nil {
-		t.Fatal(err)
-	}
-	if got, err = s.ListMilestoneETAs(ctx); err != nil || len(got) != 1 {
-		t.Errorf("без темпу в папери записано дату: %+v (%v)", got, err)
+	// Без темпу дати рубежу немає, і не пишеться нічого. Усе відкладене в
+	// резерв — теж темп: дата тоді стоїть на внеску нуль.
+	doc.ActualInvestMonthlyUAH = state.Money{}
+	for i, monthly := range []float64{0, 5_000} {
+		doc.ActualMonthlyUAH = state.Major(monthly, "UAH")
+		if err := s.SaveMilestoneETAs(ctx, "2026-11-16", doc); err != nil {
+			t.Fatal(err)
+		}
+		if got, err = s.ListMilestoneETAs(ctx); err != nil || len(got) != 1+i {
+			t.Errorf("темп %.0f: записано %+v (%v)", monthly, got, err)
+		}
 	}
 
 	var sn Snapshot

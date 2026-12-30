@@ -253,7 +253,7 @@ func (e *Engine) GoalShift(ctx context.Context, now time.Time) (*GoalShiftDoc, e
 	if len(dates) > 0 {
 		out.Since = dates[0]
 	}
-	if prj.Forecast != nil && !prj.Forecast.GoalAmount.IsZero() && in.ActualMonthly > 0 {
+	if prj.Forecast != nil && !prj.Forecast.GoalAmount.IsZero() && in.hasPace() {
 		nowYM := goalYM(in)
 		eta := etaOf(nowYM)
 		out.Now = &eta
@@ -272,7 +272,7 @@ func (e *Engine) GoalShift(ctx context.Context, now time.Time) (*GoalShiftDoc, e
 		}
 	}
 
-	if in.ActualMonthly <= 0 {
+	if !in.hasPace() {
 		return out, nil
 	}
 	etas, err := e.st.ListMilestoneETAs(ctx)

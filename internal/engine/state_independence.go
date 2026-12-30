@@ -12,7 +12,7 @@
 // ДВІ ДАТИ, і це не надмірність. За планом — якщо вносити стільки,
 // скільки виходить із цілі; за фактом — скільки виходить насправді. Одна
 // дата без другої або лестить, або лякає; різниця між ними і є ціна
-// дисципліни, а не ринку.
+// дисципліни, а не ринку. Без темпу дата одна — за самим планом доходу.
 package engine
 
 import (
@@ -27,10 +27,11 @@ import (
 type independenceInput struct {
 	Factory sleeveFactory
 	Deval   float64
-	// ContribPlan — внесок плану; ContribActual — фактичний темп (0, якщо
-	// історії ще замало).
+	// ContribPlan — внесок плану (planContrib); ContribActual — фактичний темп
+	// у папери, HasActual — чи темп виміряно (hasPace).
 	ContribPlan   float64
 	ContribActual float64
+	HasActual     bool
 	// TargetUAH — достатній дохід; TargetFrom — "setting" чи "expenses".
 	TargetUAH  float64
 	TargetFrom string
@@ -64,7 +65,7 @@ func buildIndependence(in independenceInput) *state.Independence {
 			domain.ProjectSleeves(planSleeves, in.Deval, out.PlanMonths).TodayUAH, money.UAH)
 	}
 
-	if in.ContribActual > 0 {
+	if in.HasActual {
 		out.ActualMonths = domain.MonthsToIncomeSleeves(
 			// Без плану: фактичний темп його вже містить (див. «За фактом»).
 			in.Factory.buildPlanFree(in.ContribActual, 0), in.Deval, in.TargetUAH, goalHorizonMonths)

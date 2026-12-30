@@ -116,7 +116,7 @@ type TimelineDoc struct {
 	// лінію завжди. Порожньо без темпу: внесків на лінії плану немає.
 	Origin []TimeBand `json:"origin"`
 	// Pace — прогноз іде за виміряним темпом; false — темпу немає, і лінія
-	// стоїть на плані.
+	// стоїть на самому плані доходу.
 	Pace bool `json:"pace"`
 	// Indexed — внесок росте разом із курсом, а не стоїть сталою сумою.
 	Indexed bool `json:"indexed"`
@@ -253,36 +253,35 @@ func timelinePast(items []timelineItem, conv historyConv, today domain.Date) []t
 
 // timelineLandmarks — рубежі на лінії прогнозу: місяць від сьогодні → подія.
 // Суми — у гривні, перекладає їх Timeline. Досягнуте вже (−1) і недосяжне (0) рубежем на дорозі не є.
-func timelineLandmarks(tap projectionTap) map[int][]TimeEvent {
-	in := tap.in
-	pace := in.ActualMonthly > 0
+//
+// УСІ — З ОДНИХ РУКАВІВ, тих самих, якими йде лінія: за темпом, а без нього —
+// самим планом доходу (buildOutlook). Рубіж із факту поруч із метою за внеском,
+// підібраним під неї, стояв би пізніше за мету, яка за ним.
+func timelineLandmarks(in projectionInput) map[int][]TimeEvent {
 	out := map[int][]TimeEvent{}
 	add := func(months int, kind, label string, sum state.Money) {
 		if months > 0 && months <= OutlookMonths {
 			out[months] = append(out[months], TimeEvent{Kind: kind, Label: label, Amount: sum})
 		}
 	}
-	lead := func(actual, plan int) int {
-		if pace {
-			return actual
-		}
-		return plan
+	f := newSleeveFactory(in)
+	sl := f.build(0, 0)
+	if in.hasPace() {
+		sl = f.buildPlanFree(in.ActualMonthly, 0)
+	}
+	reach := func(sum float64) int {
+		return domain.MonthsToReachSleeves(sl, in.Deval, sum, goalHorizonMonths)
 	}
 	prj := buildProjection(in)
 	for _, m := range prj.Milestones {
-		add(lead(m.ActualMonths, m.PlanMonths), eventMilestone, m.Name, m.AmountUAH)
+		add(reach(m.AmountUAH.Major()), eventMilestone, m.Name, m.AmountUAH)
 	}
 	if g := in.Settings.GoalAmountUAH; g != nil && *g > 0 {
-		f := newSleeveFactory(in)
-		sl := f.build(tap.contribM, 0)
-		if pace {
-			sl = f.buildPlanFree(in.ActualMonthly, 0)
-		}
-		add(domain.MonthsToReachSleeves(sl, in.Deval, *g, goalHorizonMonths), eventGoal, "",
-			state.Major(*g, money.UAH))
+		add(reach(*g), eventGoal, "", state.Major(*g, money.UAH))
 	}
 	if ind := prj.Independence; ind != nil {
-		add(lead(ind.ActualMonths, ind.PlanMonths), eventFreedom, "", ind.TargetUAH)
+		add(domain.MonthsToIncomeSleeves(sl, in.Deval, ind.TargetUAH.Major(), goalHorizonMonths),
+			eventFreedom, "", ind.TargetUAH)
 	}
 	return out
 }
@@ -315,8 +314,8 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time, indexed bool) (*Ti
 	tap.in.ContribIndexed = indexed
 
 	rows := timelinePast(items, conv, today)
-	out.Today, out.Pace = len(rows)-1, tap.in.ActualMonthly > 0
-	marks := timelineLandmarks(tap)
+	out.Today, out.Pace = len(rows)-1, tap.in.hasPace()
+	marks := timelineLandmarks(tap.in)
 	// Дохід, що покриває життя, стрічки не подовжує: він буває на десятки
 	// років далі за мету, і минуле поруч із ним стискалось би в риску.
 	horizon := timelineMinMonths

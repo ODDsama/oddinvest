@@ -245,3 +245,116 @@ func TestReserveTransferIsNotInvestPace(t *testing.T) {
 		}
 	}
 }
+
+// idleInput — портфель, у папери якого нічого не додається: мета, рубіж і
+// достатній дохід є, а росте він самим погашенням, що йде в нові папери. Ставка
+// не сповзає: інакше дохід лише меншав би, і відповідь «ніколи» не відрізнити
+// від «не рахували».
+func idleInput(t *testing.T) projectionInput {
+	in := mixedInput(t)
+	in.ActualMonthly, in.AsideMonthly = 0, 0
+	income, rate := 900.0, 16.0
+	in.Settings.MonthlyExpensesUAH, in.Settings.TerminalRatePct = &income, &rate
+	in.Milestones = []store.CapitalMilestone{{ID: 1, Name: "рубіж", Amount: 300_000_00, Currency: money.UAH}}
+	in.Cashflow = []domain.CashflowItem{{ISIN: "UA4000777777", Date: "2026-10-15", Type: domain.PayRedemption,
+		Amount: money.New(50_000_00, money.UAH)}}
+	return in
+}
+
+// Пів року все нове йде лише в резерв: прогноз «за фактом» стоїть на внеску
+// нуль — куплене росте своїми виплатами, відкладене додається поруч. Доти лінія
+// переходила на план, а його внесок підібрано під саму мету, тож «Машина часу»
+// малювала її зібраною рівно до дедлайну.
+func TestForecastStandsOnZeroWhenAllGoesAside(t *testing.T) {
+	in := idleInput(t)
+	in.AsideMonthly = 2_000
+	prj := buildProjection(in)
+	deadline, goal := prj.Forecast.Months, *in.Settings.GoalAmountUAH
+
+	row := prj.Forecast.Rows[len(prj.Forecast.Rows)-1]
+	if row.Key != "actual" || !row.ContribMonthly.IsZero() || row.GoalMonths <= deadline ||
+		row.Amount.Major() >= goal || prj.Forecast.Hold.ContribMonthly != row.ContribMonthly {
+		t.Errorf("рядок «за фактом» %+v, а дедлайн за %d міс", row, deadline)
+	}
+	m, ind := prj.Milestones[0], prj.Independence
+	if m.ActualMonths <= 0 || m.ActualMonths >= row.GoalMonths {
+		t.Errorf("рубіж у 300 тис. за %d міс, а мета в 500 за %d", m.ActualMonths, row.GoalMonths)
+	}
+	if ind.ActualMonths <= ind.PlanMonths {
+		t.Errorf("дохід покриє життя за фактом за %d міс, за планом за %d", ind.ActualMonths, ind.PlanMonths)
+	}
+	if s := prj.Sensitivity; s == nil || s.BaseFrom != "actual" || s.BaseGoalMonths != row.GoalMonths ||
+		s.BaseAmountUAH != row.Amount || len(s.Rows) == 0 || s.Rows[0].Lever != "rate" {
+		t.Errorf("важелі від нульового темпу: %+v", s)
+	}
+
+	look := buildOutlook(projectionTap{in: in, contribM: prj.ContribM}, OutlookMonths, OutlookAll)
+	if look.Why != "" {
+		t.Errorf("темп у резерв є, а прогноз відмовився: %q", look.Why)
+	}
+	for _, r := range prj.Rows {
+		extra, _ := outsideMoney{uah: 40_000, monthly: in.AsideMonthly}.at(in.Deval, r.Years*12)
+		near(t, "усі гроші за темпом", look.Points[r.Years*12].Amount.Major(), r.WithReinvestActual.Major()+extra)
+	}
+	at := map[string]int{}
+	for month, events := range timelineLandmarks(in) {
+		for _, e := range events {
+			at[e.Kind] = month
+		}
+	}
+	if at[eventGoal] != row.GoalMonths || at[eventMilestone] != m.ActualMonths || at[eventFreedom] != ind.ActualMonths {
+		t.Errorf("на стрічці %v, а прогноз каже %d, %d і %d", at, row.GoalMonths, m.ActualMonths, ind.ActualMonths)
+	}
+
+	// Мету вже зібрано — рядок лишається й каже «вже».
+	small := 50_000.0
+	in.Settings.GoalAmountUAH = &small
+	rows := buildProjection(in).Forecast.Rows
+	if last := rows[len(rows)-1]; last.Key != "actual" || last.GoalMonths != -1 {
+		t.Errorf("мету зібрано, а рядок %+v", last)
+	}
+}
+
+// Темпу немає зовсім — майбутнє стоїть на самому плані доходу, без внеску,
+// підібраного під мету. Рубежі й доти рахувались так, а мета й незалежність
+// поруч із ними стояли на підібраному внеску — раніше за рубіж, менший за них.
+func TestNoPaceStandsOnIncomePlan(t *testing.T) {
+	in := idleInput(t)
+	prj := buildProjection(in)
+	goal, income := *in.Settings.GoalAmountUAH, *in.Settings.MonthlyExpensesUAH
+	look := buildOutlook(projectionTap{in: in, contribM: prj.ContribM}, OutlookMonths, OutlookPortfolio)
+	if look.Why == "" {
+		t.Fatal("темпу немає, а причини не названо")
+	}
+	first := func(ok func(OutlookPoint) bool) int {
+		for _, p := range look.Points {
+			if ok(p) {
+				return p.Month
+			}
+		}
+		return 0
+	}
+	want := map[string]int{
+		eventGoal:      first(func(p OutlookPoint) bool { return p.Plan.Major() >= goal }),
+		eventMilestone: first(func(p OutlookPoint) bool { return p.Plan.Major() >= 300_000 }),
+		eventFreedom:   first(func(p OutlookPoint) bool { return p.IncomePlan.Major() >= income }),
+	}
+	if got := prj.Independence.PlanMonths; got != want[eventFreedom] {
+		t.Errorf("дохід покриє життя через %d міс, а лінія доходу сягає його через %d", got, want[eventFreedom])
+	}
+	if want[eventGoal] <= prj.Forecast.Months {
+		t.Errorf("мета на лінії через %d міс, а дедлайн за %d", want[eventGoal], prj.Forecast.Months)
+	}
+	seen := 0
+	for month, events := range timelineLandmarks(in) {
+		for _, e := range events {
+			seen++
+			if want[e.Kind] != month {
+				t.Errorf("%s на стрічці через %d міс, а лінія сягає його через %d", e.Kind, month, want[e.Kind])
+			}
+		}
+	}
+	if seen != 3 {
+		t.Errorf("рубежів на стрічці %d, чекали три", seen)
+	}
+}

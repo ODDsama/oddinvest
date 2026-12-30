@@ -54,6 +54,9 @@ let rootEl = null; // розділ у DOM — щоб рух повзунка з�
 let incomeGoal = 0; // цільовий місячний дохід (independence.target_uah) — лінія на графіку доходу
 
 const hasPace = () => !!data && !data.why;
+// Без темпу лінія плану стоїть на самих джерелах доходу, без внеску під мету:
+// інше число, ніж «за планом» на «Кривій капіталу» поруч, — тож і назва інша.
+const planName = () => (hasPace() ? "за планом" : "за планом доходу");
 const spanOf = (m) => SPANS.find((s) => s >= m) || SPANS[SPANS.length - 1];
 const maxMonth = () => data.points.length - 1;
 const span = (m) => (m % 12 === 0 ? `${m / 12} р` : `${m} міс`);
@@ -132,7 +135,7 @@ function readoutHTML() {
   const nominal = p.nominal > 0 ? ` · на рахунку буде ≈ ${uah0(p.nominal)}` : "";
   const hero = hasPace()
     ? tile(when, uah0(p.amount), `<div class="sub-xs">${TODAY_FX}${nominal}</div>`, { hero: true })
-    : tile(`${when} · за планом`, uah0(p.plan), `<div class="sub-xs">${TODAY_FX}</div>`, { hero: true });
+    : tile(`${when} · ${planName()}`, uah0(p.plan), `<div class="sub-xs">${TODAY_FX}</div>`, { hero: true });
   if (view !== "total") {
     return `<div class="tiles flush">${hero}${bandsOf().map((b) => tile(
       `<i class="swatch" style="--oi-c:${bandLook(b).color}"></i>${esc(bandLook(b).label)}`,
@@ -191,7 +194,7 @@ function tipHTML(i) {
     return head + bandsOf().map((b) => tipRow(bandLook(b).color, bandLook(b).label, b.values[i])).join("")
       + `<div class="r tot"><span>Разом</span><b>${uah0(hasPace() ? p.amount : p.plan)}</b></div>`;
   }
-  if (!hasPace()) return head + tipRow(C_PLAN, "за планом", p.plan);
+  if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan);
   return head + tipRow(C_ACTUAL, "за темпом", p.amount)
     + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "внесено", p.contributed);
 }
@@ -202,7 +205,7 @@ function legendHTML() {
   }
   return legend([
     hasPace() && { color: C_ACTUAL, label: "за нинішнім темпом" },
-    { color: C_PLAN, label: "за планом" },
+    { color: C_PLAN, label: planName() },
     hasPace() && { color: C_PUT, label: "внесено" },
     hasPace() && { color: C_ACTUAL, label: "коридор ринку", faint: true },
   ]);
@@ -244,7 +247,7 @@ function basisHTML(ctx) {
     kv("Щомісяця додається", hasPace()
       ? `${uah0(data.pace.invest)}${aside > 0 ? ` у папери${all ? ` і ${uah0(aside)} у резерв і цілі` : ""}` : ""} — виміряний темп за ${
         data.pace.months || "—"} міс${aside > 0 && !all ? `; ще ${uah0(aside)} іде в резерв і цілі, тут їх немає` : ""}`
-      : "планові надходження: у папери за пів року нічого не додалось"),
+      : "лише те, що дає план доходу: нових грошей за пів року не додалось"),
     kv("Уже куплене", "купони, відсотки й погашення — за графіком виплат; фонди й НПФ — кожен за своєю ставкою"),
   ];
   for (const c of data.sleeves || []) {
@@ -288,7 +291,7 @@ function incomeReadHTML() {
   const when = `Через ${humanMonths(p.month)} · ${monthYear(p.date)}`;
   const per = (v) => `${uah0(v)}<span class="muted fine">/міс</span>`;
   if (!hasPace()) {
-    return `<div class="tiles flush">${tile(`${when} · за планом`, per(p.income_plan), "", { hero: true })}</div>`;
+    return `<div class="tiles flush">${tile(`${when} · ${planName()}`, per(p.income_plan), "", { hero: true })}</div>`;
   }
   return `<div class="tiles flush">
     ${tile(`${when} · за нинішнім темпом`, per(p.income), "", { hero: true })}
@@ -310,7 +313,7 @@ function incomeTipHTML(i) {
   if (!p) return "";
   const head = `<div><b>${esc(humanMonths(p.month))} · ${esc(monthYear(p.date))}</b></div>`;
   return head + (hasPace() ? tipRow(C_ACTUAL, "за темпом", p.income) : "")
-    + tipRow(C_PLAN, "за планом", p.income_plan);
+    + tipRow(C_PLAN, planName(), p.income_plan);
 }
 
 /** Вміст картки «Пасивний дохід» на місце рядків «через 1 / 3 / 5 / 10
@@ -322,7 +325,7 @@ function incomeBlockHTML() {
     <div class="chart-wrap">${fluid(drawIncome, { onMount: (box) => mountChart(box, incomeTipHTML) })}<div class="chart-tip"></div></div>
     ${legend([
     hasPace() && { color: C_ACTUAL, label: "за нинішнім темпом" },
-    { color: C_PLAN, label: "за планом" },
+    { color: C_PLAN, label: planName() },
     incomeGoal > 0 && { color: "var(--oi-muted)", label: "цільовий дохід" },
   ])}
     <div class="sub-xs mt-xs">На чому засновано: той самий капітал, що на графіку вище, того ж
@@ -362,7 +365,7 @@ function forecastCardHTML(ctx) {
   return `<div class="card" data-outlook>
     <h2 class="card-head"><span>Прогноз капіталу ${infoBtn("outlook")}</span>
       ${seg(SCOPES, data.scope || "portfolio", `data-pref="${SCOPE_KEY}"`)}</h2>
-    ${hasPace() ? "" : `<div class="note">${esc(data.why)} Нижче — крива за планом.</div>`}
+    ${hasPace() ? "" : `<div class="note">${esc(data.why)} Нижче — що буде з того, що вже є, і з плану доходу.</div>`}
     <div class="mb-sm">${seg(VIEWS, view, "data-oview")}</div>
     <div data-outlook-read>${readoutHTML()}</div>
     ${range("outlook_months", "Термін", { min: 1, max: maxMonth(), value: month })}

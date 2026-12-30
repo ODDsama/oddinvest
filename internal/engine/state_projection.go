@@ -167,10 +167,10 @@ type projectionInput struct {
 	PlannedByMonth []float64
 	// Поля DebtFillSharePct тут більше немає: прохід уперед не ріже
 	// дострокового погашення взагалі, тож вимикати нема чого.
-	// ActualMonthly — скільки нових грошей щомісяця ЙДЕ В ПАПЕРИ, ₴/міс (0 =
-	// не йде нічого). Не весь темп: відкладене в резерв і цілі не
-	// реінвестується, і вкладене тут, воно наближало б мету грошима, яких у
-	// портфелі не буде.
+	// ActualMonthly — скільки нових грошей щомісяця ЙДЕ В ПАПЕРИ, ₴/міс. Нуль —
+	// не йде нічого; чи темп узагалі виміряно, каже hasPace. Не весь темп:
+	// відкладене в резерв і цілі не реінвестується, і вкладене тут, воно
+	// наближало б мету грошима, яких у портфелі не буде.
 	ActualMonthly float64
 	// AsideMonthly — решта темпу, у резерв і цілі. Рукави її не бачать; додає
 	// її лише «Усі гроші» (outlook.go), без відсотків. Не від'ємна: резерв, що
@@ -184,6 +184,25 @@ type projectionInput struct {
 	// двох сусідніх картках мусить бути тим самим.
 	IncomeMonthlyNow float64
 	Today            domain.Date
+}
+
+// hasPace — чи виміряно темп, тобто чи є за чим вести лінію «за фактом».
+//
+// Нуль у папери, коли відкладають у резерв чи цілі, — теж відповідь: куплене
+// росте далі своїми виплатами, а нового не додається. Без цієї відповіді лінія
+// переходила на план, і людина, що пів року збирає лише резерв, бачила мету
+// зібраною рівно до дедлайну.
+func (in projectionInput) hasPace() bool { return in.ActualMonthly > 0 || in.AsideMonthly > 0 }
+
+// planContrib — внесок понад план доходу на лінії «за планом». contribM
+// підібрано під саму мету, тож без факту поруч він лише обіцяв би її рівно до
+// дедлайну: будь-якому портфелю, навіть порожньому. Тоді «за планом» — це самі
+// джерела доходу, як у рубежах (buildMilestones).
+func (in projectionInput) planContrib(contribM float64) float64 {
+	if in.hasPace() {
+		return contribM
+	}
+	return 0
 }
 
 // projectionPhase — те, що проєкція віддає документу.
@@ -1090,7 +1109,7 @@ func buildProjection(in projectionInput) projectionPhase {
 	// ширину віяла, інакше «песимістично» в одній картці й «гірший ринок»
 	// у сусідній означали б різне.
 	contribBase, baseFrom := out.ContribM, "plan"
-	if in.ActualMonthly > 0 {
+	if in.hasPace() {
 		contribBase, baseFrom = in.ActualMonthly, "actual"
 	}
 	out.Sensitivity = buildSensitivity(sensitivityInput{
@@ -1113,7 +1132,7 @@ func buildProjection(in projectionInput) projectionPhase {
 	}
 	out.Independence = buildIndependence(independenceInput{
 		Factory: factory, Deval: in.Deval,
-		ContribPlan: out.ContribM, ContribActual: in.ActualMonthly,
+		ContribPlan: in.planContrib(out.ContribM), ContribActual: in.ActualMonthly, HasActual: in.hasPace(),
 		TargetUAH: incomeTarget, TargetFrom: targetFrom,
 		IncomeNowUAH: in.IncomeMonthlyNow, Today: today,
 	})
@@ -1162,7 +1181,7 @@ func buildProjection(in projectionInput) projectionPhase {
 			WithReinvest:  state.Major(res.TodayUAH, money.UAH),
 			IncomeMonthly: state.Major(res.IncomeMonthlyTodayUAH, money.UAH),
 		}
-		if in.ActualMonthly > 0 {
+		if in.hasPace() {
 			// Факт ЗАМІНЮЄ план, а не додається: у фактичному темпі вже є й
 			// ті гроші, що план описує зарплатою. Доти тут
 			// стояв buildSleeves (з плановими векторами), і план 20 000 плюс
@@ -1197,7 +1216,7 @@ func buildProjection(in projectionInput) projectionPhase {
 		{"realistic", "Реалістично", out.ContribM, 0, in.Deval},
 		{"pessimistic", "Песимістично", out.ContribM, -rateSpreadPP, in.Deval + devalSpreadPP},
 	}
-	if in.ActualMonthly > 0 {
+	if in.hasPace() {
 		defs = append(defs, scenarioDef{"actual", "За фактом", in.ActualMonthly, 0, in.Deval})
 	}
 	f := &state.Forecast{

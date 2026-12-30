@@ -51,7 +51,9 @@ type sensitivityInput struct {
 
 // buildSensitivity проганяє модель по одному збуреному входу за раз.
 func buildSensitivity(in sensitivityInput) *state.Sensitivity {
-	if in.Goal <= 0 || in.Deadline <= 0 || in.ContribBase <= 0 {
+	// Факт буває й нульовим (усе йде в резерв): важелі ринку, дедлайну й мети
+	// відповідають і тоді. Нульовий план — інше: мета береться сама.
+	if in.Goal <= 0 || in.Deadline <= 0 || (in.ContribBase <= 0 && in.BaseFrom != "actual") {
 		return nil
 	}
 	// Один прогін = одна відповідь. Обидві величини потрібні разом: «коли
@@ -89,6 +91,9 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 	// --- внесок: єдиний важіль, який людина рухає сама ---
 	for _, k := range []float64{0.5, 1.5, 2} {
 		c := in.ContribBase * k
+		if c <= 0 {
+			break // від нуля множити нема чого
+		}
 		m, a := run(c, 0, in.Deval, in.Goal, in.Deadline)
 		add(state.SensitivityRow{Lever: "contrib", Factor: k, Value: domain.Round2(c),
 			ValueUAH: state.Major(c, money.UAH)}, m, a, in.Goal)
@@ -118,9 +123,8 @@ func buildSensitivity(in sensitivityInput) *state.Sensitivity {
 		add(state.SensitivityRow{Lever: "step_contrib", DeltaUAH: state.Major(step, money.UAH),
 			Value: domain.Round2(in.ContribBase + step), ValueUAH: state.Major(in.ContribBase+step, money.UAH)},
 			m, a, in.Goal)
-	}
-	{
-		m, a := run(in.ContribBase, 1, in.Deval, in.Goal, in.Deadline)
+		// Лише в парі: сам-один рядок ставки нічого не порівнює.
+		m, a = run(in.ContribBase, 1, in.Deval, in.Goal, in.Deadline)
 		add(state.SensitivityRow{Lever: "step_rate", DeltaPP: 1, Value: 1}, m, a, in.Goal)
 	}
 

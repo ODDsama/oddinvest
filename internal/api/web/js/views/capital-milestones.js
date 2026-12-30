@@ -17,6 +17,7 @@ import { opsGrid, actionsCol } from "../grid.js";
 import { wireCrud } from "../crud.js";
 import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
+import { contribTriad } from "../contrib.js";
 import { etaText } from "./goal-shift.js";
 
 const RES = "capital-milestones";
@@ -95,8 +96,8 @@ function cols(calcOf, edit) {
     { key: "plan", label: "За планом", cls: "nowrap",
       cell: calc((m) => esc(whenText(m.plan_months, m.plan_date))) },
     { key: "actual", label: "За фактом", cls: "nowrap", cell: calc((m) =>
-      // У папери нічого не йде — немає й відповіді; «не досягається» тут
-      // було б вигадкою. Наявність темпу каже саме зведення.
+      // Темпу немає — немає й відповіді; «не досягається» тут було б
+      // вигадкою. Наявність темпу каже саме зведення.
       (m.hasActual ? esc(whenText(m.actual_months, m.actual_date)) : "—")
       // Було — лише коли дата справді зсунулась: повтор тієї самої нічого
       // не каже. Запис і порівняння — engine/goal_shift.go.
@@ -109,8 +110,9 @@ function cols(calcOf, edit) {
 function gridHTML(ctx, rows, edit, shift = null) {
   const s = ctx.summary || {};
   const shifts = new Map(((shift || {}).milestones || []).map((x) => [x.id, x]));
+  const { hasActual } = contribTriad(ctx);
   const byId = new Map((s.capital_milestones || []).map((m) =>
-    [m.id, { ...m, hasActual: s.actual_invest_monthly_uah > 0, shift: shifts.get(m.id) }]));
+    [m.id, { ...m, hasActual, shift: shifts.get(m.id) }]));
   return opsGrid({
     cols: cols((r) => byId.get(r.id), edit),
     rows,

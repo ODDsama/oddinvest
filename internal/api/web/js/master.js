@@ -21,6 +21,7 @@ import { seg } from "./routes.js";
 import { panesFor } from "./nav.js";
 import { applyOrder } from "./navorder.js";
 import { KIND_GROUP, KIND_SUM_KEY, kindMoneyUAH, bondLabel } from "./constants.js";
+import { contribTriad } from "./contrib.js";
 
 /** Підпис виду в пігулці інспектора й у чипах. Множина й однина
  *  розходяться не випадково — так само, як у KINDS старої воронки:
@@ -226,8 +227,10 @@ export function staticRows(tab, ctx) {
     inflow: () => (s.plan_provides_uah
       ? [`${uah0(s.plan_provides_uah)}`, "/міс", ""] : null),
     goal: () => {
+      // Є темп — рік лише за фактом. План тут стоїть на внеску під мету, і
+      // його рік був би відповіддю там, де сторінка каже «не досягається».
       const ind = s.independence || {};
-      const d = ind.actual_date || ind.plan_date;
+      const d = contribTriad(ctx).hasActual ? ind.actual_date : ind.plan_date;
       return d ? [d.slice(0, 4), "незалежність", ""] : null;
     },
     mix: () => {

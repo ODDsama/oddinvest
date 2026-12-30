@@ -272,7 +272,7 @@ export async function drawTimeline(ctx, main) {
     `<button type="button" data-jump="${j.i}">${esc(j.label)}</button>`).join("")}</div>
     <div class="tiles flush" data-time-read></div>
     <div class="time-cols"><div data-time-mix></div><div data-time-events></div></div>
-    ${data.pace ? "" : `<div class="sub">У папери за пів року нових грошей не додалось, тож майбутнє стоїть на плані.</div>`}
+    ${data.pace ? "" : `<div class="sub">За пів року нових грошей не додалось, тож майбутнє стоїть на тому, що вже є, і на плані доходу.</div>`}
     ${data.missing.length ? `<div class="sub">Без ${esc(data.missing.join(", "))}: цих паперів немає в
       довіднику НБУ, і вартість по днях порахувати нема з чого.</div>` : ""}
   </div>`;

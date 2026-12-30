@@ -50,10 +50,12 @@ export function contribTriad(ctx) {
   const real = rows.find((r) => r.key === "realistic") || {};
 
   const plan = num(s.plan_provides_uah);
-  const actual = num(s.actual_monthly_uah);
   // Та частина факту, що йде в папери. Нуль змістовний — «усе в резерв і
   // цілі», — тож не num().
   const invest = s.actual_invest_monthly_uah || 0;
+  // Нуль тут теж буває виміром: у папери йшло, а з резерву взято стільки ж чи
+  // більше.
+  const actual = num(s.actual_monthly_uah) ?? (invest > 0 ? 0 : null);
 
   // ТРЕБА — сума з нуля, план не віднімається.
   //

@@ -167,9 +167,8 @@ export function goalsHTML(ctx) {
       `${rest}<div class="muted fine-xs mt-xs">на дедлайн ${goalFmt(actual.amount)}${
         goal > 0 ? ` — ${(actual.goal_pct || 0).toFixed(1)}% мети` : ""} · за цим темпом мета ${goalEta(actual)}</div>`);
   } else {
-    actualBlock = `<div class="muted fine rule-top">${t.hasActual
-      ? `У папери нових грошей за пів року не додалось: усі ${pay(t.actual)}/міс ідуть у резерв і цілі.`
-      : "Прогноз за фактичним темпом зʼявиться після першої покупки."}</div>`;
+    actualBlock = `<div class="muted fine rule-top">За пів року нових грошей не додалось, тож
+      прогнозу за фактом немає.</div>`;
   }
 
   // «Якщо дохідність збережеться» — не четвертий ринок, а інше припущення,
