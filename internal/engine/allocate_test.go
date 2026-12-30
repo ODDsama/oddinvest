@@ -225,8 +225,9 @@ func TestAllocateWithoutKindTargets(t *testing.T) {
 	if len(got.Lines) != 0 {
 		t.Fatalf("цілей немає — рядків бути не може: %+v", got.Lines)
 	}
-	if got.Note == "" {
-		t.Error("порожня відповідь мусить назвати причину")
+	// Ціна є, тож «довідник порожній або без цін» поруч було б неправдою.
+	if got.Note == "" || got.RestWhy != "" {
+		t.Errorf("пояснення %q, причина залишку %q — чекали лише пояснення про цілі", got.Note, got.RestWhy)
 	}
 	if got.RestUAH.Major() != 5000 {
 		t.Errorf("залишок %.2f, чекали всі 5000", got.RestUAH.Major())
@@ -266,18 +267,30 @@ func TestAllocateSavingsOnlyNamesRealReason(t *testing.T) {
 }
 
 // Усе забрав резерв другим проходом — так і сказано, а не «гроші чекають»:
-// чекати вже нічому.
+// чекати вже нічому. І причина одна на рядок резерву й на примітку: «забирає
+// своє першим» поруч із «добирає залишком» — дві протилежні відповіді.
 func TestAllocateAllToReserveLeavesNothingWaiting(t *testing.T) {
-	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)},
-		&state.Reserve{GapUAH: state.Major(50_000, money.UAH), FillFromUAH: state.Major(50_000, money.UAH)})
-	got := AllocatePlan(doc, []suggestion{bondSug("UA0001", 1000, money.UAH)},
-		allocRates, ToMoneyJSON(money.New(50_000, money.UAH)), 500,
-		AllocAllow{ReserveUAH: 500, GoalsUAH: 500}, money.UAH, nil)
-	if got.Reserve == nil || got.Reserve.AmountUAH.Major() != 500 || !got.RestUAH.IsZero() {
-		t.Fatalf("резерв мав добрати всі 500: %+v, залишок %.2f", got.Reserve, got.RestUAH.Major())
-	}
-	if !strings.Contains(got.Note, "пішло в резерв") {
-		t.Errorf("пояснення %q, а гроші вже в резерві", got.Note)
+	for _, c := range []struct {
+		uses   string
+		target float64
+		why    string
+	}{
+		{"", 100, "не склались у цілий крок"},
+		{domain.UsePlanReserve, 100, "в інструменти цим грошам не можна"},
+		{"", 0, "часток видів не задано"},
+	} {
+		doc := allocDoc([]state.RebalanceRow{kindRow("bonds", c.target, 0)},
+			&state.Reserve{GapUAH: state.Major(50_000, money.UAH), FillFromUAH: state.Major(50_000, money.UAH)})
+		got := AllocatePlan(doc, []suggestion{bondSug("UA0001", 1000, money.UAH)},
+			allocRates, ToMoneyJSON(money.New(50_000, money.UAH)), 500,
+			AllocAllow{ReserveUAH: 500, GoalsUAH: 500, Uses: c.uses}, money.UAH, nil)
+		if got.Reserve == nil || got.Reserve.AmountUAH.Major() != 500 || !got.RestUAH.IsZero() {
+			t.Fatalf("резерв мав добрати всі 500: %+v, залишок %.2f", got.Reserve, got.RestUAH.Major())
+		}
+		if !strings.Contains(got.Note, "пішло в резерв") || !strings.Contains(got.Note, c.why) ||
+			!strings.Contains(got.Reserve.Why, c.why) {
+			t.Errorf("пояснення %q під рядком %q, чекали «%s» в обох", got.Note, got.Reserve.Why, c.why)
+		}
 	}
 }
 

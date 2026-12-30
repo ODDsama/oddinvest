@@ -103,8 +103,8 @@ function reserveHTML(res) {
   if (!r || !(r.amount_uah > 0)) return "";
   return `<div class="mb-sm">
     ${checkField("reserve", `Спершу в резерв — ${fmtUAH(r.amount_uah)}`, { checked: true })}
-    <div class="sub-xs">${esc(r.why)}. Знявши галочку, ти лишиш ці гроші на папери —
-      але тоді наступна відмітка місяця запропонує ту саму суму ще раз.</div>
+    <div class="sub-xs">${esc(r.why)}. Без галочки переказ не запишеться, і наступна
+      відмітка місяця запропонує ту саму суму ще раз.</div>
   </div>`;
 }
 
@@ -146,8 +146,8 @@ function goalsHTML(res) {
   return cuts.map((g) => `<div class="mb-sm">
     ${checkField(`goal_${g.id}`, `У ціль «${g.name}» — ${fmtUAH(g.amount_uah)}`,
     { checked: true })}
-    <div class="sub-xs">${esc(g.why)}. Знявши галочку, ти лишиш ці гроші на папери —
-      але тоді наступна відмітка місяця запропонує ту саму суму ще раз.</div>
+    <div class="sub-xs">${esc(g.why)}. Без галочки переказ не запишеться, і наступна
+      відмітка місяця запропонує ту саму суму ще раз.</div>
   </div>`).join("");
 }
 

@@ -967,8 +967,19 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	//
 	// Його float-залишок не береться: скільки лишилось, allocSettle нижче
 	// рахує точно — остачею в копійках від усього, що вже розписано.
+	//
+	// tail — чому ці гроші не стали папером. Одна причина на рядки резерву й
+	// цілей і на примітку під ними: «добирає залишком» поруч із «забирає своє
+	// першим» — дві протилежні відповіді про ті самі гроші.
+	tail := "ці гроші не склались у цілий крок жодного інструмента"
+	switch {
+	case allocSavingsOnly(allow.Uses):
+		tail = "в інструменти цим грошам не можна"
+	case len(budgets) == 0:
+		tail = "цільових часток видів не задано, або всі вони вже перебрані"
+	}
 	allocTopUp(&out, topUpIn{
-		rest: rest, mt: mt, rows: rows, rooms: roomByKind, goals: doc.Goals,
+		rest: rest, tail: tail, mt: mt, rows: rows, rooms: roomByKind, goals: doc.Goals,
 		reserve: doc.Reserve, held: held, allow: allow, goalsElig: elig, goalsFirst: out.GoalsUAH.Major(),
 		sug: sug, rates: rates, cur: cur, npfID: npfID, miss: miss,
 	})
@@ -1002,9 +1013,9 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 				"але його виду ці гроші вже не потрібні: до частки йому лишилось менше, "+
 				"ніж коштує крок, або він її вже добрав, або цим грошам туди не можна",
 				next.what, mt.uah(next.uah))
-		case allocSavingsOnly(allow.Uses):
-			// Ціни тут ні до чого: в інструменти цим грошам не можна. Причину
-			// каже Note нижче.
+		case allocSavingsOnly(allow.Uses), len(budgets) == 0:
+			// Ціни тут ні до чого: в інструменти цим грошам не можна, або часток
+			// видів не задано. Причину каже Note нижче.
 		default:
 			out.RestWhy = "інструментів із відомою ціною в цих видах немає — " +
 				"довідник порожній або без цін"
@@ -1042,10 +1053,9 @@ func AllocatePlan(doc *state.Doc, sug []suggestion, rates fx.Rates,
 	}
 	// Будь-який залишок уже назвав свою причину (RestWhy або Note вище), тож
 	// без рядків і без причини лишається одне: другий прохід віддав усе
-	// резерву й цілям. «На цілий крок не вистачило, гроші чекають» було б тут
-	// неправдою — чекати нема чому.
+	// резерву й цілям. «Гроші чекають» було б тут неправдою — чекати нема чому.
 	if len(out.Lines) == 0 && out.Note == "" && out.RestWhy == "" && out.FreeWhy == "" {
-		out.Note = allocAllTakenNote(out)
+		out.Note = "усе пішло в " + allocTakers(out) + ": " + tail
 	}
 	return out
 }
@@ -1250,6 +1260,7 @@ func allocAddLine(lines *[]allocLine, add allocLine) {
 // переставлені місцями вони компілювались би мовчки.
 type topUpIn struct {
 	rest    float64
+	tail    string    // чому rest не став папером
 	mt      moneyText // гроші в прозі «чому» — у валюті звітності
 	rows    []state.RebalanceRow
 	rooms   map[string]float64 // недобір виду ПІСЛЯ його бюджету, ₴; прохід його зменшує
@@ -1452,7 +1463,7 @@ func allocTopUp(out *allocPlan, in topUpIn) float64 {
 		case s.goal > 0:
 			rest = topUpGoal(out, in, s, rest)
 		default:
-			rest = topUpReserve(in.mt, out, s, rest)
+			rest = topUpReserve(out, in, s, rest)
 		}
 	}
 	return rest
@@ -1549,7 +1560,7 @@ func topUpGoal(out *allocPlan, in topUpIn, s allocSpot, rest float64) float64 {
 	if take <= 0.005 {
 		return rest
 	}
-	growGoalCut(in.mt, out, in.goals, s.goal, take)
+	growGoalCut(out, in, s.goal, take)
 	return rest - take
 }
 
@@ -1558,7 +1569,7 @@ func topUpGoal(out *allocPlan, in topUpIn, s allocSpot, rest float64) float64 {
 // Дзеркало topUpGoal, і навмисно окремою функцією, а не гілкою в ній: у
 // подушки поле одне, у цілей масив, а спільна функція з двома if усередині
 // читалась би як одна дія над двома різними речами.
-func topUpReserve(mt moneyText, out *allocPlan, s allocSpot, rest float64) float64 {
+func topUpReserve(out *allocPlan, in topUpIn, s allocSpot, rest float64) float64 {
 	take := math.Min(math.Min(rest, s.room), math.Max(0, s.allow-reserveTaken(out)))
 	// Той самий поріг і той самий виняток «закриває розрив», що всюди:
 	// остання пʼятірка гривень до цілі мусить мати право закритись.
@@ -1572,13 +1583,13 @@ func topUpReserve(mt moneyText, out *allocPlan, s allocSpot, rest float64) float
 		out.Reserve = &allocReserve{}
 	}
 	out.Reserve.AmountUAH = state.Major(out.Reserve.AmountUAH.Major()+take, money.UAH)
-	out.Reserve.Why = allocTopUpWhy("резерв")
+	out.Reserve.Why = allocTopUpWhy("резерв", in.tail)
 	// ПРИЧИНА-ПОРІГ ЗНІМАЄТЬСЯ. Перший прохід міг сказати «подушка тут свого
 	// не бере: 3 ₴ — менше за 10 ₴», а цей дав їй 400 ₴; лишити обидва рядки
 	// поруч означало б надрукувати заперечення власного числа. Причину
 	// ПОЛІТИКИ не чіпаємо: вона й далі правда про ту частину, якої подушці
 	// не дали.
-	if strings.Contains(out.ReserveSkipWhy, mt.uah(allocMinCutUAH)) {
+	if strings.Contains(out.ReserveSkipWhy, in.mt.uah(allocMinCutUAH)) {
 		out.ReserveSkipWhy = ""
 	}
 	return rest - take
@@ -1600,28 +1611,28 @@ func goalTaken(p *allocPlan, id int64) float64 {
 	return 0
 }
 
-func growGoalCut(mt moneyText, out *allocPlan, goals []state.Goal, id int64, take float64) {
+func growGoalCut(out *allocPlan, in topUpIn, id int64, take float64) {
 	for i := range out.Goals {
 		if out.Goals[i].ID != id {
 			continue
 		}
 		out.Goals[i].AmountUAH = state.Major(out.Goals[i].AmountUAH.Major()+take, money.UAH)
-		out.Goals[i].Why = allocTopUpWhy("ціль")
+		out.Goals[i].Why = allocTopUpWhy("ціль", in.tail)
 		out.GoalsUAH = state.Major(out.GoalsUAH.Major()+take, money.UAH)
 		return
 	}
 	name := ""
-	for i := range goals {
-		if goals[i].ID == id {
-			name = goals[i].Name
+	for i := range in.goals {
+		if in.goals[i].ID == id {
+			name = in.goals[i].Name
 			break
 		}
 	}
 	out.Goals = append(out.Goals, allocGoalCut{
-		ID: id, Name: name, AmountUAH: state.Major(take, money.UAH), Why: allocTopUpWhy("ціль"),
+		ID: id, Name: name, AmountUAH: state.Major(take, money.UAH), Why: allocTopUpWhy("ціль", in.tail),
 	})
 	out.GoalsUAH = state.Major(out.GoalsUAH.Major()+take, money.UAH)
-	if strings.Contains(out.GoalsSkipWhy, mt.uah(allocMinCutUAH)) {
+	if strings.Contains(out.GoalsSkipWhy, in.mt.uah(allocMinCutUAH)) {
 		out.GoalsSkipWhy = ""
 	}
 }
@@ -1630,12 +1641,11 @@ func growGoalCut(mt moneyText, out *allocPlan, goals []state.Goal, id int64, tak
 //
 // Сказати обовʼязково: місячна стеля — це рішення людини про ТЕМП планових
 // внесків, і число понад неї без пояснення читається як його порушення.
-// Правда інша: це гроші, яких не взяв жоден крок жодного інструмента, і
-// вибір у них був лише один — лежати готівкою або закрити цей розрив.
-func allocTopUpWhy(who string) string {
-	return who + " добирає залишком: ці гроші не склались у цілий крок " +
-		"жодного інструмента, а розрив тут іще живий — місячна частка міряє темп " +
-		"планових внесків, а не саму ціль"
+// Правда інша: це гроші, які папером не стануть (tail каже чому), і вибір у
+// них був лише один — лежати готівкою або закрити цей розрив.
+func allocTopUpWhy(who, tail string) string {
+	return who + " добирає залишком: " + tail + ", а розрив тут іще живий — місячна " +
+		"частка міряє темп планових внесків, а не саму ціль"
 }
 
 // allocKindForbidden — чи закритий цей вид ребалансу дозволом джерела.
@@ -1659,9 +1669,22 @@ func allocSavingsOnly(uses string) bool {
 		!domain.PlanUseAllowed(uses, domain.UsePlanNPF)
 }
 
-// allocAllTakenNote — чому рядків покупок немає взагалі: усе забрали
-// подушка й цілі. Називає ОБОХ винуватців поіменно, а не «щось забрало»:
-// «усе пішло в подушку» при живих цілях було б неправдою рівно наполовину.
+// allocTakers — хто забрав гроші, коли рядків покупок немає взагалі. Називає
+// ОБОХ винуватців поіменно, а не «щось забрало»: «усе пішло в подушку» при
+// живих цілях було б неправдою рівно наполовину.
+func allocTakers(p allocPlan) string {
+	switch {
+	case p.Reserve != nil && p.GoalsUAH.Major() > 0:
+		return "резерв і цілі накопичення"
+	case p.GoalsUAH.Major() > 0:
+		return "цілі накопичення"
+	default:
+		return "резерв"
+	}
+}
+
+// allocAllTakenNote — те саме, коли подушка й цілі забрали все ПЕРШИМ
+// проходом: до паперів черга й не дійшла.
 func allocAllTakenNote(p allocPlan) string {
 	switch {
 	case p.Reserve != nil && p.GoalsUAH.Major() > 0:
