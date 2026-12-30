@@ -142,6 +142,7 @@ const fresh = await strategyPage({ usd_target_share_pct: "", eur_target_share_pc
 if (!/<details class="disclosure" data-fold="strategy-first" open>/.test(fresh)) bad.push("«Стратегія» без часток: анкета згорнута");
 has("без часток", textOf(fresh), "Часток ще не задано");
 not("без часток", textOf(fresh), "Нові гроші діляться");
+not("частка виду нуль", textOf(await strategyPage({ usd_target_share_pct: "20", target_npf_pct: "0" })), "Нові гроші діляться");
 // Набір, узятий під збір резерву, сам каже, що своє зробив.
 const over = { ...CUSHION, target_bonds_pct: "90", target_npf_pct: "" };
 const spent = textOf(await strategyPage(over, { reserve: { uah: 9100, target_uah: 9000 } }));

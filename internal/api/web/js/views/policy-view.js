@@ -213,9 +213,9 @@ function rankCard(s) {
 // Під формою — ЯК саме нові гроші ведуть до цих часток. Це теж правило, але
 // задають його повзунком «Балансира», де видно, що з нього вийде; другої
 // ручки тут немає, лише слово й дорога. Без видових часток ділити нема між
-// чим, тож рядок мовчить.
+// чим, тож рядок мовчить; нуль — теж «без частки», так само каже «Балансир».
 function sharesCard(s) {
-  const split = SPEC.shares.some(({ key }) => key.startsWith("target_") && s[key]);
+  const split = SPEC.shares.some(({ key }) => key.startsWith("target_") && Number(s[key]) > 0);
   return `<div class="card">
   <h2 class="h-row">Частки: валюта й вид ${infoBtn("setKinds")}</h2>
   ${settingsForm("sharesForm", s, SPEC.shares)}
