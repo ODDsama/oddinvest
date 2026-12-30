@@ -215,3 +215,24 @@ func TestCurrencyShareWithNegativeCash(t *testing.T) {
 		}
 	}
 }
+
+// Резерв рівно нуль: вклад на 10 000 і стільки ж мінуса готівки. Картка мусить
+// бути — інакше ні вкладу, ні мінуса не видно ніде, — а порожнього резерву без
+// заданих витрат немає.
+func TestReserveOfExactlyZero(t *testing.T) {
+	doc := &Doc{}
+	deriveReserve(doc, DeriveInput{})
+	if doc.Reserve != nil {
+		t.Errorf("порожній резерв дав картку: %+v", doc.Reserve)
+	}
+	bank, cash := Major(10_000, money.UAH), Major(-10_000, money.UAH)
+	for name, in := range map[string]DeriveInput{
+		"у різних місцях": {ReservePlaces: map[string]Money{"ПРУТ": bank, "сейф": cash}, ReserveHoldings: []ReserveHolding{{Place: "сейф", Currency: money.UAH, Amount: cash, UAH: cash}}},
+		"в одному банку":  {ReserveHoldings: []ReserveHolding{{Bank: "ПРУТ", Currency: money.UAH, Amount: cash, UAH: cash}}},
+	} {
+		doc := &Doc{}
+		if deriveReserve(doc, in); doc.Reserve == nil || len(doc.Reserve.Holdings) != 1 {
+			t.Errorf("%s: мінус і вклад зникли зі зведення: %+v", name, doc.Reserve)
+		}
+	}
+}

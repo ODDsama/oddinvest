@@ -54,13 +54,17 @@ function yieldTiles(r) {
     : `річна ставка з'явиться, коли гроші попрацюють ${t.min_days} днів у середньому — зараз ${t.money_days}`}</div>`));
 }
 
+/** Чи лежить щось у резерві. Не «сума не нуль»: вклад і мінус готівки разом
+ *  дають нуль, а сторінка казала б «Резерву ще немає». */
+export const hasReserve = (r) => !!(r && (r.uah || r.places || r.holdings));
+
 /** Плитки резерву: скільки відкладено, на скільки місяців вистачить, яку
  *  частку капіталу з'їло. Смужка йде до ЦІЛІ, а не до 100% капіталу:
  *  питання «чи вистачить прожити», а не «яку частку портфеля з'їв
  *  матрац» — на друге відповідає окрема плитка поруч. */
 export function reserveTilesHTML(ctx) {
   const r = (ctx.summary || {}).reserve;
-  if (!r || !r.uah) return "";
+  if (!hasReserve(r)) return "";
   const months = r.months || 0;
   const target = r.target_months || 0;
   const set = (ctx.summary || {}).settings || {};

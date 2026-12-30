@@ -335,6 +335,10 @@ func PayLabel(isin string) string {
 // Показуємо, лише коли резерв є або задано витрати: порожня картка з
 // нулями нічого не додає, а «0 місяців із 3» без заданих витрат ще й
 // вигадувала б ціль, якої користувач не ставив.
+//
+// «Резерв є» — це коли в ньому щось лежить, а не коли сума не нуль: вклад на
+// 10 000 і мінус 10 000 готівки разом дають нуль, і саме тоді картка найпотрібніша
+// — без неї мінуса не видно ніде.
 func deriveReserve(doc *Doc, in DeriveInput) {
 	monthlyExp, targetMonths := 0.0, 0.0
 	if doc.Settings != nil {
@@ -345,7 +349,7 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 			targetMonths = *doc.Settings.ReserveTargetMonths
 		}
 	}
-	if doc.ReserveUAH.Major() == 0 && monthlyExp <= 0 {
+	if doc.ReserveUAH.IsZero() && len(in.ReservePlaces)+len(in.ReserveHoldings) == 0 && monthlyExp <= 0 {
 		return
 	}
 	// Позики в самого себе. Сума приходить порахованою з шару api (там

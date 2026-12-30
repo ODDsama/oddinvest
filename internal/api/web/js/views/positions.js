@@ -21,6 +21,7 @@ import { npfDetailHTML, setNPF, wireNPF } from "../npf.js";
 import { isOpen, remember } from "../uistate.js";
 import { disclosure, wireDisclosures } from "../disclosure.js";
 import { wireBonds } from "./bonds.js";
+import { hasReserve } from "./money-cards.js";
 import { setQuotes, quotesBarHTML, quotesTableHTML, wireQuotes } from "../quotes.js";
 import { wireDeposits, topupFormHTML, closeFormHTML, depositName, goneDepositHTML } from "./deposits.js";
 
@@ -368,7 +369,7 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
   // експозиції.
   const r = (ctx.summary || {}).reserve;
   const earned = ((r || {}).return || {}).gain_uah || 0;
-  const res = r && r.uah ? [{
+  const res = hasReserve(r) ? [{
     key: "reserve", kind: "reserve",
     name: `<b>Резерв</b><div class="sub-xs">${r.places
       ? Object.keys(r.places).map(esc).join(" · ") : "на чорний день"}</div>`,
