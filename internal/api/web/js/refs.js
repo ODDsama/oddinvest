@@ -30,7 +30,7 @@
 // мають: у них немає назви, за якою бекенд міг би завести запис, — у
 // пенсійного рахунку дванадцять полів, і вигадати їх за людину не можна.
 
-import { esc, attrs } from "./format.js";
+import { esc, attrs, pct, dayMonth } from "./format.js";
 import { CURRENCIES } from "./constants.js";
 
 /** Значення опції «завести нове». Не порожній рядок і не "other": порожній
@@ -259,12 +259,12 @@ const SUGGEST = {
   bond: {
     label: "ISIN", ph: "UA4000...",
     path: (q) => "bonds/search?q=" + encodeURIComponent(q),
-    // Рядок підказки: сам ISIN плюс те, за чим випуск упізнають, — назва,
-    // ставка й погашення. Без них список однакових UA4000… не допомагає.
+    // Рядок підказки: сам ISIN плюс те, чим випуски різняться, — ставка й
+    // погашення. Назви виду («Середньострокові») тут немає: вона однакова в
+    // десятків паперів, а місце займала саме те, на якому стояла ставка.
     row: (b) => ({
       value: b.isin,
-      text: esc(b.isin) + " · " + esc(b.descr || "") + " · " + b.rate_pct
-        + "% · до " + esc(b.maturity),
+      text: esc(b.isin) + " · " + pct(b.rate_pct, 2) + " · до " + dayMonth(b.maturity),
     }),
   },
 };
@@ -285,6 +285,11 @@ export function refSuggest({ name, ref, label = "", value = "", required = false
  *  до того, як вибір спрацює. Затримка перед приховуванням на blur — з тієї
  *  ж родини.
  *
+ *  want — запит, відповіді на який ще чекають. Сховати список означає й
+ *  перестати чекати: інакше відповідь, що прийшла після Tab чи після
+ *  вибору, відкривала його знову — над сусідніми полями й уже без фокуса,
+ *  тобто без blur, який би його сховав.
+ *
  *  Після вибору поле само шле change: далі його слухає той, кому потрібно
  *  доповнити решту форми з довідника (валюту й ціну лота). Підказка про це
  *  нічого не знає — вона лише вибирає сутність. */
@@ -294,15 +299,21 @@ export function wireSuggest(ctx, root) {
     const spec = SUGGEST[input.dataset.suggest];
     const box = input.parentElement && input.parentElement.querySelector(".suggest");
     if (!spec || !box) return;
-    const hide = () => box.classList.remove("show");
-    let timer;
+    let timer, want = "";
+    const hide = () => {
+      clearTimeout(timer);
+      want = "";
+      box.classList.remove("show");
+    };
     input.addEventListener("input", () => {
       clearTimeout(timer);
       const q = input.value.trim();
+      want = q;
       if (q.length < 2) { hide(); return; }
       timer = setTimeout(async () => {
         try {
           const found = await ctx.api("GET", spec.path(q));
+          if (want !== q) return;
           if (!found || !found.length) { hide(); return; }
           box.innerHTML = found.map((it) => {
             const r = spec.row(it);
@@ -321,5 +332,13 @@ export function wireSuggest(ctx, root) {
       input.dispatchEvent(new Event("change"));
     });
     input.addEventListener("blur", () => setTimeout(hide, 150));
+    // Esc ховає список, а не модалку, у якій стоїть поле: перший натиск
+    // закриває верхнє.
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !box.classList.contains("show")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hide();
+    });
   });
 }

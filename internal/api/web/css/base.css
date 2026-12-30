@@ -1508,7 +1508,12 @@ td.num .sale-f { text-align: right; }
 
 .suggest {
   position: absolute;
-  top: 100%; left: 0; right: 0;
+  top: 100%; left: 0;
+  /* Ширина — за рядком, а не за полем: у вузькому полі від рядка лишався
+     сам ISIN, без ставки й строку, заради яких список і є. */
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100vw - 2 * var(--oi-gap-xl));
   z-index: var(--oi-z-popover);
   margin-top: var(--oi-gap-xs);
   background: var(--oi-surface);
