@@ -709,7 +709,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		for _, g := range src.goals {
 			goalName[g.ID] = g.Name
 		}
-		for k, v := range pools.left {
+		for k, v := range pools.free {
 			if v <= 0 || daysBetween(pools.lastIn[k], today) > taskSoonDays {
 				continue
 			}

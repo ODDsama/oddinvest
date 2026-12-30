@@ -289,6 +289,70 @@ func onlyOpening(t *testing.T, e *Engine, doc *state.Doc) {
 	}
 }
 
+// reserveDeposit — вклад без ставки: гроші в ньому рівно ті, що поклали.
+func reserveDeposit(bank string, minor int64, on, until domain.Date) domain.Deposit {
+	return domain.Deposit{Bank: bank, Currency: money.UAH, Principal: minor, OpenDate: on, MaturityDate: until,
+		Payout: domain.PayoutEnd, TaxBP: domain.TaxBPByLaw, IsReserve: true}
+}
+
+// Гроші погашеного вкладу, забрані звичайним зняттям, — забрані: наступний вклад
+// у тій самій установі робиться вже за нові, а задача «лежать готівкою» мовчить.
+func TestWithdrawnPoolIsGone(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 900_000_00, Currency: money.UAH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-90), Amount: 1_000_00, Currency: money.UAH, Place: "сейф"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []int64{0, goal} {
+		dep := reserveDeposit("nord", 10_000_00, today.AddDays(-100), today.AddDays(-20))
+		dep.IsReserve, dep.GoalID = g == 0, g
+		if _, err := st.AddTermDeposit(ctx, dep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	matured := func() int {
+		src, err := e.loadSources(ctx, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, x := range buildTasks(mustState(t, e), nil, src, today) {
+			if strings.HasPrefix(x.ID, "earmark-matured") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := matured(); n != 2 {
+		t.Fatalf("задач про погашене %d, чекали дві", n)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-10), Amount: -10_000_00, Currency: money.UAH, Bank: "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddGoalOp(ctx, store.GoalOp{GoalID: goal, Date: today.AddDays(-10), Amount: -10_000_00, Currency: money.UAH, Bank: "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := matured(); n != 0 {
+		t.Errorf("гроші забрано, а задач про них %d", n)
+	}
+	for _, g := range []int64{0, goal} {
+		dep := reserveDeposit("nord", 7_000_00, today.AddDays(-5), today.AddDays(200))
+		dep.IsReserve, dep.GoalID = g == 0, g
+		if _, err := st.AddTermDeposit(ctx, dep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := mustState(t, e)
+	if doc.ReserveUAH.Minor() != 8_000_00 || doc.GoalsUAH.Minor() != 7_000_00 {
+		t.Errorf("резерв %d, у цілі %d, чекали 800000 і 700000: новий вклад оплачено грошима, яких уже немає",
+			doc.ReserveUAH.Minor(), doc.GoalsUAH.Minor())
+	}
+}
+
 // Вклад резерву чи цілі — відкладені гроші, а не куплений папір, і плитка
 // «Цей місяць» каже про це те саме, що «Рух грошей».
 //
