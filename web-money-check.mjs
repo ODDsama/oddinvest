@@ -93,10 +93,10 @@ for (let t = Date.UTC(2025, 10, 20), i = 0; t <= Date.UTC(2026, 1, 10); t += 864
   ...(date >= "2026-02-09" ? { invested_uah: 1, nominal_uah_eq: 1, month_target_uah: 28 } : {}) });
 }
 const plain = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-const grow = (range) => {
+const grow = (range, list = days) => {
   globalThis.localStorage = { getItem: (k) => ({ "oi.capital.view": "flow", "oi.capital.range": range })[k] ?? null };
   const box = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
-  drawGrowth({}, box, days);
+  drawGrowth({}, box, list);
   return [plain(box.innerHTML), [...box.innerHTML.matchAll(/<li>.*?<\/li>/gs)].map((m) => plain(m[0]))];
 };
 for (const [range, want, sum] of [
@@ -110,6 +110,9 @@ for (const [range, want, sum] of [
     bad.push(`«Звідки взялось», вікно ${range}: ${bars.join("; ")} | ${text.slice(0, 160)}`);
   }
 }
+// Першого лютого вікно «місяць» — від першого січня: січень у ньому цілий.
+const [, first] = grow("1", days.filter((s) => s.date <= "2026-02-01"));
+if (first.join("; ") !== "лют +501 $ +1,00 $; січ 26 +31 $ +31 $") bad.push(`«Звідки взялось» першого числа: ${first.join("; ")}`);
 const below = plain(chartBlockHTML({ summary: { xirr: { UAH: 12.19, USD: 3.95 } } }, days));
 if (!below.includes("Внесено цього місяця: 510,00 $")) bad.push(`внесене місяця: ${below.slice(0, 400)}`);
 // «Дохідність за фактом» на «Позиціях» — усі валюти разом, і назви мусять різнитись.
