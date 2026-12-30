@@ -805,8 +805,10 @@ func (s *Store) SearchBonds(ctx context.Context, q, currency string, matFrom, ma
 		sqlq += ` AND maturity <= ?`
 		args = append(args, string(matTo))
 	}
-	sqlq += ` ORDER BY maturity LIMIT ?`
-	args = append(args, limit)
+	// Погашене — після живого: купити його вже не можна, а за самою датою воно
+	// займало б перші рядки підказки.
+	sqlq += ` ORDER BY maturity < ?, maturity LIMIT ?`
+	args = append(args, string(domain.NewDate(time.Now())), limit)
 	rows, err := s.db.QueryContext(ctx, sqlq, args...)
 	if err != nil {
 		return nil, err

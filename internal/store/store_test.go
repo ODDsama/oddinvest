@@ -114,6 +114,30 @@ func TestDirectoryReplaceAndSearch(t *testing.T) {
 	}
 }
 
+// Підказка ISIN: погашене — після живого, хоч дата в нього й раніша.
+func TestSearchPutsMaturedLast(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	var secs []nbu.Security
+	for isin, mat := range map[string]domain.Date{
+		"UAPAST": today.AddDays(-1), "UATODAY": today, "UAFAR": today.AddDays(400),
+	} {
+		secs = append(secs, nbu.Security{Bond: domain.Bond{ISIN: isin,
+			Nominal: money.New(100000, money.UAH), RateBP: 1500, Maturity: mat}})
+	}
+	if err := s.ReplaceDirectory(ctx, secs, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	found, err := s.SearchBonds(ctx, "UA", "", "", "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 2 || found[0].ISIN != "UATODAY" || found[1].ISIN != "UAFAR" {
+		t.Fatalf("перші рядки підказки: %+v", found)
+	}
+}
+
 // Папір, що зник із вибірки НБУ, але лежить у лотах, мусить лишитись у
 // довіднику разом із МИНУЛИМИ виплатами: без нього лот стає невідомим, і
 // з гаманця, XIRR та податкового звіту зникають уже отримані купони й
