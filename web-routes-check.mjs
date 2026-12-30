@@ -477,6 +477,9 @@ for (const [q, want] of Object.entries({
   // Хто набрав саму назву, прийшов подивитись, а не записувати.
   const own = find(entries({}, { deposits: [dep(7)] }), "банк 7")[0].href;
   if (own !== "#/portfolio/deposit:7/state") bad.push(`пошук  назва вкладу → ${own}  — мало бути до його «Стану»`);
+  // «Банк» у підписі картки переважив би вклад, у якого це слово в назві.
+  const bank = find(entries({}, { deposits: [dep(8, { bank: "КаштанБанк" })] }), "банк")[0].href;
+  if (bank !== "#/portfolio/deposit:8/state") bad.push(`пошук  «банк» → ${bank}  — мало бути до вкладу КаштанБанк`);
 }
 
 // ---------------------------------------------------------------------
