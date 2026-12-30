@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"testing"
 	"time"
@@ -285,5 +286,59 @@ func TestReceiptKeepTakesSpendingOfItsMonth(t *testing.T) {
 		if got := receiptKeep(src, "2026-12-30", m, src.planReceipts[i]); got != want {
 			t.Errorf("відмітка %d (місяць %+d): лишається %v, чекали %v", i, m, got, want)
 		}
+	}
+}
+
+// Поповнення резерву з іншої зарплати не забирає місця в подарунка «лише в
+// резерв», який ще не прийшов. Доки відкладене зараховувалось йому наперед,
+// друга зарплата закривала решту розриву, а подарунок лежав.
+func TestRouteKeepsRoomForGiftStillAhead(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	must := func(_ int64, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Ціль 60 000, до місяця зібрано 50 000. Перша зарплата дала резерву 6 000.
+	for k, v := range map[string]string{"monthly_expenses": "10000", "reserve_target_months": "6", "reserve_fill_share_pct": "40"} {
+		if err := st.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 5_000_000, Currency: "UAH"}))
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-12-10", Amount: 600_000, Currency: "UAH"}))
+	gift := planFlow(0, "подарунок", "2026-12-28", 4_000)
+	gift.Uses = domain.UsePlanReserve
+	for _, f := range []store.PlanFlow{planFlow(0, "аванс", "2026-01-10", 30_000), planFlow(0, "зарплата", "2026-01-20", 30_000), gift} {
+		must(st.AddPlanFlow(ctx, f))
+	}
+	doc, err := New(st, slog.New(slog.DiscardHandler)).Route(ctx, time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, l := range doc.Legs {
+		if l.Date < "2027" && l.Reserve != nil {
+			got[l.Label] = l.Reserve.AmountUAH.Major()
+		}
+	}
+	if len(got) != 1 || got["подарунок"] != 4_000 {
+		t.Errorf("до резерву в грудні %v, чекали лише 4 000 подарунка", got)
+	}
+}
+
+// Прийшло — це день минув, стоїть відмітка або гроші записано позаплановими.
+func TestMonthPlanReserveOnlyCame(t *testing.T) {
+	past, ahead, marked := planFlow(1, "минув", "2026-01-10", 1_000), planFlow(2, "попереду", "2026-01-28", 2_000), planFlow(3, "відмічений", "2026-01-29", 4_000)
+	past.Uses, ahead.Uses, marked.Uses = domain.UsePlanReserve, domain.UsePlanReserve, domain.UsePlanReserve
+	src := &sources{planFlows: []store.PlanFlow{past, ahead, marked}, planReceipts: []store.PlanReceipt{
+		{ID: 1, FlowID: 3, Month: "2026-12", Amount: 400_000, Currency: "UAH"},
+		{ID: 2, Month: "2026-12", Amount: 800_000, Currency: "UAH", InvestBP: 10000, Uses: domain.UsePlanReserve},
+	}}
+	p := buildMonthPlan(src, fx.Rates{}, "2026-12-17", 0, 0, "")
+	if p.ReserveOnlyUAH.Major() != 15_000 || p.ReserveOnlyCameUAH.Major() != 13_000 {
+		t.Errorf("лише в резерв %v, з них прийшло %v; чекали 15 000 і 13 000", p.ReserveOnlyUAH, p.ReserveOnlyCameUAH)
 	}
 }

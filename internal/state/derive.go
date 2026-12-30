@@ -417,9 +417,11 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 				// чисельник не виводиться.
 				r.FillFromUAH = doc.MonthPlan.PlanReserveUAH
 				// Відкладене цього місяця зараховуємо спершу їм: журнал резерву
-				// не каже, з якого надходження прийшли гроші.
-				r.FillOnlyUAH = Major(math.Max(0, doc.MonthPlan.ReserveOnlyUAH.Major()-
-					math.Max(0, in.ReserveMovedUAH.Major())), money.UAH)
+				// не каже, з якого надходження прийшли гроші. Але лише тим із
+				// них, що вже прийшли, — подарунок, який ще попереду, відкласти
+				// не могли, і чуже поповнення місця в нього не забирає.
+				r.FillOnlyUAH = Major(doc.MonthPlan.ReserveOnlyUAH.Major()-
+					math.Min(doc.MonthPlan.ReserveOnlyCameUAH.Major(), math.Max(0, in.ReserveMovedUAH.Major())), money.UAH)
 			}
 		}
 	}

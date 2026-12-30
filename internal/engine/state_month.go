@@ -486,7 +486,7 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	// Дозволені суми накопичуються ОКРЕМИМИ лічильниками в тому самому
 	// циклі: другий прохід по тих самих потоках був би другим означенням
 	// «скільки цей потік платить у серпні».
-	incReserve, incGoals, incOnly := 0.0, 0.0, 0.0
+	incReserve, incGoals, incOnly, cameOnly := 0.0, 0.0, 0.0, 0.0
 	for _, it := range monthItems(src, rates, today, m, after) {
 		uah := state.Major(it.UAH, money.UAH)
 		if it.Expense {
@@ -501,6 +501,9 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 		}
 		if domain.PlanUseOnly(it.Uses, domain.UsePlanReserve) {
 			incOnly += it.UAH
+			if it.Came {
+				cameOnly += it.UAH
+			}
 		}
 		if domain.PlanUseAllowed(it.Uses, domain.UsePlanGoals) {
 			incGoals += it.UAH
@@ -580,7 +583,9 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	out.PlanUAH = state.Major(out.IncomeUAH.Major()+out.ExtraUAH.Major()-spent, money.UAH)
 	out.PlanReserveUAH = state.Major(math.Max(0, incReserve-spent), money.UAH)
 	out.PlanGoalsUAH = state.Major(math.Max(0, incGoals-spent), money.UAH)
-	out.ReserveOnlyUAH = state.Major(reserveOnlyNet(incOnly, out.IncomeUAH.Major()+out.ExtraUAH.Major(), spent), money.UAH)
+	income := out.IncomeUAH.Major() + out.ExtraUAH.Major()
+	out.ReserveOnlyUAH = state.Major(reserveOnlyNet(incOnly, income, spent), money.UAH)
+	out.ReserveOnlyCameUAH = state.Major(reserveOnlyNet(cameOnly, income, spent), money.UAH)
 
 	// Лишилось закинути — проти ВНЕСЕНОГО, а не проти купленого: план
 	// означає «скільки нових грошей принести», а купівля лише переносить їх
@@ -628,6 +633,7 @@ type monthItem struct {
 	Expense       bool
 	Extra         bool // позапланове
 	Marked        bool // потік уже відмічено
+	Came          bool // гроші вже прийшли (flowArrived)
 }
 
 // monthItems — з чого складається місяць m. Читачів двоє: план місяця
@@ -686,7 +692,7 @@ func monthItems(src *sources, rates fx.Rates, today domain.Date, m int, after do
 		_, marked := marks.at(f.ID, today, m)
 		out = append(out, monthItem{
 			Ref: fmt.Sprintf("%s%d", allocRefFlow, f.ID), Name: f.Name, Uses: f.Uses,
-			Expense: f.Kind == "expense", Marked: marked,
+			Expense: f.Kind == "expense", Marked: marked, Came: flowArrived(f, marks, today, m),
 			UAH:      PlanFlowUAH(planFlowAtMonth(f, today, m, marks), f.Currency, rates),
 			GrossUAH: PlanFlowUAH(planFlowAtMonth(gross, today, m, marks), f.Currency, rates),
 		})
@@ -709,7 +715,7 @@ func monthItems(src *sources, rates fx.Rates, today domain.Date, m int, after do
 		// успадкувати нема від кого.
 		amount := float64(r.Amount) / 100
 		out = append(out, monthItem{
-			Ref: fmt.Sprintf("%s%d", allocRefReceipt, r.ID), Name: r.Name, Uses: r.Uses, Extra: true,
+			Ref: fmt.Sprintf("%s%d", allocRefReceipt, r.ID), Name: r.Name, Uses: r.Uses, Extra: true, Came: true,
 			UAH:      PlanFlowUAH(amount*float64(r.InvestBP)/10000, r.Currency, rates),
 			GrossUAH: PlanFlowUAH(amount, r.Currency, rates),
 		})

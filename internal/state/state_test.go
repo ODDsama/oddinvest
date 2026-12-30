@@ -502,7 +502,8 @@ func TestReserveFillCarriesMonthNumbers(t *testing.T) {
 	doc, in := sampleDoc(t)
 	doc.Settings.ReserveFillSharePct = &share
 	doc.MonthPlan = &MonthPlan{Month: "2026-08", PlanUAH: Major(40_000, money.UAH),
-		PlanReserveUAH: Major(40_000, money.UAH), PlanGoalsUAH: Major(40_000, money.UAH), ReserveOnlyUAH: Major(5_000, money.UAH)}
+		PlanReserveUAH: Major(40_000, money.UAH), PlanGoalsUAH: Major(40_000, money.UAH),
+		ReserveOnlyUAH: Major(5_000, money.UAH), ReserveOnlyCameUAH: Major(3_000, money.UAH)}
 	in.ReserveFillMonthUAH, in.ReserveFillNowUAH, in.ReserveMovedUAH = Major(10_000, money.UAH), Major(6_000, money.UAH), Major(4_000, money.UAH)
 	if err := Derive(doc, in); err != nil {
 		t.Fatal(err)
@@ -518,9 +519,10 @@ func TestReserveFillCarriesMonthNumbers(t *testing.T) {
 		t.Errorf("частка місяця %v, лишилось %v, уже відкладено %v — очікували 10000/6000/4000",
 			r.FillMonthUAH.Major(), r.FillNowUAH.Major(), r.FillMovedUAH.Major())
 	}
-	// Із 5 000 «лише в резерв» 4 000 уже відкладено — місця чекає 1 000.
-	if r.FillOnlyUAH.Major() != 1_000 {
-		t.Errorf("гроші «лише в резерв» ще принесуть %v, очікували 1000", r.FillOnlyUAH.Major())
+	// Із 5 000 «лише в резерв» прийшло 3 000, і відкладені 4 000 їх уже
+	// покрили. Решта ще попереду, і зайва тисяча в резерві її місця не займає.
+	if r.FillOnlyUAH.Major() != 2_000 {
+		t.Errorf("гроші «лише в резерв» ще принесуть %v, очікували 2000", r.FillOnlyUAH.Major())
 	}
 	// База й стеля перевіряються разом із сумою навмисно: число без «звідки»
 	// нема чим перевірити, і саме тому їх у документі кілька.

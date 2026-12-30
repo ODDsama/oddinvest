@@ -995,8 +995,9 @@ var allowedZero = map[string]string{
 	// частки розкладу й дві задачі наповнення. Саму гілку переповнення
 	// тримає TestMandatoryDebtOverflowsIntoMonthPlan.
 	// Поза контрактом (json:"-"); саме правило — у engine/balancer_test.go.
-	"month_plan.ReserveOnlyUAH": "у фікстурі немає доходу, якому можна лише в резерв",
-	"reserve.FillOnlyUAH":       "те саме: доходу лише в резерв немає",
+	"month_plan.ReserveOnlyUAH":     "у фікстурі немає доходу, якому можна лише в резерв",
+	"month_plan.ReserveOnlyCameUAH": "те саме",
+	"reserve.FillOnlyUAH":           "те саме",
 	// Папір резерву у фікстурі посунув би частки, капітал і подушку в усьому
 	// документі. Гілку тримає TestReserveBondStaysInBlendedYield, а установу
 	// місця — TestReserveReturnUsesRateOfEachMove (обидва в engine).

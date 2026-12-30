@@ -192,7 +192,8 @@ func settleMonthCuts(doc *state.Doc) {
 	if doc.Reserve != nil {
 		r := *doc.Reserve
 		r.GapUAH, r.FillMovedUAH = r.GapUAH.Sub(r.FillNowUAH), r.FillMovedUAH.Add(r.FillNowUAH)
-		r.FillNowUAH, r.FillOnlyUAH = state.Money{}, state.Money{}
+		r.FillOnlyUAH = state.Major(math.Max(0, r.FillOnlyUAH.Major()-r.FillNowUAH.Major()), money.UAH)
+		r.FillNowUAH = state.Money{}
 		doc.Reserve = &r
 	}
 	doc.Goals = slices.Clone(doc.Goals)
