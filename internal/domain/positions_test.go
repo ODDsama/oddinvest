@@ -42,6 +42,15 @@ func TestPositions(t *testing.T) {
 	if ua.DaysToMat <= 0 {
 		t.Errorf("днів до погашення має бути > 0: %d", ua.DaysToMat)
 	}
+
+	// Купон відмітили «Отримано» раніше за графік: наступне вже погашення.
+	early := Arrived(map[string]string{"UA1|2026-12-01": StatusReceived}, "2026-07-15")
+	if pos, err = Positions(bonds, pays, lots, sales, "2026-07-15", early); err != nil {
+		t.Fatal(err)
+	}
+	if ua = pos[0]; ua.NextPayDate != "2027-03-01" || ua.NextPayAmt.Amount() != 500000 {
+		t.Errorf("після відміченого купона наступна виплата: %s %d", ua.NextPayDate, ua.NextPayAmt.Amount())
+	}
 }
 
 // Папір, якого немає в кеші довідника, НЕ має валити весь портфель.

@@ -100,7 +100,10 @@ func Positions(bonds map[string]Bond, payments []Payment, lots []Lot, sales []Sa
 			DaysToMat: DaysBetween(asOf, b.Maturity),
 		}
 		for _, p := range payments {
-			if p.ISIN != isin || p.PayDate.Before(asOf) {
+			// Відмічена наперед виплата вже прийшла, тож наступна — та, що за
+			// нею: інакше сторінка паперу обіцяла б її ще раз, поруч із
+			// «Сьогодні», де її вже немає.
+			if p.ISIN != isin || p.PayDate.Before(asOf) || (arrived != nil && arrived(isin, p.PayDate)) {
 				continue
 			}
 			if pos.NextPayDate == "" || p.PayDate.Before(pos.NextPayDate) {
