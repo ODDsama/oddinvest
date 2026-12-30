@@ -35,11 +35,12 @@ async function send(ctx, { method = "POST", path, body }) {
  *  без нього вона не відрізнить «збережено» від «400 від валідатора» і
  *  або закриється, зʼївши введене, або не закриється ніколи.
  *
- *  «Скасувати» на питанні сервера — теж false, але мовчки: людина щойно сама
- *  це вирішила, а введене лишається в полях. */
+ *  «Скасувати» на питанні сервера — null, мовчки: людина щойно сама це
+ *  вирішила. У формі введене лишається, а правка в рядку повертає старе
+ *  (crud.js, inlineEdit). */
 export async function apply(ctx, { open = null, ...req }, msg, form = null) {
   try {
-    if (!await send(ctx, req)) return false;
+    if (!await send(ctx, req)) return null;
     if (msg) ctx.toast(msg, true, open);
     ctx.reload();
     return true;

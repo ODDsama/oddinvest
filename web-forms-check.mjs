@@ -9,6 +9,7 @@
 // тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком
 // вшивається в бінарник директивою `//go:embed web`.
 
+import { inlineEdit } from "./internal/api/web/js/crud.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
@@ -62,6 +63,7 @@ class Page {
     return said;
   }
 }
+const tick = () => new Promise((r) => { setTimeout(r); });
 const ctxOf = (data = {}, more = {}) => ({
   root, summary: {}, brokers: [], brokerList: () => ["nord"], npfAccounts: [], fundCatalog: [],
   soft: async (path, def) => data[path] ?? def, toast() {}, reload() {}, ...more,
@@ -124,8 +126,43 @@ const ctxOf = (data = {}, more = {}) => ({
   await planExpenses(ctxOf({ "plan/expenses": [{ id: 8, name: "Шини", amount: uah("5000.00"), due_date: `${YEAR}-03-05`, paid_from: "plan" }] },
     { api: async () => null, toast: (t) => toasts.push(t) }), main);
   same("планова витрата, «так»", main.ask('[data-res="plan-expenses"][data-del]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");
-  await new Promise((r) => { setTimeout(r); });
+  await tick();
   same("планова витрата, тост", toasts.join(), "Планову витрату видалено");
+}
+
+// --- правка просто в рядку ---
+// Кнопки «Зберегти» там немає, тож число, що лишилось у полі, читається як
+// записане.
+class Field extends EventTarget {
+  constructor(field, value) { super(); Object.assign(this, { value, dataset: { field }, validity: {} }); }
+  /** Набрати й натиснути Enter: браузер на blur дає спершу change. */
+  async enter(value) {
+    this.value = value;
+    this.blur = () => { for (const e of ["change", "blur"]) this.dispatchEvent(new Event(e)); };
+    this.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
+    await tick();
+  }
+}
+const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) => (sel.startsWith("[data-catdel") ? [] : fields),
+  querySelector: () => fields[0] });
+{
+  const price = new Field("price", "1000.00"), qty = new Field("qty", "1"), sent = [], toasts = [];
+  let reply = { confirm: true };
+  const ctx = ctxOf({}, { toast: (t) => toasts.push(t), api: async (method, path, body) => {
+    sent.push(body.price);
+    if (reply) throw Object.assign(new Error("Ціна 100 ₴ далека від номіналу"), reply);
+  } });
+  inlineEdit(ctx, { querySelectorAll: () => [rowOf(price, qty)] }, { rows: "r", fields: "f", path: () => "sales/1" });
+  await price.enter("100");
+  pop.parts["[data-confirm-no]"].dispatchEvent(new Event("click"));
+  await tick();
+  same("рядок після «Скасувати»", price.value, "1000.00");
+  await qty.enter("1");
+  same("після «Скасувати» сусіднє поле шле", sent.join(), "100");
+  // А відмова (400) введене лишає: виправляють саме його.
+  reply = { status: 400 };
+  await price.enter("90");
+  same("рядок після відмови", `${price.value}, запитів ${sent.length}, тостів ${toasts.length}`, "90, запитів 2, тостів 1");
 }
 
 // --- підписи ---
