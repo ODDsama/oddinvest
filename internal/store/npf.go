@@ -271,6 +271,9 @@ func (s *Store) UpdateNPFAccount(ctx context.Context, a domain.NPFAccount) error
 	if busy > 0 {
 		return conflict(fmt.Sprintf("фонд із назвою «%s» уже є, а обʼєднати два фонди не можна", a.Name))
 	}
+	if err := keepNPFNavIn(ctx, tx, fundID, a.NavDate); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE npf_funds SET
 		name=?, administrator=?, currency=?, nav_e6=?, nav_date=?,
 		expected_yield_bp=?, yield_simple_years=? WHERE id=?`,
@@ -310,13 +313,39 @@ func (s *Store) SetNPFNav(ctx context.Context, id, navE6 int64, on domain.Date) 
 	if date == "" {
 		return fmt.Errorf("вкажіть дату ЧВОПА")
 	}
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE npf_funds SET nav_e6=?, nav_date=? WHERE id=
-			(SELECT fund_id FROM npf_accounts WHERE id=? AND portfolio_id=?)`, navE6, date, id, s.pid)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	return affectedOne(res, "пенсійний рахунок")
+	defer tx.Rollback() //nolint:errcheck // no-op після Commit
+	fundID, err := s.npfFundOfIn(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := keepNPFNavIn(ctx, tx, fundID, domain.Date(date)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE npf_funds SET nav_e6=?, nav_date=? WHERE id=?`, navE6, date, fundID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// keepNPFNavIn — остання відома ЧВОПА перед тим, як її замінить новіша (від дня
+// next), лягає в історію фонду.
+//
+// Вартість минулого дня рахується з історії, а в npf_funds лежить лише остання.
+// Перезаписана без сліду, вона забирала з собою весь ріст від останнього внеску: він
+// читався заробітком місяця, у якому число востаннє переписали з кабінету, а в
+// закритих місяцях зникав.
+//
+// Той самий день чи раніший — це виправлення, і помилкового числа історія не тримає.
+// Уже записана точка того дня лишається: її вклеєно з таблиці фонду.
+func keepNPFNavIn(ctx context.Context, tx *sql.Tx, fundID int64, next domain.Date) error {
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO npf_fund_nav (fund_id, date, nav_e6)
+		SELECT id, nav_date, nav_e6 FROM npf_funds WHERE id=? AND nav_e6>0 AND nav_date<>'' AND nav_date<?`,
+		fundID, string(next))
+	return err
 }
 
 // DeleteNPFAccount — разом із журналом внесків: FK на npf_accounts є, а

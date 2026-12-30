@@ -213,8 +213,8 @@ export function npfDetailHTML(ctx, row) {
       немає.</div>
 
     <h4 class="mt">Оновити ЧВОПА з кабінету</h4>
-    <div class="sub-xs muted">ЧВОПА — властивість фонду: число й вклеєна нижче історія спільні для
-      всіх портфелів, де цей фонд є, і вводити їх двічі не треба.</div>
+    <div class="sub-xs muted">ЧВОПА — властивість фонду: число й історія нижче спільні для всіх
+      портфелів, де цей фонд є, і вводити їх двічі не треба. Попереднє число лишається в історії.</div>
     ${formHTML({
     fields: navFields(ctx, null, (row.nav || 0).toFixed(6)), submit: "Оновити",
     attrs: { "data-npfnav-form": acc.id },

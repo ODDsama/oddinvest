@@ -302,3 +302,46 @@ func TestMonthsAddUpToYear(t *testing.T) {
 		}
 	}
 }
+
+// Нова ЧВОПА з кабінету закритих місяців не рушить: ріст пенсійного стоїть у тому
+// місяці, у якому його записали, а не весь в останньому.
+//
+// Кабінетне число лежить у фонді одне, і доти нове затирало попереднє без сліду. Вечір
+// минулого місяця тоді рахувався за ЧВОПА останнього внеску, хай би йому було пів року.
+func TestNavUpdateKeepsClosedMonths(t *testing.T) {
+	srv, _ := testServer(t)
+	first := domain.Date(string(domain.NewDate(time.Now()))[:8] + "01")
+	send := func(method, path, body string) {
+		t.Helper()
+		if resp, b := do(t, method, srv.URL+"/api/"+path, body); resp.StatusCode >= 300 {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	opened := first.AddMonths(-6)
+	send("POST", "npf-accounts", fmt.Sprintf(`{"name":"Дивокрай","currency":"UAH","nav":"3.00","nav_date":%q}`, opened))
+	send("POST", "npf", fmt.Sprintf(`{"npf_id":1,"date":%q,"units":"10000","amount":"30000"}`, opened))
+	for i, nav := range []string{"3.10", "3.20", "3.25"} { // останнім днем кожного з трьох місяців
+		on := first.AddMonths(i - 2).AddDays(-1)
+		body := fmt.Sprintf(`{"nav":%q,"date":%q}`, nav, on)
+		if i == 1 { // та сама дія правкою рахунку
+			send("PUT", "npf-accounts/1", fmt.Sprintf(`{"name":"Дивокрай","currency":"UAH","nav":%q,"nav_date":%q}`, nav, on))
+			continue
+		}
+		send("PUT", "npf-accounts/1/nav", body)
+	}
+	for i, want := range []float64{1_000, 1_000, 500, 0} {
+		month := string(first.AddMonths(i - 3))[:7]
+		var b endsBody
+		spendGet(t, srv.URL+"/api/period?month="+month, &b)
+		if _, _, delta := b.row("npf"); delta != want {
+			t.Errorf("%s: пенсійний зріс на %.2f, чекали %.2f", month, delta, want)
+		}
+	}
+	// Того самого дня — виправлення, і затерте число ніде не лишається.
+	send("PUT", "npf-accounts/1/nav", fmt.Sprintf(`{"nav":"3.24","date":%q}`, first.AddDays(-1)))
+	var points []struct{ Nav float64 }
+	spendGet(t, srv.URL+"/api/npf-nav", &points)
+	if len(points) != 3 || points[2].Nav != 3.2 {
+		t.Errorf("в історії %+v, чекали 3.00, 3.10 і 3.20", points)
+	}
+}

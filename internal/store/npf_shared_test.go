@@ -115,7 +115,8 @@ func TestNPFFundIsSharedAcrossPortfolios(t *testing.T) {
 	if err := st.UpdateNPFNavPoint(ctx, domain.NPFNav{ID: point, Date: "2026-07-31", Nav: 3460000}); err != nil {
 		t.Fatal(err)
 	}
-	if wn, _ := w.ListNPFNav(ctx); len(wn) != 1 || wn[0].Nav != 3460000 {
+	// Першою стоїть ЧВОПА, яку замінила вписана з кабінету вище.
+	if wn, _ := w.ListNPFNav(ctx); len(wn) != 2 || wn[0].Nav != 3400000 || wn[0].Date != "2026-06-30" || wn[1].Nav != 3460000 {
 		t.Errorf("правка точки з головного не видна колезі: %+v", wn)
 	}
 
