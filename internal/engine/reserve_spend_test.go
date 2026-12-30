@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -141,24 +142,30 @@ func TestReserveSwapKeepsReserve(t *testing.T) {
 // Папір, вклад і поповнення портфеля за готівку резерву — разовий перехід:
 // місяць показує, скільки зайшло в інструменти й вийшло з резерву, а темп, від
 // якого рахується дата мети, не зрушується зовсім — ні сумою, ні знаменником.
+// Так само й потім: гроші вийшли з інструмента й лягли назад у резерв або в
+// новий папір.
 func TestReserveSwapIsNotPace(t *testing.T) {
 	ctx := context.Background()
-	const isin = "UA4000777777"
+	const isin, matured = "UA4000777777", "UA4000666666"
 	type fact struct {
 		total, invest, goal state.Money
 		months              int
 	}
 	// Внесків лише два, і обидва свіжі: перехід, давніший за них, розтягнув би
-	// вікно й темп упав би втричі, хоч його власна сума — нуль.
+	// вікно й темп упав би втричі, хоч його власна сума — нуль. Другий — того ж
+	// дня, що й повернення в резерв: своя купівля цих грошей не забирає.
 	build := func(t *testing.T) (*store.Store, *Engine, domain.Date, int64) {
 		st, today := testStore(t), domain.NewDate(time.Now())
-		if err := st.ReplaceDirectory(ctx, []nbu.Security{{
-			Bond:     domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(360)},
-			Payments: []domain.Payment{{ISIN: isin, PayDate: today.AddDays(360), Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)}},
-		}}, time.Now()); err != nil {
+		bond := func(isin string, days int) nbu.Security {
+			return nbu.Security{
+				Bond:     domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today.AddDays(days)},
+				Payments: []domain.Payment{{ISIN: isin, PayDate: today.AddDays(days), Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)}},
+			}
+		}
+		if err := st.ReplaceDirectory(ctx, []nbu.Security{bond(isin, 360), bond(matured, -20)}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		for _, days := range []int{-30, -1} {
+		for _, days := range []int{-30, -20} {
 			if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(days), Fund: "Тест",
 				Kind: domain.FundBuy, Qty: 10, Amount: 10_000_00, Currency: money.UAH}); err != nil {
 				t.Fatal(err)
@@ -181,10 +188,53 @@ func TestReserveSwapIsNotPace(t *testing.T) {
 		doc := mustState(t, e)
 		return fact{doc.ActualMonthlyUAH, doc.ActualInvestMonthlyUAH, doc.Goals[0].ActualUAH, doc.ActualMonths}
 	}
+	// deposit — вклад портфеля без відсотків на 40 000 за готівку сейфа; back —
+	// ті самі гроші, покладені туди назад 20 днів тому.
+	deposit := func(st *store.Store, today domain.Date, on, until int) (domain.Deposit, error) {
+		dep := reserveDeposit("nord", 40_000_00, today.AddDays(on), today.AddDays(until))
+		dep.IsReserve = false
+		id, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "", "сейф"))
+		dep.ID = id
+		return dep, err
+	}
+	back := func(st *store.Store, today domain.Date) error {
+		_, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-20), Amount: 40_000_00, Currency: money.UAH, Place: "сейф"})
+		return err
+	}
 	for _, c := range []struct {
 		name string
 		buy  func(st *store.Store, today domain.Date, goal int64) error
 	}{
+		{"вклад погашено, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			_, err := deposit(st, today, -150, -20)
+			return errors.Join(err, back(st, today))
+		}},
+		{"вклад, давніший за вікно, погашено, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			_, err := deposit(st, today, -250, -20)
+			return errors.Join(err, back(st, today))
+		}},
+		{"вклад розірвано, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			dep, err := deposit(st, today, -150, 200)
+			dep.ClosedDate, dep.ClosedAmount = today.AddDays(-20), dep.Principal
+			return errors.Join(err, st.UpdateTermDeposit(ctx, dep), back(st, today))
+		}},
+		{"вклад погашено, гроші в новому вкладі", func(st *store.Store, today domain.Date, _ int64) error {
+			next, err := deposit(st, today, -150, -20)
+			next.OpenDate, next.MaturityDate = today.AddDays(-20), today.AddDays(200)
+			_, nerr := st.AddTermDeposit(ctx, next)
+			return errors.Join(err, nerr)
+		}},
+		{"лот погашено, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := domain.Lot{ISIN: matured, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
+			_, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_000_00, "", "сейф"))
+			return errors.Join(err, back(st, today))
+		}},
+		{"лот продано, гроші знов у резерві", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := domain.Lot{ISIN: isin, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
+			id, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_000_00, "", "сейф"))
+			_, serr := st.AddSale(ctx, domain.Sale{LotID: id, SaleDate: today.AddDays(-20), Qty: 40, CleanPerBond: money.New(1000_00, money.UAH)})
+			return errors.Join(err, serr, back(st, today))
+		}},
 		{"лот", func(st *store.Store, today domain.Date, _ int64) error {
 			lot := domain.Lot{ISIN: isin, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), Fee: money.New(50_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
 			_, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_050_00, "", "сейф"))
@@ -232,6 +282,51 @@ func TestReserveSwapIsNotPace(t *testing.T) {
 				t.Errorf("темп %+v, а було %+v", got, was)
 			}
 		})
+	}
+}
+
+// Назад у резерв вертається лише те, що з нього взяли: своє поповнення вкладу й
+// свій лот того самого паперу лишаються звичайним виходом. Інакше наступний
+// внесок у резерв читався б грошима, вкладеними в папери.
+func TestReserveSwapBackIsOnlyItsShare(t *testing.T) {
+	const isin, today = "UA4000777777", domain.Date("2026-07-15")
+	lot := func(id, qty int64) domain.Lot {
+		return domain.Lot{ID: id, ISIN: isin, Qty: qty, PricePerBond: money.New(1000_00, money.UAH), BuyDate: "2026-02-01"}
+	}
+	deposit := func(id int64) domain.Deposit {
+		return domain.Deposit{ID: id, Bank: "nord", Currency: money.UAH, Principal: 40_000_00, Payout: domain.PayoutEnd,
+			OpenDate: "2026-02-01", MaturityDate: "2026-07-01",
+			Topups: []domain.DepositTopup{{ID: 5, Date: "2026-03-01", Amount: 10_000_00}}}
+	}
+	closed := deposit(4) // розірвано за менше, ніж узято з резерву
+	closed.Bank, closed.ClosedDate, closed.ClosedAmount = "ПРУТ", "2026-06-01", 39_000_00
+	flows, err := instrumentFlows(flowInputs{
+		lots:     []domain.Lot{lot(1, 30), lot(2, 10)},
+		sales:    []domain.Sale{{ID: 1, LotID: 1, SaleDate: "2026-05-01", Qty: 5, CleanPerBond: money.New(990_00, money.UAH)}},
+		pays:     []domain.Payment{{ISIN: isin, PayDate: "2026-07-01", Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)}},
+		arrived:  domain.Arrived(nil, today),
+		deposits: []domain.Deposit{deposit(3), closed},
+		spent:    map[earmarkDraw]bool{{lot: 1}: true, {dep: 3}: true, {dep: 4}: true},
+		today:    today,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]int64{}
+	for _, f := range flows {
+		if f.Amount > 0 {
+			got[f.Label] = [2]int64{f.Amount, f.Back}
+		}
+	}
+	for label, want := range map[string][2]int64{
+		"продаж " + isin:   {4_950_00, 4_950_00},   // 5 × 990
+		isin:               {35_000_00, 25_000_00}, // 25 з резерву й 10 своїх
+		"тіло вкладу nord": {50_000_00, 40_000_00},
+		"розірвано ПРУТ":   {39_000_00, 39_000_00},
+	} {
+		if got[label] != want {
+			t.Errorf("%s: вийшло й повернулось %v, чекали %v", label, got[label], want)
+		}
 	}
 }
 

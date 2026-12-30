@@ -17,8 +17,10 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -264,7 +266,8 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 // КУПЛЕНОГО ЗА ГОТІВКУ РЕЗЕРВУ ТУТ НЕМАЄ, обох ніг. Нових грошей воно не
 // принесло, а в папери зайшло раз: порахуване внеском, воно пів року
 // обіцяло б стільки ж щомісяця. Далі такий папір живе, як куплений давно, —
-// погашення, яке не перевклали, є звичайним виходом.
+// погашення, яке не перевклали, є звичайним виходом. А відкладене назад — ні
+// (withReturned).
 func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first domain.Date) {
 	first = today
 	for _, m := range moves {
@@ -287,7 +290,45 @@ func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first doma
 		}
 		in = append(in, m)
 	}
-	return in, first
+	return withReturned(in), first
+}
+
+// withReturned — гроші купленого за готівку резерву, що вийшли з паперів і
+// лягли назад у резерв. Купівлі в темпі немає, тож і цього виходу бути не
+// повинно: сам лише мінус відсував дату мети на роки, хоч гроші нікуди не
+// ділись. Поруч із відкладеним стає пара — у папери плюс, повз них мінус, —
+// тож увесь темп вона не міняє.
+//
+// Що пішло в новий папір, пари не потребує: вихід гасить сама купівля. Тому
+// рухи йдуть за датою, а котрі гроші куди лягли, вирішує черга. У межах дня
+// спершу вихід, далі відкладене, потім покупки.
+func withReturned(in []moneyMove) []moneyMove {
+	turn := func(m moneyMove) int {
+		switch {
+		case m.Back > 0:
+			return 0
+		case m.Aside:
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(in, func(a, b moneyMove) int {
+		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(turn(a), turn(b)))
+	})
+	left := map[string]int64{}
+	for _, m := range in { // зріз фіксований: дописані пари сюди не вертаються
+		left[m.Currency] += m.Back
+		v := min(left[m.Currency], m.Amount)
+		if v <= 0 {
+			continue
+		}
+		left[m.Currency] -= v
+		if m.Aside {
+			in = append(in, moneyMove{Date: m.Date, Amount: v, Currency: m.Currency},
+				moneyMove{Date: m.Date, Amount: -v, Currency: m.Currency, Aside: true})
+		}
+	}
+	return in
 }
 
 // paceMonths — знаменник фактичного темпу: скільки МІСЯЦІВ фінансує

@@ -60,6 +60,9 @@ type instrFlow struct {
 	// FromReserve — оплачено готівкою резерву (reserve_spend.go): поруч у його
 	// журналі стоїть рівне зняття. Є й у ніг переведення такого лота в резерв.
 	FromReserve bool
+	// Back — скільки з Amount повернуло куплене за готівку резерву: погашення,
+	// розірвання, продаж. Читає paceMoves.
+	Back int64
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
 	// виручку продаж-ноги (domain.FundBuyNew), а за готівку резерву — нуль.
@@ -126,9 +129,22 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if !in.arrived(cf.ISIN, cf.Date) {
 			continue
 		}
-		add(instrFlow{Instr: "bond", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
+		f := instrFlow{Instr: "bond", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
 			Currency: cf.Amount.Currency().Code, Kind: flowIncome,
-			Principal: cf.Type == domain.PayRedemption, Label: cf.ISIN})
+			Principal: cf.Type == domain.PayRedemption, Label: cf.ISIN}
+		if f.Principal {
+			var all, spent int64
+			for _, l := range in.lots {
+				if l.ISIN == cf.ISIN {
+					qty := domain.HolderQty(l, in.sales, cf.Date)
+					if all += qty; in.lotSpent(l.ID) {
+						spent += qty
+					}
+				}
+			}
+			f.Back = f.Amount / all * spent
+		}
+		add(f)
 	}
 
 	// Лоти — ціна разом із комісією; продаж на вторинці — вихід (чиста
@@ -191,9 +207,13 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 		if moved {
 			label, from = "переведено в резерв ", origin(sl.LotID, sl.Qty)
 		}
-		add(instrFlow{Instr: "bond", Date: sl.SaleDate, Amount: proceeds.Amount(), Currency: proceeds.Currency().Code,
+		f := instrFlow{Instr: "bond", Date: sl.SaleDate, Amount: proceeds.Amount(), Currency: proceeds.Currency().Code,
 			Kind: flowExit, Moved: moved, Origin: from, FromReserve: moved && in.lotSpent(sl.LotID),
-			Label: label + lotISIN[sl.LotID]})
+			Label: label + lotISIN[sl.LotID]}
+		if !moved && in.lotSpent(sl.LotID) {
+			f.Back = f.Amount
+		}
+		add(f)
 	}
 
 	// Фонди. Купівля — повна сума: ноги конвертації йдуть покупкою з
@@ -246,11 +266,15 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 	// понад пул. Виплати таких вкладів у пулі й лишаються — їх рахує
 	// подушка чи ціль, тож і руху назовні немає.
 	for _, dep := range in.deposits {
+		var spent int64 // тіло, покладене готівкою резерву
 		debit := func(on domain.Date, amount int64, draw earmarkDraw, label string) {
 			f := instrFlow{Instr: "deposit", Date: on, Currency: dep.Currency, Kind: flowPurchase, Label: label,
 				Reserve: dep.IsReserve, GoalID: dep.GoalID, FromReserve: in.spent[draw]}
 			if f.Reserve && f.FromReserve {
 				return // гроші були в резерві й лишились у ньому
+			}
+			if f.FromReserve {
+				spent += amount
 			}
 			if amount -= in.pools.drawn[draw]; amount > 0 {
 				if f.Amount = -amount; !f.FromReserve {
@@ -274,13 +298,13 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			if !in.arrived(cf.ISIN, cf.Date) {
 				return
 			}
-			label := "відсотки " + dep.Bank
-			if cf.Type == domain.PayRedemption {
-				label = "тіло вкладу " + dep.Bank
-			}
-			add(instrFlow{Instr: "deposit", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
+			f := instrFlow{Instr: "deposit", Date: domain.ArrivalDate(cf.Date, in.today), Amount: cf.Amount.Amount(),
 				Currency: cf.Amount.Currency().Code, Kind: flowIncome,
-				Principal: cf.Type == domain.PayRedemption, Label: label})
+				Principal: cf.Type == domain.PayRedemption, Label: "відсотки " + dep.Bank}
+			if f.Principal {
+				f.Label, f.Back = "тіло вкладу "+dep.Bank, spent
+			}
+			add(f)
 		}
 		if dep.ClosedDate != "" {
 			// Відсотки, що надійшли ДО розірвання, лишаються виплатою; саме
@@ -290,7 +314,7 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			}
 			if !dep.ClosedDate.After(in.today) {
 				add(instrFlow{Instr: "deposit", Date: dep.ClosedDate, Amount: dep.ClosedAmount, Currency: dep.Currency,
-					Kind: flowExit, Label: "розірвано " + dep.Bank})
+					Kind: flowExit, Label: "розірвано " + dep.Bank, Back: min(spent, dep.ClosedAmount)})
 			}
 			continue
 		}

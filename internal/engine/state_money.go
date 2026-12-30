@@ -40,6 +40,8 @@ type moneyMove struct {
 	// Swap — нога купівлі за готівку резерву (reserve_spend.go): друга поруч,
 	// того самого дня й на ту саму суму.
 	Swap bool
+	// Back — instrFlow.Back.
+	Back int64
 }
 
 // flowInputsOf — вхід журналу інструментів із уже прочитаних джерел.
@@ -62,7 +64,7 @@ func instrumentMoves(flows []instrFlow) []moneyMove {
 	out := make([]moneyMove, 0, len(flows))
 	for _, f := range flows {
 		out = append(out, moneyMove{Date: f.Date, Amount: -f.Amount, Currency: f.Currency,
-			Aside: f.aside(), Origin: f.Origin, Swap: f.FromReserve})
+			Aside: f.aside(), Origin: f.Origin, Swap: f.FromReserve, Back: f.Back})
 	}
 	return out
 }
