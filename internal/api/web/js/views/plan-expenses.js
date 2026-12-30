@@ -151,12 +151,13 @@ export function planExpensesListHTML(exps) {
         esc(PAID_FROM_SHORT[e.paid_from] || e.paid_from)}</span>` },
     { key: "state", label: "Стан", cell: stateCell },
     // Кнопки свої, а не самий actionsCol: у витрати ТРИ дії, і «сплачено»
-    // не є ні правкою, ні видаленням. Значок ставиться лише несплаченій —
-    // на сплаченій він означав би «сплатити ще раз».
+    // не є ні правкою, ні видаленням. Кнопка стоїть лише на несплаченій —
+    // на сплаченій вона означала б «сплатити ще раз». І підписана словом:
+    // «₴» поруч із ✎ і ✕ не казав, що натиск позначає витрату сплаченою.
     { key: "acts", label: "", cls: "row-actions nowrap", cell: (e) =>
       (e.paid_date ? "" : `<button class="sm" data-paidexp="${e.id}"
         title="Позначити сплаченою сьогодні"
-        aria-label="Позначити «${esc(e.name)}» сплаченою">₴</button>`)
+        aria-label="Позначити «${esc(e.name)}» сплаченою">Сплачено</button>`)
       + actionsCol("plan-expenses", {
         label: (r) => `планову витрату «${r.name}», ${fmtMoney(r.amount)}`,
       }).cell(e) },
