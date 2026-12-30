@@ -169,15 +169,18 @@ export function topupFormHTML(ctx, d) {
 }
 
 /** Поля дострокового розірвання. Банк перерахує відсотки сам за штрафною
- *  ставкою — ми лише вводимо те, що реально прийшло на рахунок. */
+ *  ставкою — ми лише вводимо те, що реально прийшло на рахунок.
+ *
+ *  У правці обидва поля необовʼязкові: порожня дата скасовує розірвання, і
+ *  вклад, закритий помилково, не доводиться видаляти й заводити заново. */
 export const closeFields = (ctx, d, row = null) => [
-  dateField("closed_date", "Дата розірвання", {
-    required: true, ...(row ? { value: row.closed_date } : {}),
-  }),
+  dateField("closed_date", "Дата розірвання",
+    row ? { value: row.closed_date } : { required: true }),
   moneyField("closed_amount", "Отримано (тіло + відсотки)", {
-    ph: (d.balance || {}).amount || "", required: true,
+    ph: (d.balance || {}).amount || "", required: !row,
     value: row ? (row.closed_amount || {}).amount || "" : "",
   }),
+  row ? `<div class="note">Порожня дата — вклад знову відкритий.</div>` : "",
 ];
 
 export function closeFormHTML(ctx, d) {

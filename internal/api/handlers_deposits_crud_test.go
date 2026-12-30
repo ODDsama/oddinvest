@@ -66,6 +66,30 @@ func TestUpdateDepositTopup(t *testing.T) {
 	}
 }
 
+// TestReopenTermDeposit — розірвання скасовується правкою: порожня дата вертає
+// вклад у відкриті, навіть коли отримана сума лишилась у формі.
+func TestReopenTermDeposit(t *testing.T) {
+	srv, _ := testServer(t)
+	body := func(date, amount string) string {
+		return fmt.Sprintf(`{"bank":"ПРУТ","currency":"UAH","principal":"1000.00","rate_pct":"10",`+
+			`"open_date":"2026-01-15","maturity_date":"2027-01-15","payout":"end","closed_date":%q,"closed_amount":%q}`, date, amount)
+	}
+	resp, b := do(t, "POST", srv.URL+"/api/term-deposits", body("2026-03-01", "1010.00"))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("розірваний вклад: %d %s", resp.StatusCode, b)
+	}
+	path := srv.URL + "/api/term-deposits/" + strings.Trim(strings.TrimPrefix(strings.TrimSpace(b), `{"id":`), "}")
+	if _, b = do(t, "GET", srv.URL+"/api/term-deposits", ""); !strings.Contains(b, `"closed_date":"2026-03-01"`) {
+		t.Fatalf("вклад не розірвано: %s", b)
+	}
+	if resp, b = do(t, "PUT", path, body("", "1010.00")); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("скасування розірвання: %d %s", resp.StatusCode, b)
+	}
+	if _, b = do(t, "GET", srv.URL+"/api/term-deposits", ""); strings.Contains(b, "closed_date") || strings.Contains(b, "1010.00") {
+		t.Errorf("вклад лишився розірваним: %s", b)
+	}
+}
+
 // TestTermDepositMatured — погашений вклад не позиція: його тіла в капіталі
 // вже немає, і список мусить сказати це тим самим правилом, що й капітал.
 func TestTermDepositMatured(t *testing.T) {
