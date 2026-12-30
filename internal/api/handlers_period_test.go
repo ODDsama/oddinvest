@@ -12,6 +12,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/nbu"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -169,35 +170,120 @@ func TestPeriodWithoutSnapshotsStillCountsMoney(t *testing.T) {
 	}
 }
 
-// Місячна ціль береться зі знімка ТОГО місяця, а не з нинішніх
-// налаштувань: ціль міняють, і міряти липень серпневою ціллю означало б
-// переписувати минуле.
-func TestPeriodPlanUsesTheTargetOfThatMonth(t *testing.T) {
+// «Треба» береться зі знімка ТОГО місяця, а не з нинішніх налаштувань: мету
+// міняють, і міряти липень серпневою означало б переписувати минуле.
+//
+// І це саме «Треба», а не нестача понад план: 10 000 внеску перекривають нестачу
+// в 8 000, а на мету потрібно вдвічі більше, ніж внесено.
+func TestPeriodNeedIsOfThatMonth(t *testing.T) {
 	srv, st := testServer(t)
+	ctx := context.Background()
 	seedPeriodMonth(t, st)
-	sn := store.Snapshot{Date: "2026-07-20", MonthTargetUAH: 20_000_00}
-	if err := st.SaveSnapshot(context.Background(), sn); err != nil {
+	// Відкладене в резерв чисельника не піднімає.
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-07-10", Amount: 7_000_00,
+		Currency: money.UAH, Place: "готівка"}); err != nil {
 		t.Fatal(err)
 	}
-	// Пізніша ціль — уже серпнева, і в липневий підсумок потрапити не має.
-	sn = store.Snapshot{Date: "2026-08-20", MonthTargetUAH: 99_000_00}
-	if err := st.SaveSnapshot(context.Background(), sn); err != nil {
-		t.Fatal(err)
+	for _, sn := range []store.Snapshot{
+		{Date: "2026-07-20", MonthNeedUAH: 20_000_00, MonthTargetUAH: 8_000_00},
+		{Date: "2026-08-20", MonthNeedUAH: 99_000_00, MonthTargetUAH: 99_000_00},
+	} {
+		if err := st.SaveSnapshot(ctx, sn); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	got := periodOf(t, srv.URL, "2026-07")
-	if got.Plan == nil {
-		t.Fatalf("розділ плану мав бути: %s", got.PlanNote)
+	n := got.Need
+	if n == nil {
+		t.Fatalf("«Треба» мало бути: %s", got.NeedNote)
 	}
-	if got.Plan.TargetUAH.Major() != 20000 || got.Plan.TargetOn != "2026-07-20" {
-		t.Errorf("ціль %+v, чекали 20 000 ₴ зі знімка 2026-07-20", got.Plan)
+	if n.NeedUAH.Major() != 20000 || n.NeedOn != "2026-07-20" || n.GapOnly {
+		t.Errorf("треба %+v, чекали 20 000 ₴ зі знімка 2026-07-20", n)
 	}
-	if got.Plan.ContribUAH != got.Money.ContribUAH {
-		t.Errorf("внесене в плані %.2f, у грошах %.2f — мусить бути те саме",
-			got.Plan.ContribUAH.Major(), got.Money.ContribUAH.Major())
+	if n.ContribUAH != got.Money.ContribUAH || n.ContribUAH.Major() != 10_000 {
+		t.Errorf("проти «Треба» %v, у грошах %v — мусить бути 10 000 в інструменти",
+			n.ContribUAH.Major(), got.Money.ContribUAH.Major())
 	}
-	if got.Plan.DonePct != 50 {
-		t.Errorf("виконано %.1f%%, чекали 50 (10 000 з 20 000)", got.Plan.DonePct)
+	if n.DonePct == nil || *n.DonePct != 50 {
+		t.Errorf("частка %v, чекали 50 (10 000 з 20 000)", n.DonePct)
+	}
+}
+
+// Знімок, старший за «Треба», не падає й не вдає вимір: число тодішнє, з ознакою
+// і без відсотка. Місяць, про який не записано нічого, каже це словами.
+func TestPeriodNeedOfOldSnapshot(t *testing.T) {
+	srv, st := testServer(t)
+	seedPeriodMonth(t, st)
+	if err := st.SaveSnapshot(context.Background(),
+		store.Snapshot{Date: "2026-07-20", MonthNeedUAH: -1, MonthTargetUAH: 8_000_00}); err != nil {
+		t.Fatal(err)
+	}
+	n := periodOf(t, srv.URL, "2026-07").Need
+	if n == nil || !n.GapOnly || n.NeedUAH.Major() != 8_000 || n.DonePct != nil {
+		t.Errorf("старий знімок: %+v, чекали 8 000 з gap_only і без відсотка", n)
+	}
+	if got := periodOf(t, srv.URL, "2026-06"); got.Need != nil || got.NeedNote == "" {
+		t.Errorf("місяць без знімків: %+v, %q — чекали причину", got.Need, got.NeedNote)
+	}
+}
+
+// Один місяць — одне число скрізь: документ (плитка «Цей місяць» і датчик Home
+// Assistant), «Місяць» і «Рік».
+func TestMonthNeedSameEverywhere(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	if resp, body := do(t, "PUT", srv.URL+"/api/settings", `{"goal_amount_uah":"1000000","goal_date":"`+
+		string(today.AddMonths(36))+`"}`); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("мета: %d %s", resp.StatusCode, body)
+	}
+	first := domain.Date(string(today)[:8] + "01")
+	prev := first.AddDays(-1)
+	for _, on := range []domain.Date{first, prev} {
+		fundOp(t, st, on, domain.FundBuy, 10_000_00)
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: on, Amount: 5_000_00,
+			Currency: money.UAH, Place: "готівка"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, body := do(t, "GET", srv.URL+"/api/summary", "")
+	var doc state.Doc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	need, ok := doc.MonthNeed()
+	if !ok || doc.MonthProgressPct <= 0 || doc.MonthProgressPct >= 100 {
+		t.Fatalf("треба %v, прогрес %d%% — тест нічого не перевіряє", need, doc.MonthProgressPct)
+	}
+	// Минулий місяць дістає ту саму мірку, що й цей.
+	sn := store.SnapshotOf(today, &doc)
+	for _, on := range []domain.Date{today, prev} {
+		sn.Date = on
+		if err := st.SaveSnapshot(ctx, sn); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, on := range []domain.Date{today, prev} {
+		n := periodOf(t, srv.URL, string(on)[:7]).Need
+		if n == nil || n.NeedUAH != need || n.ContribUAH != doc.MonthContributedUAH || *n.DonePct != doc.MonthProgressPct {
+			t.Errorf("«Місяць» %s: %+v, а в документі треба %v, внесено %v, %d%%",
+				on, n, need, doc.MonthContributedUAH, doc.MonthProgressPct)
+		}
+	}
+	months := yearOf(t, srv.URL, string(prev)[:4]).Months
+	if len(months) == 0 {
+		t.Fatal("закритого місяця в році немає")
+	}
+	m := months[len(months)-1]
+	if m.Month != string(prev)[:7] || m.NeedUAH != need || m.ContribUAH != doc.MonthContributedUAH || !m.Known || m.Hit {
+		t.Errorf("«Рік»: %+v, а в документі треба %v, внесено %v", m, need, doc.MonthContributedUAH)
+	}
+	if m.OwnUAH != doc.MonthDepositedUAH {
+		t.Errorf("«Рік»: усього внесено %v, а в документі %v", m.OwnUAH, doc.MonthDepositedUAH)
 	}
 }
 
@@ -294,7 +380,7 @@ func seedPeriodMonth(t *testing.T, st *store.Store) {
 }
 
 // seedRedemptionMonth — березень 2026: купон на 827,50, погашення на 10 000
-// і нова покупка на 3 000. Знімок із ціллю потрібен смужці місяців року.
+// і нова покупка на 3 000. Знімок із «Треба» потрібен смужці місяців року.
 func seedRedemptionMonth(t *testing.T, st *store.Store) {
 	t.Helper()
 	ctx := context.Background()
@@ -314,7 +400,7 @@ func seedRedemptionMonth(t *testing.T, st *store.Store) {
 		t.Fatal(err)
 	}
 	fundOp(t, st, "2026-03-20", domain.FundBuy, 3_000_00)
-	if err := st.SaveSnapshot(ctx, store.Snapshot{Date: "2026-03-31", MonthTargetUAH: 5_000_00}); err != nil {
+	if err := st.SaveSnapshot(ctx, store.Snapshot{Date: "2026-03-31", MonthNeedUAH: 5_000_00, MonthTargetUAH: 5_000_00}); err != nil {
 		t.Fatal(err)
 	}
 }

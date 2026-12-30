@@ -40,7 +40,7 @@ import (
 )
 
 // DeriveInput — те, чого в документі немає, але без чого похідні не
-// порахувати. Дванадцять полів замість пʼятдесяти.
+// порахувати.
 type DeriveInput struct {
 	Now time.Time
 	// Positions — позиції ОВДП у нативних валютах; Rates — курси ×10⁴.
@@ -60,10 +60,6 @@ type DeriveInput struct {
 	// погашень у нативних валютах.
 	Cashflow []domain.CashflowItem
 	Ladder   []domain.LadderEntry
-	// Внесене за місяць і план — ГРІШМИ, бо прогрес рахується з мінорних
-	// одиниць, і перехід через float дав би інше округлення.
-	MonthDeposited *money.Money
-	MonthTarget    *money.Money
 	// Резерв: те, чого в документі немає окремими полями (сам ReserveUAH
 	// будівник кладе прямо в Doc, і Derive читає його звідти).
 	ReserveByCur    map[string]Money
@@ -137,6 +133,32 @@ type DeriveInput struct {
 	TopN int
 }
 
+// monthProgressPct — наскільки цей місяць зробив своє для мети, %.
+//
+// Чисельник — внесене В ІНСТРУМЕНТИ: відкладене в резерв і цілі до мети не веде, і
+// прогноз його теж не вкладає. Знаменник — «Треба», а не нестача понад план: гроші
+// плану теж мусять справді прийти.
+//
+// Поле обовʼязкове, і Home Assistant наприкінці місяця сповіщає про кожне число,
+// нижче за поріг. Тож там, де докоряти нема за що, стоїть 100, а не 0:
+//   - мети немає або вносити на неї вже не треба;
+//   - план сам виводить на мету, і місяць за ним закрито. «Треба» — рівний внесок
+//     на весь строк, а план, поки наповнює резерв, законно дає в папери менше.
+func monthProgressPct(doc *Doc) int {
+	need, ok := doc.MonthNeed()
+	if !ok {
+		return 100
+	}
+	pct := domain.ProgressPct(doc.MonthContributedUAH.Minor(), need.Minor())
+	if pct >= 100 || !doc.MonthTargetUAH.IsZero() {
+		return pct
+	}
+	if doc.MonthPlan == nil || doc.MonthPlan.PlanUAH.Major() <= 0 {
+		return 100 // цього місяця план нічого й не обіцяв
+	}
+	return max(pct, min(int(doc.MonthPlan.CoveredPct), 100))
+}
+
 // Derive добудовує документ похідними полями.
 func Derive(doc *Doc, in DeriveInput) error {
 	doc.Schema = SchemaVersion
@@ -168,7 +190,7 @@ func Derive(doc *Doc, in DeriveInput) error {
 	doc.CapitalUAH = Major(in.Capital.TotalUAH(), money.UAH)
 	doc.USDSharePct = in.Capital.SharePct(money.USD)
 	doc.EURSharePct = in.Capital.SharePct(money.EUR)
-	doc.MonthProgressPct = domain.ProgressPct(in.MonthDeposited, in.MonthTarget)
+	doc.MonthProgressPct = monthProgressPct(doc)
 
 	// Курси віддаємо як звичайні числа: у сховищі вони ×10⁴, але це
 	// внутрішня одиниця, і тягнути її в контракт означало б змусити

@@ -114,15 +114,19 @@ type periodStructure struct {
 	EURShareTo   float64 `json:"eur_share_to"`
 }
 
-// periodPlan — місячна ціль проти внесеного.
-type periodPlan struct {
-	TargetUAH  state.Money `json:"target_uah" money:"asof=target_on"`
+// periodNeed — внесене в інструменти проти «Треба» того місяця. Мірка й обидві
+// ознаки — engine.MonthMeasure.
+type periodNeed struct {
+	NeedUAH    state.Money `json:"need_uah" money:"asof=need_on"`
 	ContribUAH state.Money `json:"contributed_uah"`
-	DonePct    float64     `json:"done_pct"`
-	// TargetOn — дата знімка, з якого взята ціль. Ціль міняють, і
-	// сьогоднішня не є тією, що діяла в тому місяці; знімок тримає ту,
-	// що діяла.
-	TargetOn string `json:"target_on"`
+	// DonePct немає за GapOnly: відсоток від нестачі понад план нічого не каже —
+	// гроші плану у внесеному є, а в ній немає.
+	DonePct *int `json:"done_pct,omitempty"`
+	// NeedOn — дата знімка, з якого взято «Треба»: мету міняють, і сьогоднішня
+	// не є тією, що діяла в тому місяці.
+	NeedOn     string `json:"need_on"`
+	GapOnly    bool   `json:"gap_only,omitempty"`
+	PlanEnough bool   `json:"plan_enough,omitempty"`
 }
 
 // periodDecisions — рішення місяця: що обрано й за чиєю порадою.
@@ -169,8 +173,8 @@ type periodResp struct {
 	IdleUAH       state.Money      `json:"idle_uah"`
 	Structure     *periodStructure `json:"structure,omitempty"`
 	StructureNote string           `json:"structure_note,omitempty"`
-	Plan          *periodPlan      `json:"plan,omitempty"`
-	PlanNote      string           `json:"plan_note,omitempty"`
+	Need          *periodNeed      `json:"need,omitempty"`
+	NeedNote      string           `json:"need_note,omitempty"`
 	Decisions     periodDecisions  `json:"decisions"`
 }
 
@@ -252,9 +256,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "місяць", "місяця")
-	// Проти цілі — свої гроші РАЗОМ із подушкою й цілями: саме так рахує
-	// плитка «Цей місяць», і ціль місяця сама включає стелю подушки.
-	out.Plan, out.PlanNote = periodPlanOf(snaps, from, to, sum.OwnUAH())
+	out.Need, out.NeedNote = periodNeedOf(snaps, month, sum.ContribUAH())
 
 	list, err := s.st.ListDecisions(ctx)
 	if err != nil {
@@ -347,31 +349,24 @@ func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string
 	return out, ""
 }
 
-// periodPlanOf — місячна ціль того місяця проти фактично внесеного.
-//
-// Ціль береться зі знімка ПЕРІОДУ, а не з нинішніх налаштувань: ціль
-// міняють, і міряти липень серпневою ціллю означало б переписувати
-// минуле. Знімок тримає month_target_uah саме тому.
-func periodPlanOf(snaps []store.Snapshot, from, to domain.Date, contribMinor int64) (*periodPlan, string) {
-	var target int64
-	var on domain.Date
-	for _, sn := range snaps {
-		if sn.Date.Before(from) || sn.Date.After(to) {
-			continue
-		}
-		if sn.MonthTargetUAH > 0 {
-			target, on = sn.MonthTargetUAH, sn.Date
-		}
+// periodNeedOf — «Треба» того місяця проти внесеного В ІНСТРУМЕНТИ: резерв і цілі
+// до мети не ведуть. Те саме число за той самий місяць дають смужка «Року»
+// (engine.BuildStreak) і month_progress_pct документа.
+func periodNeedOf(snaps []store.Snapshot, month string, contribMinor int64) (*periodNeed, string) {
+	ms, ok := engine.MeasureByMonth(snaps)[month]
+	if !ok {
+		return nil, "скільки тоді треба було на мету, не записано, тож міряти внесене нема від чого"
 	}
-	if target <= 0 {
-		return nil, "місячної цілі тоді не було задано, тож порівнювати внесене немає з чим"
-	}
-	return &periodPlan{
-		TargetUAH:  state.Minor(target, money.UAH),
+	out := &periodNeed{
+		NeedUAH:    state.Minor(ms.UAH, money.UAH),
 		ContribUAH: state.Minor(contribMinor, money.UAH),
-		DonePct:    domain.Round2(float64(contribMinor) / float64(target) * 100),
-		TargetOn:   string(on),
-	}, ""
+		NeedOn:     string(ms.On), GapOnly: ms.GapOnly, PlanEnough: ms.PlanEnough,
+	}
+	if !ms.GapOnly {
+		pct := domain.ProgressPct(contribMinor, ms.UAH)
+		out.DonePct = &pct
+	}
+	return out, ""
 }
 
 // periodDecisionsOf — рішення, ухвалені в цьому періоді; acc — його назва

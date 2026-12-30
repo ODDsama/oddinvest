@@ -1,12 +1,13 @@
 package domain
 
-import money "github.com/Rhymond/go-money"
-
-// ProgressPct — прогрес до цілі у відсотках (0..∞), ціле число.
-// Незаданий факт — це нуль прогресу, а не паніка: поле опційне.
-func ProgressPct(fact, target *money.Money) int {
-	if fact == nil || target == nil || target.IsZero() {
-		return 0
+// ProgressPct — скільки відсотків потрібного вже є (0..∞), ціле число.
+//
+// Униз, а не до найближчого: «100 %» мусить означати «вистачило», а 99,6 — ще ні.
+// Нічого не потрібно — теж 100: нуль тут читався б як провал. Відʼємне внесене
+// (місяць погашення, яке ще не перевклали) — нуль: відʼємного прогресу не буває.
+func ProgressPct(fact, need int64) int {
+	if need <= 0 {
+		return 100
 	}
-	return int(fact.Amount() * 100 / target.Amount())
+	return int(max(fact, 0) * 100 / need)
 }

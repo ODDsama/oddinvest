@@ -1051,6 +1051,9 @@ var allowedZero = map[string]string{
 	// кожній валюті; гілку «валюта без паперів лишається на аукціоні» тримає
 	// TestForecastHoldKeepsPortfolioYield.
 	"forecast.hold.by_currency.rate_date": "ставка з портфеля, а не з аукціону — дати немає",
+	// Нуль тут — відповідь: внесене в інструменти відʼємне, а відʼємного прогресу
+	// не буває. Решту випадків тримає TestMonthProgress (state).
+	"month_progress_pct": "місяць фікстури погасив більше, ніж купив",
 }
 
 // TestDocFieldsPopulated — кожне поле документа мусить бути ненульовим.

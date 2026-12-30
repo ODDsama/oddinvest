@@ -983,11 +983,11 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		tap.in, tap.contribM = prjIn, prj.ContribM
 		tap.moves, tap.pace = externalMovesFrom(flows, src), actualMonthly
 	}
-	// target — місячний план. Не читається з налаштувань: виводиться з
-	// цілі й дедлайну (див. state_projection.go).
+	// target — «бракує»: скільки до мети не вистачає понад план доходу. Не
+	// читається з налаштувань: виводиться з мети й дедлайну (див. state_projection.go).
 	target := prj.TargetUAH
 	projection, forecast, capRate, capRateReal := prj.Rows, prj.Forecast, prj.CapRatePct, prj.CapRateRealPct
-	// Ось ТУТ місячний план нарешті існує — і тільки тепер його можна
+	// Ось ТУТ воно нарешті існує — і тільки тепер його можна
 	// покласти в налаштування. Раніше присвоєння стояло на чотириста
 	// рядків вище, де target ще нуль, і поле не віддавалось ніколи.
 	if !target.IsZero() {
@@ -1115,7 +1115,6 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		DebtFloorUAH: state.Major(debtFloor, money.UAH),
 		Now:          now, Positions: positions, Rates: rates, Capital: capital,
 		Cashflow: cashflow, Ladder: ladder,
-		MonthDeposited: monthDep, MonthTarget: target,
 		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(),
 		ReserveReturn: reserveReturn, ReserveReturnRealPct: reserveRealPct,
 		ReserveYieldPct: resPct, ReserveYieldRealPct: resReal,

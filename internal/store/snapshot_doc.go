@@ -75,16 +75,11 @@ func SnapshotOf(date domain.Date, doc *state.Doc) Snapshot {
 	}, doc)
 }
 
-// monthNeed — «Треба» з реалістичного рядка прогнозу; −1, коли мети чи
-// дедлайну немає: тоді й питання «скільки треба» немає.
+// monthNeed — «Треба» місяця; −1, коли мети чи дедлайну немає: тоді й питання
+// «скільки треба» немає, а нуль у колонці — вимір.
 func monthNeed(doc *state.Doc) int64 {
-	if doc.Forecast == nil || doc.Forecast.GoalAmount.IsZero() {
-		return -1
-	}
-	for _, r := range doc.Forecast.Rows {
-		if r.Key == "realistic" {
-			return r.RequiredTotalMonthly.Minor()
-		}
+	if need, ok := doc.MonthNeed(); ok {
+		return need.Minor()
 	}
 	return -1
 }

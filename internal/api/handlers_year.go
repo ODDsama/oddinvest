@@ -35,16 +35,19 @@ import (
 type yearMonth struct {
 	// Month — і дата області (present: asof): у валюті звітності місяць
 	// перекладається курсом свого кінця, поточний — сьогоднішнім.
-	Month      string      `json:"month" money:"asof"`
+	Month string `json:"month" money:"asof"`
+	// OwnUAH, ContribUAH, IncomeUAH — ті самі слова, що в periodMoney: усі
+	// внесені, з них в інструменти, і дохід без повернутого тіла.
+	OwnUAH     state.Money `json:"own_uah"`
 	ContribUAH state.Money `json:"contributed_uah"`
-	// IncomeUAH — без повернутого тіла, як і в підсумку того місяця.
-	IncomeUAH state.Money `json:"income_uah"`
-	// TargetUAH/Known/Hit — з тієї самої смужки серії, що у «Звичці»:
-	// ціль ТОГО місяця зі знімка, і Known:false означає «судити нічим»,
-	// а не «повз».
-	TargetUAH state.Money `json:"target_uah,omitzero"`
-	Known     bool        `json:"known"`
-	Hit       bool        `json:"hit"`
+	IncomeUAH  state.Money `json:"income_uah"`
+	// Решта — зі смужки серії (engine.streakMark): «Треба» ТОГО місяця зі
+	// знімка, і Known:false означає «сказати не можна», а не «не вистачило».
+	NeedUAH    state.Money `json:"need_uah,omitzero"`
+	GapOnly    bool        `json:"gap_only,omitempty"`
+	PlanEnough bool        `json:"plan_enough,omitempty"`
+	Known      bool        `json:"known"`
+	Hit        bool        `json:"hit"`
 }
 
 // yearDay — один день із рухом грошей. Lvl — рівень інтенсивності 1..4
@@ -150,7 +153,6 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 
 	var income, buys []domain.CashEvent
 	byDay := map[string]*yearDay{}
-	byMonthIncome := map[string]int64{}
 	for _, e := range sum.Rows {
 		d := byDay[string(e.Date)]
 		if d == nil {
@@ -160,9 +162,6 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		switch e.Kind {
 		case engine.FlowIncome:
 			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.UAH})
-			if !e.Principal {
-				byMonthIncome[string(e.Date)[:7]] += e.UAH
-			}
 			d.ReceivedUAH = d.ReceivedUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowPurchase:
 			buys = append(buys, domain.CashEvent{Date: e.Date, Amount: -e.UAH})
@@ -181,26 +180,30 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "рік", "року")
 	out.Decisions = periodDecisionsOf(list, from, to, "рік")
 
-	// Місяці — зі смужки серії: ті самі want/got, що у «Звичці». Поточний
-	// місяць смужка не містить (ціль ще не закрита), і тут його теж
-	// немає — за тим самим доводом.
+	// Місяці — зі смужки серії. Поточного місяця вона не містить (він ще
+	// триває), і тут його теж немає — за тим самим доводом.
 	prefix := fmt.Sprintf("%04d-", year)
 	for _, mk := range engine.BuildStreak(snaps, events, today).Marks {
 		if len(mk.Month) < 4 || mk.Month[:5] != prefix {
 			continue
 		}
+		first := domain.Date(mk.Month + "-01")
+		ms := engine.SummarizeCash(events, first, first.AddMonths(1).AddDays(-1))
 		out.Months = append(out.Months, yearMonth{
-			Month: mk.Month, ContribUAH: mk.ContribUAH, TargetUAH: mk.TargetUAH,
-			IncomeUAH: state.Minor(byMonthIncome[mk.Month], money.UAH),
-			Known:     mk.Known, Hit: mk.Hit,
+			Month: mk.Month, OwnUAH: state.Minor(ms.OwnUAH(), money.UAH),
+			ContribUAH: mk.ContribUAH, IncomeUAH: state.Minor(ms.IncomeUAH, money.UAH),
+			NeedUAH: mk.NeedUAH, GapOnly: mk.GapOnly, PlanEnough: mk.PlanEnough,
+			Known: mk.Known, Hit: mk.Hit,
 		})
 	}
+	// Найкращий — за всіма внесеними, разом із резервом: плитка поруч зі
+	// «Внесено своїх» каже про те саме число.
 	for i := range out.Months {
-		if out.BestMonth == nil || out.Months[i].ContribUAH.Cmp(out.BestMonth.ContribUAH) > 0 {
+		if out.BestMonth == nil || out.Months[i].OwnUAH.Cmp(out.BestMonth.OwnUAH) > 0 {
 			out.BestMonth = &out.Months[i]
 		}
 	}
-	if out.BestMonth != nil && out.BestMonth.ContribUAH.Major() <= 0 {
+	if out.BestMonth != nil && out.BestMonth.OwnUAH.Major() <= 0 {
 		out.BestMonth = nil
 	}
 	return out

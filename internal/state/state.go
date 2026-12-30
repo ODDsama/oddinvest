@@ -253,9 +253,9 @@ type Doc struct {
 	// MonthInvestedUAH — куплено паперів цього місяця, валом.
 	// MonthDepositedUAH — НОВІ гроші, внесені цього місяця, НЕТТО на межі
 	// інструмента (schema 4): покупки мінус виплати й виходи плюс рухи
-	// резерву й цілей. Прогрес рахується від внесеного: план означає
-	// «скільки нових грошей треба вносити», а папір, куплений на купон, що
-	// щойно прийшов, нових грошей не приносить.
+	// резерву й цілей. Папір, куплений на купон, що щойно прийшов, нових
+	// грошей не приносить. Проти плану доходу стоїть воно все, а проти
+	// «Треба» для мети — лише частина в інструментах (MonthContributedUAH).
 	MonthInvestedUAH  Money `json:"month_invested_uah"`
 	MonthDepositedUAH Money `json:"month_deposited_uah"`
 	// MonthOutsideUAH / MonthContributedUAH — з ЧОГО складається внесене:
@@ -268,9 +268,12 @@ type Doc struct {
 	// «Року» (cashflow.go), тільки з іншим порядком округлення.
 	MonthOutsideUAH     Money `json:"month_outside_uah,omitzero"`
 	MonthContributedUAH Money `json:"month_contributed_uah,omitzero"`
-	MonthTargetUAH      Money `json:"month_target_uah"`
-	MonthProgressPct    int   `json:"month_progress_pct"`
-	MonthIncomingUAH    Money `json:"month_incoming_uah"` // купони+погашення в поточному місяці
+	// MonthTargetUAH — «бракує»: скільки до мети НЕ ВИСТАЧАЄ понад план доходу.
+	// Не «треба» (його дає MonthNeed) — міряти ним внесене не можна.
+	MonthTargetUAH Money `json:"month_target_uah"`
+	// MonthProgressPct — внесене в інструменти проти «Треба» (monthProgressPct).
+	MonthProgressPct int   `json:"month_progress_pct"`
+	MonthIncomingUAH Money `json:"month_incoming_uah"` // купони+погашення в поточному місяці
 
 	// MonthPlan — що план доходу обіцяє САМЕ ЦЬОГО місяця (адитивне поле).
 	//
@@ -1686,7 +1689,7 @@ type ReserveLoan struct {
 //
 // Питання «скільки мені закинути в серпні» ставлять щомісяця, а відповіді в
 // документі не було: PlanProvidesUAH усереднений за рік уперед і поточного
-// місяця не бачить, а MonthTargetUAH міряє потрібне до ЦІЛІ накопичення,
+// місяця не бачить, а MonthTargetUAH — це скільки до мети бракує ПОНАД план,
 // тобто відповідає на інше питання й іншим знаменником.
 //
 // # ЩО ТУТ ЧОМУ РОЗДІЛЕНО
@@ -2004,6 +2007,23 @@ type Forecast struct {
 	// будуються з фактичного календаря виплат, тож мають форму, якої в
 	// сухому складному відсотку немає.
 	Curve *ForecastCurve `json:"curve,omitempty"`
+}
+
+// MonthNeed — «Треба»: скільки на місяць, щоб дійти до мети, уся сума з нуля.
+// Читається з реалістичного рядка, бо саме він стоїть на сторінці мети.
+//
+// false — мети чи дедлайну немає, тоді й питання немає. Нуль із true — інше:
+// мета збереться й без нових внесків.
+func (d *Doc) MonthNeed() (Money, bool) {
+	if d.Forecast == nil || d.Forecast.GoalAmount.IsZero() {
+		return Money{}, false
+	}
+	for _, r := range d.Forecast.Rows {
+		if r.Key == "realistic" {
+			return r.RequiredTotalMonthly, true
+		}
+	}
+	return Money{}, false
 }
 
 // ForecastCurve — помісячна траєкторія капіталу до дедлайну, у

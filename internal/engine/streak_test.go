@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/ODDsama/oddinvest/internal/store"
@@ -13,11 +14,11 @@ import (
 // одного числа розійшлись би тихо — смужка лишилась би правдоподібною.
 func TestStreakMarksMatchStreak(t *testing.T) {
 	snaps := []store.Snapshot{
-		{Date: "2026-01-31", MonthTargetUAH: 1_000_000},
+		{Date: "2026-01-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 		// Лютого немає взагалі — знімків за нього не робилось.
-		{Date: "2026-03-31", MonthTargetUAH: 1_000_000},
-		{Date: "2026-04-30", MonthTargetUAH: 1_000_000},
-		{Date: "2026-05-31", MonthTargetUAH: 1_000_000},
+		{Date: "2026-03-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
+		{Date: "2026-04-30", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
+		{Date: "2026-05-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
 		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
@@ -49,12 +50,12 @@ func TestStreakMarksMatchStreak(t *testing.T) {
 			got.Marks[1].ContribUAH.Major())
 	}
 	if !got.Marks[2].Known || got.Marks[2].Hit {
-		t.Errorf("березень: ціль була, внеску не було — known=%v hit=%v",
+		t.Errorf("березень: треба було, внеску не було — known=%v hit=%v",
 			got.Marks[2].Known, got.Marks[2].Hit)
 	}
-	if got.Marks[0].TargetUAH.Major() != 10000 || got.Marks[0].ContribUAH.Major() != 12000 {
+	if got.Marks[0].NeedUAH.Major() != 10000 || got.Marks[0].ContribUAH.Major() != 12000 {
 		t.Errorf("січень: %v із %v — мало бути 12000 із 10000",
-			got.Marks[0].ContribUAH.Major(), got.Marks[0].TargetUAH.Major())
+			got.Marks[0].ContribUAH.Major(), got.Marks[0].NeedUAH.Major())
 	}
 
 	// Серія, перерахована зі смужки, дорівнює заявленій.
@@ -84,19 +85,19 @@ func TestStreakMarksMatchStreak(t *testing.T) {
 	}
 }
 
-// TestStreakUsesTargetOfItsMonth — ціль минулого місяця береться
+// TestStreakUsesNeedOfItsMonth — «Треба» минулого місяця береться
 // зі знімка ТОГО місяця, а не з сьогоднішніх налаштувань.
 //
-// Без цього зміна цілі переписувала б минуле: підняв ціль удвічі — і
-// заднім числом «зривався» пів року, хоч тоді все було виконано.
-func TestStreakUsesTargetOfItsMonth(t *testing.T) {
+// Без цього зміна мети переписувала б минуле: підняв її удвічі — і
+// заднім числом «зривався» пів року, хоч тоді всього вистачало.
+func TestStreakUsesNeedOfItsMonth(t *testing.T) {
 	snaps := []store.Snapshot{
-		// Січень: ціль 10 000 ₴ (у копійках), внесено 12 000 — виконано.
-		{Date: "2026-01-31", MonthTargetUAH: 1_000_000},
-		// Лютий: ціль піднялась до 50 000, внесено ті самі 12 000 — ні.
-		{Date: "2026-02-28", MonthTargetUAH: 5_000_000},
-		// Березень: ціль знову 10 000 — виконано.
-		{Date: "2026-03-31", MonthTargetUAH: 1_000_000},
+		// Січень: треба 10 000 ₴ (у копійках), внесено 12 000 — вистачило.
+		{Date: "2026-01-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
+		// Лютий: треба вже 50 000, внесено ті самі 12 000 — ні.
+		{Date: "2026-02-28", MonthNeedUAH: 5_000_000, MonthTargetUAH: 5_000_000},
+		// Березень: знову 10 000 — вистачило.
+		{Date: "2026-03-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
 		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
@@ -129,10 +130,10 @@ func TestStreakUsesTargetOfItsMonth(t *testing.T) {
 // сплутати їх означає докоряти за власну сліпоту.
 func TestStreakSkipsUnknownMonths(t *testing.T) {
 	snaps := []store.Snapshot{
-		{Date: "2026-01-31", MonthTargetUAH: 1_000_000},
+		{Date: "2026-01-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 		// Лютого немає взагалі — знімків за нього не робилось.
-		{Date: "2026-03-31", MonthTargetUAH: 1_000_000},
-		{Date: "2026-04-30", MonthTargetUAH: 1_000_000},
+		{Date: "2026-03-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
+		{Date: "2026-04-30", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000},
 	}
 	ev := []FlowEvent{
 		{Date: "2026-01-15", Kind: FlowPurchase, UAH: -1_200_000},
@@ -158,7 +159,7 @@ func TestStreakSkipsUnknownMonths(t *testing.T) {
 // план означало б святкувати те, що сталося саме собою. Внесок — лише
 // те, що понад виплату: тут 50 100 покупок мінус 50 000 купона = 1 000.
 func TestStreakCountsOnlyContributions(t *testing.T) {
-	snaps := []store.Snapshot{{Date: "2026-01-31", MonthTargetUAH: 1_000_000}}
+	snaps := []store.Snapshot{{Date: "2026-01-31", MonthNeedUAH: 1_000_000, MonthTargetUAH: 1_000_000}}
 	ev := []FlowEvent{
 		{Date: "2026-01-15", Kind: FlowIncome, UAH: 5_000_000},
 		{Date: "2026-01-20", Kind: FlowPurchase, UAH: -5_100_000},
@@ -166,5 +167,63 @@ func TestStreakCountsOnlyContributions(t *testing.T) {
 	got := BuildStreak(snaps, ev, "2026-02-10")
 	if got.Months != 0 {
 		t.Errorf("внесено 1 000 ₴ з 10 000 — місяць не виконано, а серія %d", got.Months)
+	}
+}
+
+// Мірка — «Треба» зі знімка, а не нестача понад план, і чисельник — лише
+// інструменти. Де знімок «Треба» не знає або план сам виводив на мету,
+// непевного «ні» немає.
+func TestStreakMeasuresFromNeed(t *testing.T) {
+	const need, gap = 1_000_000, 600_000
+	for name, c := range map[string]struct {
+		snap          store.Snapshot
+		got, aside    int64
+		known, hit    bool
+		gapOnly, plan bool
+	}{
+		"вистачило": {snap: store.Snapshot{MonthNeedUAH: need, MonthTargetUAH: gap}, got: need, known: true, hit: true},
+		"більше за нестачу, але не досить": {snap: store.Snapshot{MonthNeedUAH: need, MonthTargetUAH: gap}, got: 800_000, known: true},
+		"решта — у резерві":                {snap: store.Snapshot{MonthNeedUAH: need, MonthTargetUAH: gap}, got: 800_000, aside: 500_000, known: true},
+		"мета збереться й так":             {snap: store.Snapshot{}, got: -300_000, known: true, hit: true, plan: true},
+		"план виводив":                     {snap: store.Snapshot{MonthNeedUAH: need}, got: 800_000, plan: true},
+		"план виводив, і вистачило":        {snap: store.Snapshot{MonthNeedUAH: need}, got: need, known: true, hit: true, plan: true},
+		"старий: менше за нестачу":         {snap: store.Snapshot{MonthNeedUAH: -1, MonthTargetUAH: gap}, got: 500_000, known: true, gapOnly: true},
+		"старий: більше за нестачу":        {snap: store.Snapshot{MonthNeedUAH: -1, MonthTargetUAH: gap}, got: 800_000, gapOnly: true},
+	} {
+		c.snap.Date = "2026-01-31"
+		ev := []FlowEvent{{Date: "2026-01-10", Kind: FlowPurchase, UAH: -c.got}, {Date: "2026-01-12", Kind: FlowOutside, UAH: c.aside}}
+		s := BuildStreak([]store.Snapshot{c.snap}, ev, "2026-02-10")
+		if len(s.Marks) != 1 {
+			t.Fatalf("%s: місяців %d, чекали 1", name, len(s.Marks))
+		}
+		m := s.Marks[0]
+		if m.Known != c.known || m.Hit != c.hit || m.GapOnly != c.gapOnly || m.PlanEnough != c.plan {
+			t.Errorf("%s: %+v, чекали known=%v hit=%v gap_only=%v plan_enough=%v", name, m, c.known, c.hit, c.gapOnly, c.plan)
+		}
+		if m.ContribUAH.Minor() != c.got {
+			t.Errorf("%s: внесено %v, чекали %d без резерву", name, m.ContribUAH, c.got)
+		}
+	}
+}
+
+// Місяць, у якому сервіс оновили: частина знімків «Треба» ще не знає. Береться
+// останній, що знає, хоч би після нього й лежали старі; а без мети й без старої
+// нестачі місяця немає зовсім.
+func TestMeasureByMonthPrefersNeed(t *testing.T) {
+	got := MeasureByMonth([]store.Snapshot{
+		{Date: "2026-01-10", MonthNeedUAH: -1, MonthTargetUAH: 600},
+		{Date: "2026-01-11", MonthNeedUAH: 1000, MonthTargetUAH: 700},
+		{Date: "2026-01-12", MonthNeedUAH: 1100, MonthTargetUAH: 800},
+		{Date: "2026-01-13", MonthNeedUAH: -1, MonthTargetUAH: 900},
+		{Date: "2026-02-10", MonthNeedUAH: -1, MonthTargetUAH: 600},
+		{Date: "2026-02-11", MonthNeedUAH: -1, MonthTargetUAH: 650},
+		{Date: "2026-03-10", MonthNeedUAH: -1},
+	})
+	want := map[string]MonthMeasure{
+		"2026-01": {UAH: 1100, On: "2026-01-12"},
+		"2026-02": {UAH: 650, On: "2026-02-11", GapOnly: true},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("маємо %+v, чекали %+v", got, want)
 	}
 }

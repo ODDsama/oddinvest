@@ -65,10 +65,17 @@ func sampleDoc(t *testing.T) (*Doc, DeriveInput) {
 	doc := &Doc{
 		MonthInvestedUAH:  Of(money.New(450_000, money.UAH)),
 		MonthDepositedUAH: Of(monthDep),
-		MonthTargetUAH:    Of(monthTarget),
-		UninvestedUAH:     Of(money.New(0, money.UAH)),
-		Settings:          settings,
-		XIRRPct:           map[string]float64{"UAH": 16.51, "USD": 3.22},
+		// Усе внесене — в інструменти: month_progress_pct міряється саме від нього.
+		MonthContributedUAH: Of(monthDep),
+		MonthTargetUAH:      Of(monthTarget),
+		// Плану доходу немає, тож «треба» й «бракує» — те саме число.
+		Forecast: &Forecast{Date: "2030-01-01", Months: 41, GoalAmount: Major(1_000_000, money.UAH),
+			ContribPlan: Of(monthTarget), Rows: []ForecastRow{{Key: "realistic", Label: "Реалістично",
+				Amount: Major(1_000_000, money.UAH), RequiredMonthly: Of(monthTarget),
+				RequiredTotalMonthly: Of(monthTarget), ContribMonthly: Of(monthTarget), RatePct: 15, DevaluationPct: 6}}},
+		UninvestedUAH: Of(money.New(0, money.UAH)),
+		Settings:      settings,
+		XIRRPct:       map[string]float64{"UAH": 16.51, "USD": 3.22},
 		// Гривня має і річну ставку, і результат за фактом; долар —
 		// лише факт, бо його гроші ще молодші за поріг. Саме ця пара і є
 		// суть контракту: realized є завжди, xirr — не завжди.
@@ -316,9 +323,7 @@ func sampleDoc(t *testing.T) (*Doc, DeriveInput) {
 			LastMove:   "2026-07-10", DueDate: "2027-05-01",
 			ActualNative: Major(113.32, money.USD), ActualUAH: Major(5_000, money.USD),
 		}},
-		MonthDeposited: monthDep,
-		MonthTarget:    monthTarget,
-		TopN:           5,
+		TopN: 5,
 	}
 	return doc, in
 }
@@ -352,8 +357,7 @@ func TestDerive(t *testing.T) {
 	if doc.Calendar[1].ISIN != "UA4000227748" || doc.Calendar[1].Label != "" {
 		t.Errorf("облігація дістала зайвий підпис: %+v", doc.Calendar[1])
 	}
-	// Прогрес рахується від ПОПОВНЕНЬ, а не купівель: план виведений із
-	// цілі й означає нові гроші.
+	// 4 500 в інструменти з потрібних 5 000.
 	if doc.MonthProgressPct != 90 {
 		t.Errorf("progress = %d", doc.MonthProgressPct)
 	}
@@ -396,6 +400,47 @@ func TestDerive(t *testing.T) {
 	}
 	if r := doc.Realized["USD"]; r.MoneyDays != 18.5 || r.MinDays != 30 {
 		t.Errorf("realized[USD]: %+v", r)
+	}
+}
+
+// Прогрес місяця — внесене в інструменти проти «Треба», і нуля немає там, де
+// докоряти нема за що: по ньому Home Assistant сповіщає про провалений місяць.
+func TestMonthProgress(t *testing.T) {
+	uah := func(v float64) Money { return Major(v, money.UAH) }
+	// doc — на мету треба 10 000: з них план дає toGoal, решти бракує.
+	doc := func(contributed, toGoal float64, plan *MonthPlan) *Doc {
+		return &Doc{MonthContributedUAH: uah(contributed), MonthDepositedUAH: uah(contributed + 9_000),
+			MonthTargetUAH: uah(10_000 - toGoal), MonthPlan: plan,
+			Forecast: &Forecast{GoalAmount: uah(1_000_000), Rows: []ForecastRow{
+				{Key: "optimistic", RequiredTotalMonthly: uah(1)},
+				{Key: "realistic", RequiredTotalMonthly: uah(10_000)}}}}
+	}
+	collected := doc(0, 10_000, &MonthPlan{PlanUAH: uah(15_000), CoveredPct: 10})
+	collected.Forecast.Rows[1].RequiredTotalMonthly = Money{}
+	noDeadline := doc(0, 0, nil)
+	noDeadline.Forecast = nil
+
+	for name, c := range map[string]struct {
+		doc  *Doc
+		want int
+	}{
+		"відкладене в резерв не рахується":        {doc(2_500, 0, nil), 25},
+		"нестачу понад план закрито, а треба ні":  {doc(6_000, 5_000, &MonthPlan{PlanUAH: uah(5_000), CoveredPct: 300}), 60},
+		"без копійки — ще не сто":                 {doc(9_999.99, 0, nil), 99},
+		"більше, ніж треба":                       {doc(12_000, 0, nil), 120},
+		"погашення без покупок":                   {doc(-4_000, 0, nil), 0},
+		"мети немає":                              {noDeadline, 100},
+		"мета збереться й так":                    {collected, 100},
+		"план виводить, місяць закрито за планом": {doc(6_000, 10_000, &MonthPlan{PlanUAH: uah(15_000), CoveredPct: 101.5}), 100},
+		"план виводить, а внесено пів плану":      {doc(3_000, 10_000, &MonthPlan{PlanUAH: uah(24_000), CoveredPct: 50}), 50},
+		"план виводить, а місяця в ньому немає":   {doc(0, 10_000, &MonthPlan{}), 100},
+	} {
+		if err := Derive(c.doc, DeriveInput{Now: time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)}); err != nil {
+			t.Fatal(err)
+		}
+		if c.doc.MonthProgressPct != c.want {
+			t.Errorf("%s: %d%%, чекали %d%%", name, c.doc.MonthProgressPct, c.want)
+		}
 	}
 }
 

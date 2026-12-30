@@ -54,7 +54,7 @@ function tilesHTML(y) {
       ? `<div class="sub">${fmtUAH(y.idle_uah)} із того, що надійшло, не пішло в діло</div>` : ""))}
     ${best
     ? tile("Найкращий місяць", esc(monthYear(best.month + "-01")),
-      `<div class="sub">внесено ${fmtUAH(best.contributed_uah)}</div>`)
+      `<div class="sub">внесено ${fmtUAH(best.own_uah)}</div>`)
     : tile("Найкращий місяць", "—", `<div class="sub">закритих місяців ще немає</div>`)}
   </div>`;
 }
@@ -85,28 +85,39 @@ function heatmapHTML(y) {
     <div class="sub-xs">${n} ${plural(n, "день", "дні", "днів")} з рухом грошей; насиченість — за квартилями серед них</div>`;
 }
 
+/** «Вистачило на мету» словом. «Ні» — лише там, де це певно. */
+const verdict = (m) => (m.known ? (m.hit ? "так" : "ні") : m.plan_enough ? "план виводив" : "невідомо") + star(m);
+
+/** Місяць, про який записано лише нестачу понад план (виноска під таблицею).
+ *  І біля числа, і біля слова: на телефоні колонки «Треба» немає. */
+const star = (m) => (m.gap_only ? "*" : "");
+
 function monthsHTML(y) {
   if (!y.months || !y.months.length) {
     return `<div class="card"><h2>Місяць за місяцем</h2>
-      ${empty("", "Закритих місяців із ціллю цього року ще немає.")}</div>`;
+      ${empty("", "Закритих місяців, для яких відомо, скільки було треба на мету, цього року ще немає.")}</div>`;
   }
   const hit = y.months.filter((m) => m.known && m.hit).length;
   const known = y.months.filter((m) => m.known).length;
   return `<div class="card">
     <h2 class="card-head"><span>Місяць за місяцем</span>
-      <span class="sub-xs">${known ? `${hit} з ${known} за планом` : "цілей не було"}</span></h2>
+      <span class="sub-xs">${known ? `вистачило ${hit} з ${known}` : "чи вистачало, невідомо"}</span></h2>
     ${opsGrid({
     cols: [
       { key: "month", label: "Місяць", cell: (m) => esc(monthYear(m.month + "-01")) },
-      { key: "contrib", label: "Внесено", num: true, cell: (m) => fmtUAH(m.contributed_uah) },
-      { key: "target", label: "Ціль", num: true, prio: 3,
-        cell: (m) => (m.known ? fmtUAH(m.target_uah) : "—") },
+      { key: "own", label: "Внесено", num: true, prio: 3, cell: (m) => fmtUAH(m.own_uah) },
+      { key: "contrib", label: "В інструменти", num: true, cell: (m) => fmtUAH(m.contributed_uah) },
+      // Нуль — теж відповідь: мета вже збиралась сама. Прочерк — не записано.
+      { key: "need", label: "Треба", num: true, prio: 3,
+        cell: (m) => (m.need_uah || m.known ? `${fmtUAH(m.need_uah || 0)}${star(m)}` : "—") },
       { key: "income", label: "Дохід", num: true, prio: 3, cell: (m) => fmtUAH(m.income_uah) },
-      { key: "hit", label: "За планом", cell: (m) => (!m.known ? "невідомо" : m.hit ? "так" : "повз") },
+      { key: "hit", label: "Вистачило на мету", cell: verdict },
     ],
     rows: y.months,
-    caption: "Місяці року: внесено, ціль того місяця, дохід, чи виконано план",
-  })}</div>`;
+    caption: "Місяці року: внесено, з них в інструменти, скільки було треба на мету, дохід, чи вистачило",
+  })}
+    ${y.months.some((m) => m.gap_only) ? `<div class="sub-xs">* Тоді записувалось лише, скільки
+      бракувало понад план, — треба було більше. Внесено менше й за це — «ні», більше — «невідомо».</div>` : ""}</div>`;
 }
 
 /** Річний податок — із /api/tax, готовими рядками. */

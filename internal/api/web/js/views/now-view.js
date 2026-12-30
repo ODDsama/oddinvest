@@ -14,7 +14,7 @@ import {
   uah2 as fmtUAH, signedUAH2 } from "../format.js";
 import { tile, progressBar } from "../components.js";
 import { routeFor } from "../routes.js";
-import { CONTRIB, contribTriad, shareOfNeed, toGoalText } from "../contrib.js";
+import { CONTRIB, contribTriad, toGoalText } from "../contrib.js";
 import { openEdit } from "../forms.js";
 import { wireRefs, wireSuggest } from "../refs.js";
 import { lotFields, lotBody, lotOpen } from "./bonds.js";
@@ -150,21 +150,20 @@ function nearestPlanEvent(doc, todayIso) {
 // щойно план перекривав ціль — гасла в «—», хоч ціль стояла й місяць
 // тривав.
 //
-// Ціна: month_progress_pct рахує бекенд саме проти month_target_uah, тож
-// відсоток тут рахуємо самі. Обидва поля лишаються в документі байт у
-// байт — їх жорстко читає інтеграція Home Assistant.
+// Чисельник — внесене В ІНСТРУМЕНТИ: резерв і цілі до мети не ведуть. Відсоток
+// (month_progress_pct) рахує бекенд, і це те саме число, що в «Місяці», «Році» й
+// у датчику Home Assistant.
 /** Плитка місяця. Експортована заради «Огляду»: там стоїть та сама
  *  плитка з тим самим числом, і друга її копія розійшлася б із цією при
  *  першій же правці знаменника — рівно та підміна, від якої існує
  *  contrib.js. */
 export function monthTile(ctx, s) {
   const t = contribTriad(ctx);
-  const done = s.month_deposited_uah === undefined ? s.month_invested_uah : s.month_deposited_uah;
   const doneLabel = s.month_deposited_uah === undefined
     ? `вкладено ${fmtUAH(s.month_invested_uah)}` // старий бекенд рахував купівлі
     : `внесено ${fmtUAH(s.month_deposited_uah)}`;
   const mp = s.month_plan;
-  // РОЗКЛАД ВНЕСЕНОГО, а не пара валових чисел. «Внесено» тут — рахунки
+  // РОЗКЛАД ВНЕСЕНОГО, а не пара валових чисел. «Внесено» тут — інструменти
   // РАЗОМ із подушкою й цілями (state_month.go), і без розкладу зняття з
   // матраца читалось би як загадковий мінус.
   //
@@ -178,12 +177,15 @@ export function monthTile(ctx, s) {
   // Тепер один рядок в ідіомі «Періоду», щоб два екрани читались
   // однаково, і обидва числа приходять з бекенда: рахувати їх у браузері
   // означало б друге означення того, що там уже є (CLAUDE.md §5).
+  //
+  // Стоїть одразу під «внесено», перед метою: її відсоток міряє саме другу
+  // половину цього рядка.
   const outside = s.month_outside_uah || 0;
-  const extra = `${outside
+  const split = outside
     ? `<div class="sub-xs">з них ${signedUAH2(outside)} у резерв і цілі, ${
-      fmtUAH(s.month_contributed_uah || 0)} на рахунки</div>` : ""}
-    ${s.month_invested_uah > 0
-    ? `<div class="sub">куплено паперів на ${fmtUAH(s.month_invested_uah)}</div>` : ""}`;
+      fmtUAH(s.month_contributed_uah || 0)} в інструменти</div>` : "";
+  const bought = s.month_invested_uah > 0
+    ? `<div class="sub">куплено паперів на ${fmtUAH(s.month_invested_uah)}</div>` : "";
 
   // ГОЛОВНЕ ЧИСЛО ПЛИТКИ — ПОКРИТТЯ ПЛАНУ МІСЯЦЯ, коли план є.
   //
@@ -198,6 +200,17 @@ export function monthTile(ctx, s) {
   // принесуть джерела доходу, ціль — скільки треба, щоб дійти куди хочеш.
   // Злити їх в один прогрес означало б повторити ту саму підміну, від якої
   // існує contrib.js.
+  //
+  // Без відсотка рядок мети там, де він докоряв би ні за що: вносити вже не
+  // треба, або план сам виводить на мету (тоді місяць міряється планом, а не
+  // рівним внеском).
+  const pct = s.month_progress_pct || 0;
+  const goalText = t.reached ? "на мету вносити вже не треба: вона збереться й без нових внесків"
+    : !t.hasGoal ? ""
+      : t.gap > 0 ? `на мету треба ${fmtUAH(t.need)}/міс — в інструменти внесено ${pct}% від цього`
+        : `план сам виводить на мету (треба ${fmtUAH(t.need)}/міс)`;
+  const goalLine = goalText ? `<div class="sub-xs">${goalText}</div>` : "";
+
   // Смуга в цілі своя, і вона тонка. Доти обидва знаменники стояли на
   // екрані, але міряти оком можна було лише один: план мав смугу, ціль —
   // сухий рядок тексту. Тепер їх видно поруч, і кожна лишається у своїй
@@ -205,52 +218,38 @@ export function monthTile(ctx, s) {
   // від якої існує contrib.js.
   //
   // Смуга цілі йде ПІСЛЯ свого рядка, а не перед ним, як смуга плану:
-  // відсоток уже стоїть усередині тексту («— це 59%»), тож смуга під ним
-  // читається як ілюстрація саме до нього. Верх плитки при цьому не
-  // рухається — головне число там і далі про план.
+  // відсоток уже стоїть усередині тексту, тож смуга під ним читається як
+  // ілюстрація саме до нього. Верх плитки при цьому не рухається — головне
+  // число там і далі про план.
   //
   // Колір — --oi-series-neutral, той самий сіро-нейтральний, яким лінія
   // цілі малюється на графіках. Акцентний брати не можна: дві сині смуги
   // одна під одною злились би; --oi-series-plan теж ні — це колір ПЛАНУ.
-  const goalBar = (share) =>
-    progressBar(share, { color: "var(--oi-series-neutral)", cls: "slim" });
+  const goalBar = t.gap > 0
+    ? progressBar(pct, { color: "var(--oi-series-neutral)", cls: "slim" }) : "";
 
   if (mp && mp.plan_uah > 0) {
     const cov = mp.covered_pct || 0;
-    const goalShare = shareOfNeed(done, t.need) || 0;
-    const goalLine = t.hasGoal
-      ? `<div class="sub-xs">мета вимагає ${fmtUAH(t.need)}/міс — це ${
-        Math.round(goalShare)}%</div>
-         ${goalBar(goalShare)}`
-      : "";
     return tile("Цей місяць", `${Math.round(cov)}%`,
       `${progressBar(cov)}
        <div class="sub">${doneLabel} з ${fmtUAH(mp.plan_uah)} за планом місяця${mp.left_uah > 0
     ? ` · <span class="t-warn">ще закинути ${fmtUAH(mp.left_uah)}</span>`
     : ` · <span class="t-ok">закинуто все</span>`}</div>
-       ${goalLine}${extra}`);
+       ${split}${goalLine}${goalBar}${bought}`);
   }
 
   // Далі знаменник рівно один, тож і смуга одна — другої тут не з чого
   // будувати.
   if (t.hasGoal) {
-    const share = shareOfNeed(done, t.need) || 0;
-    return tile("Цей місяць", `${Math.round(share)}%`,
-      `${progressBar(share)}
-       <div class="sub">${doneLabel} з ${fmtUAH(t.need)}${
+    return tile("Цей місяць", `${pct}%`,
+      `${progressBar(pct)}
+       <div class="sub">${doneLabel}${
   t.hasPlan ? ` · ${CONTRIB.plan.label.toLowerCase()} дає ${fmtUAH(t.plan)}` : ""}</div>
-       ${extra}`);
+       ${split}${goalLine}${bought}`);
   }
-  // Без цілі «треба» не існує — лишається стара пара з бекенда.
-  if (s.month_target_uah > 0) {
-    return tile("Цей місяць", `${s.month_progress_pct || 0}%`,
-      `${progressBar(s.month_progress_pct || 0)}
-       <div class="sub">${doneLabel} з ${fmtUAH(s.month_target_uah)}</div>
-       ${extra}`);
-  }
-  // Ні цілі, ні плану доходу — міряти нема від чого взагалі.
+  // Ні «треба», ні плану доходу — міряти нема від чого взагалі.
   return tile("Цей місяць", "—",
-    `<div class="sub">задай мету капіталу й дедлайн — план порахується сам</div>`);
+    goalLine || `<div class="sub">задай мету капіталу й дедлайн — порахується, скільки треба на місяць</div>`);
 }
 
 // Друга половина плитки: чи є план, чи вистачає його на ціль, і якщо ні

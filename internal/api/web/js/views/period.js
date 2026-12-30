@@ -73,6 +73,19 @@ function headHTML(month) {
     <span class="seg">${months.map(btn).join("")}</span></h2>`;
 }
 
+/** Внесене проти «Треба» того місяця, реченням. Без відсотка — де він нічого
+ *  не каже: «Треба» не записано, вносити вже не було потреби, або план сам
+ *  виводив на мету, хоч рівного внеску місяць і не дав. */
+function needText(p) {
+  const n = p.need;
+  if (!n) return esc(p.need_note || "");
+  const need = `${fmtUAH(n.need_uah)}/міс`;
+  if (n.gap_only) return `тоді до мети бракувало понад план ${need}; скільки треба всього, ще не записувалось`;
+  if (!n.need_uah) return "вносити на мету вже не було потреби";
+  if (n.plan_enough && n.done_pct < 100) return `план тоді сам виводив на мету (треба ${need})`;
+  return `в інструменти — ${n.done_pct}% від потрібного на мету: ${need}`;
+}
+
 /** Плитки: чим місяць закінчився і що його зрушило. */
 function tilesHTML(p) {
   const cap = (p.structure && p.structure.rows || []).find((r) => r.key === "capital");
@@ -86,13 +99,13 @@ function tilesHTML(p) {
     : tile("Капітал на кінець", "—", "<div class=\"sub\">знімків за цей місяць немає</div>")}
     ${tile("Надійшло доходу", fmtUAH(p.money.income_uah), principal + idle)}
     ${tile("Внесено своїх", fmtUAH(p.money.own_uah != null ? p.money.own_uah : p.money.contributed_uah),
-    (p.plan ? `<div class="sub">${pct(p.plan.done_pct, 0)} від цілі ${fmtUAH(p.plan.target_uah)}</div>`
-      : `<div class="sub">${esc(p.plan_note || "")}</div>`)
     // Подушка й цілі — тим самим рядком, що на «Огляді»: без нього місяць,
-    // у якому гроші пішли в матрац, а не в папери, читався б як зрив.
-    + (p.money.outside_uah
+    // у якому гроші пішли в матрац, а не в папери, читався б як зрив. І стоїть
+    // він ПЕРЕД відсотком, бо той міряє саме другу його половину.
+    (p.money.outside_uah
       ? `<div class="sub">з них ${signed(p.money.outside_uah)} у резерв і цілі, ${
-        signed(p.money.contributed_uah)} в інструменти</div>` : ""))}
+        signed(p.money.contributed_uah)} в інструменти</div>` : "")
+    + `<div class="sub">${needText(p)}</div>`)}
   </div>`;
 }
 
