@@ -41,6 +41,51 @@ func TestDeleteFundConversionLegRemovesBoth(t *testing.T) {
 	}
 }
 
+// Номер видаленого вкладу дістається наступному, а позначка «Отримано» й
+// «приховано» — ні: інакше новий вклад одразу вважався б погашеним.
+func TestDeletedDepositLeavesNoMarks(t *testing.T) {
+	st, ctx := openTest(t), t.Context()
+	const due = "2026-09-01"
+	add := func(bank string) string {
+		t.Helper()
+		id, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: bank, Currency: "UAH", Principal: 10_000_00,
+			OpenDate: "2026-06-01", MaturityDate: due, Payout: domain.PayoutEnd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return domain.Deposit{ID: id}.SyntheticISIN()
+	}
+	mark := func(key string) {
+		t.Helper()
+		if err := st.SetPaymentStatus(ctx, key, due, domain.StatusReceived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := add("nord"), add("ПРУТ")
+	mark(first)
+	mark(second)
+	if err := st.SetHiddenRows(ctx, []string{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteTermDeposit(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if again := add("КаштанБанк"); again != second {
+		t.Fatalf("новий вклад дістав %s, а не звільнений %s: перевіряти нічого", again, second)
+	}
+	marks, err := st.PaymentStatuses(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden, err := st.HiddenRows(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(marks) != 1 || marks[first+"|"+due] == "" || len(hidden) != 1 || hidden[0] != first {
+		t.Errorf("позначки %v, приховане %v — мали лишитись лише в %s", marks, hidden, first)
+	}
+}
+
 // Зняття-позику з поверненнями можна видалити: повернення лишаються
 // звичайними поповненнями подушки, без висячого loan_id.
 func TestDeleteReserveLoanOpWithRepayments(t *testing.T) {

@@ -1545,6 +1545,15 @@ func (s *Store) DeleteTermDeposit(ctx context.Context, id int64) error {
 		`DELETE FROM deposit_topups WHERE deposit_id=? AND portfolio_id=?`, id, s.pid); err != nil {
 		return err
 	}
+	// Позначки прив'язані до номера текстом, а SQLite видасть цей номер
+	// наступному вкладу: той народився б уже отриманим або прихованим.
+	key := domain.Deposit{ID: id}.SyntheticISIN()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM payment_status WHERE isin=? AND portfolio_id=?`, key, s.pid); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM hidden_rows WHERE row_id=? AND portfolio_id=?`, key, s.pid); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM term_deposits WHERE id=? AND portfolio_id=?`, id, s.pid)
 	if err != nil {
 		return err
