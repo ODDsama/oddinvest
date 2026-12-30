@@ -2465,12 +2465,13 @@ type ProjectionRow struct {
 	Years        int   `json:"years"`
 	Contributed  Money `json:"contributed"`   // внесено без %, грн-екв.
 	WithReinvest Money `json:"with_reinvest"` // з реінвестом за ПЛАНОМ, грн-екв.
-	// WithReinvestActual — те саме, але за фактичним темпом поповнень.
+	// WithReinvestActual — те саме, але за тим, скільки справді йде в папери
+	// (ActualInvestMonthlyUAH).
 	WithReinvestActual Money `json:"with_reinvest_actual,omitzero"`
 	// IncomeMonthly — скільки капітал приноситиме ЩОМІСЯЦЯ на цьому
 	// горизонті, у сьогоднішніх гривнях: купонний потік, який можна
 	// забирати, не проїдаючи тіло. IncomeMonthlyActual — те саме за
-	// фактичним темпом поповнень.
+	// фактичним темпом у папери.
 	IncomeMonthly       Money `json:"income_monthly,omitzero"`
 	IncomeMonthlyActual Money `json:"income_monthly_actual,omitzero"`
 }
