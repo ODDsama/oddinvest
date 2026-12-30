@@ -153,11 +153,13 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 			continue
 		}
 		closeM := domain.NPFAccessMonths(acc, today)
-		if closeM < 1 {
-			continue
-		}
 		rate, _ := domain.NPFOwnRatePct(acc,
 			domain.NPFNavPoints(src.npfNav, src.npfOps, acc.ID), today)
+		if closeM < 1 {
+			// Місяць доступу вже настав: рости нема коли, віддають те, що є. Сам
+			// день виплати при цьому ще може бути попереду, а за ним і решта графіка.
+			closeM, rate = 1, 0
+		}
 		total := domain.AccumCloseValue(domain.Accum{
 			Value0: float64(p.Value()) / 100, Cost0: float64(p.Cost) / 100,
 			RatePct: rate, CloseM: closeM, TaxPct: float64(acc.IncomeTaxBP) / 100,
@@ -166,8 +168,11 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 		if total <= 0 {
 			continue
 		}
-		cashflow = append(cashflow, domain.NPFPayoutSchedule(acc,
-			int64(math.Round(total*100)), today.AddMonths(fundMonths))...)
+		for _, cf := range domain.NPFPayoutSchedule(acc, int64(math.Round(total*100)), today.AddMonths(fundMonths)) {
+			if !cf.Date.Before(today) {
+				cashflow = append(cashflow, cf)
+			}
+		}
 	}
 
 	// next_payment бере перший потік, драбина йде по роках — обидва

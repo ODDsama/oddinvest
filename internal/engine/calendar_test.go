@@ -137,3 +137,61 @@ func TestCalendarKeepsInterestPaidBeforeClose(t *testing.T) {
 		t.Errorf("за 60 днів %d рядків, чекали %d", len(got), len(late))
 	}
 }
+
+// Пенсійна виплата стоїть у календарі до свого дня включно, а щомісячні йдуть
+// далі. Різницею місяців вона зникала б першого числа місяця, у якому має прийти,
+// — разом з усім графіком і назавжди.
+func TestCalendarKeepsPensionUntilItsDay(t *testing.T) {
+	ctx, st := t.Context(), testStore(t)
+	for _, a := range []struct {
+		acc   domain.NPFAccount
+		value int64
+	}{
+		{domain.NPFAccount{Name: "Рік", AccessDate: "2027-03-31", PayoutYears: 1}, 120_000_00},
+		{domain.NPFAccount{Name: "Разом", AccessDate: "2027-05-20"}, 50_000_00},
+	} {
+		a.acc.Currency, a.acc.IncomeTaxBP = money.UAH, 1000
+		id, err := st.AddNPFAccount(ctx, a.acc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddNPFOp(ctx, domain.NPFOp{NPFID: id, Date: "2026-07-01", Units: a.value * 10_000, Amount: a.value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		today, monthly domain.Date
+		left           int
+		lump           bool
+	}{
+		{"2027-02-26", "2027-03-31", 11, true}, // обрій — рік, дванадцята ще за ним
+		{"2027-03-01", "2027-03-31", 12, true},
+		{"2027-03-31", "2027-03-31", 12, true},
+		{"2027-04-01", "2027-04-30", 11, true},
+		{"2027-05-20", "2027-05-31", 10, true},
+		{"2027-05-21", "2027-05-31", 10, false},
+		{"2028-02-29", "2028-02-29", 1, false},
+		{"2028-03-01", "", 0, false},
+	} {
+		items, err := New(st, testLogger()).Calendar(ctx, "2026-01-01", c.today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var monthly []domain.Date
+		lump := false
+		for _, it := range items {
+			want := int64(9_000_00) // (120 000 − 10 %) / 12
+			if it.Type == domain.PayRedemption {
+				lump, want = it.Date == "2027-05-20", 45_000_00
+			} else {
+				monthly = append(monthly, it.Date)
+			}
+			if it.Amount.Amount() != want {
+				t.Errorf("%s: %s %s — %d, чекали %d", c.today, it.Date, it.ISIN, it.Amount.Amount(), want)
+			}
+		}
+		if len(monthly) != c.left || c.left > 0 && monthly[0] != c.monthly || lump != c.lump {
+			t.Errorf("%s: щомісячні %v, разова %v", c.today, monthly, lump)
+		}
+	}
+}
