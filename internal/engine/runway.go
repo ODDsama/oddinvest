@@ -18,9 +18,11 @@
 //     (податок з доходу, накопичувальні останні). Купони, погашення й
 //     дивіденди приходять самі й витрачаються раніше за все це.
 //
-//  3. Облігації НЕ продаються. Єдина ціна, яку застосунок знає, — та, за якою
-//     брокер їх ПРОДАЄ (store.Quote), а не викуповує. Скільки номіналу
-//     лишилось, сказано окремо.
+//  3. Головний строк — БЕЗ продажу облігацій: ціна викупу лише оцінка
+//     (needBonds), та й продають їх, коли іншого вже немає. Що дав би продаж,
+//     каже другий прохід тієї самої черги з паперами в кінці. Їхня ціна, на
+//     відміну від решти черги, рухається за місяцями: виплачений купон із неї
+//     виходить, інакше ті самі гроші рахувались би і в ціні, і у виплатах.
 //
 //  4. Усе в СЬОГОДНІШНІХ цінах і за сьогоднішнім курсом. Звідси й обрій у три
 //     роки: далі це припущення перестає бути дрібницею, і відповідає вже
@@ -74,10 +76,12 @@ type RunwayStep struct {
 	// Matured — вклад погасився сам раніше, ніж до нього дійшла черга.
 	Matured bool `json:"matured,omitempty"`
 
-	// key — ISIN потоків цього місця в календарі.
-	key  string
-	left float64
-	net  float64
+	// key — ISIN потоків цього місця в календарі; net — скільки дадуть за все
+	// місце, share — яку його частку ще не забрано. worth — net на кінець
+	// кожного місяця; порожньо — ціна стоїть сьогоднішня.
+	key        string
+	net, share float64
+	worth      []float64
 }
 
 // RunwayRow — один місяць.
@@ -136,9 +140,13 @@ type RunwayDoc struct {
 	Rows    []RunwayRow     `json:"rows"`
 	Tighter []RunwayTighter `json:"tighter"`
 
-	// Що лишається поза чергою на кінець розрахунку: номінал облігацій,
-	// безвідкличні вклади, пенсійні рахунки.
-	BondsUAH  state.Money `json:"bonds_uah,omitzero"`
+	// BondsUAH — скільки дали б за облігації, якби їх продати, коли решта
+	// скінчиться; BondsMonths і BondsCapped — строк разом із ними.
+	BondsUAH    state.Money `json:"bonds_uah,omitzero"`
+	BondsMonths int         `json:"bonds_months"`
+	BondsCapped bool        `json:"bonds_capped"`
+
+	// Чого не дістати й тоді: безвідкличні вклади, пенсійні рахунки.
 	LockedUAH state.Money `json:"locked_uah,omitzero"`
 	NPFUAH    state.Money `json:"npf_uah,omitzero"`
 }
@@ -150,7 +158,11 @@ func (e *Engine) Runway(ctx context.Context, now time.Time, lost int64) (*Runway
 	if err != nil {
 		return nil, err
 	}
-	return buildRunway(src, today, lost)
+	market, err := e.needMarket(ctx, src, today, nil)
+	if err != nil {
+		return nil, err
+	}
+	return buildRunway(src, market, today, lost)
 }
 
 // runwayFlow — одна майбутня виплата, грн: скільки ляже на рахунок і на скільки
@@ -169,7 +181,7 @@ type runwayInput struct {
 	income, debt, planned [runwayMonths]float64
 }
 
-func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error) {
+func buildRunway(src *sources, market needMarket, today domain.Date, lost int64) (*RunwayDoc, error) {
 	out := &RunwayDoc{Incomes: []RunwayIncome{}, Steps: []RunwayStep{},
 		Rows: []RunwayRow{}, Tighter: []RunwayTighter{}}
 	in := runwayInput{matures: map[string]int{}}
@@ -292,14 +304,19 @@ func buildRunway(src *sources, today domain.Date, lost int64) (*RunwayDoc, error
 
 	// Решта — станом на кінець розрахунку: те, що гаситься раніше, уже
 	// витрачено.
-	end := monthStart(today, min(out.Months+1, runwayMonths)+1)
-	bonds := 0.0
-	for _, l := range hold.Lots {
-		if l.Remaining > 0 && !l.Matured && l.Known && !l.Bond.Maturity.Before(end) {
-			bonds += runwayUAH(src.rates, domain.MinorForQty(l.Bond.Worth(today), l.Remaining, l.ISIN), l.Bond.Nominal.Currency().Code)
-		}
+	last := min(out.Months, runwayMonths-1)
+	papers, err := runwayBonds(src, market, hold, arrived, today)
+	if err != nil {
+		return nil, err
 	}
-	locked, npf := lockedMoney(src, today, end)
+	bonds := 0.0
+	for _, s := range papers {
+		bonds += s.worth[last]
+	}
+	in.steps = append(in.steps, papers...)
+	_, _, out.BondsMonths = in.walk(today, spend)
+	out.BondsCapped = out.BondsMonths == runwayMonths
+	locked, npf := lockedMoney(src, today, monthStart(today, last+2))
 	out.BondsUAH, out.LockedUAH, out.NPFUAH = state.Major(bonds, money.UAH),
 		state.Major(locked, money.UAH), state.Major(npf, money.UAH)
 	return out, nil
@@ -435,6 +452,30 @@ func runwaySteps(src *sources, hold domain.Holdings, arrived func(string, domain
 	return out, nil
 }
 
+// runwayBonds — облігації портфеля кроками тієї самої черги. Крок — папір, хоч
+// у скількох брокерів він лежить: виплати в календарі теж за папером.
+func runwayBonds(src *sources, market needMarket, hold domain.Holdings,
+	arrived func(string, domain.Date) bool, today domain.Date) ([]RunwayStep, error) {
+	var out []RunwayStep
+	for m := range runwayMonths {
+		end := monthStart(today, m+2).AddDays(-1)
+		rows, err := needBonds(src, market, hold, func(isin string, d domain.Date) bool {
+			return !d.After(end) || arrived(isin, d)
+		}, end)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			i := slices.IndexFunc(out, func(s RunwayStep) bool { return s.key == r.Name })
+			if i < 0 {
+				i, out = len(out), append(out, RunwayStep{key: r.Name, worth: make([]float64, runwayMonths)})
+			}
+			out[i].worth[m] += r.net
+		}
+	}
+	return out, nil
+}
+
 // walk проходить місяць за місяцем, доки вистачає. Повертає чергу з датами,
 // рядки (останній — непокритий, якщо такий є) і кількість покритих місяців.
 func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []RunwayRow, int) {
@@ -442,7 +483,7 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 	copy(steps, in.steps)
 	byKey := map[string]*RunwayStep{}
 	for i := range steps {
-		steps[i].left = steps[i].net
+		steps[i].share = 1
 		if steps[i].key != "" {
 			byKey[steps[i].key] = &steps[i]
 		}
@@ -451,19 +492,24 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 	pot := 0.0 // виплати й залишки, які ще не витрачено
 	for m := range runwayMonths {
 		month := MonthKeyAt(today, m+1)
+		for i := range steps {
+			if w := steps[i].worth; w != nil {
+				steps[i].net = w[m]
+			}
+		}
 		payouts := 0.0
 		for _, f := range in.flows[m] {
 			k := 1.0
 			if s := byKey[f.key]; s != nil {
 				// Продане й розірване більше не платить і не докуповує.
-				k = s.left / s.net
-				s.left, s.net = s.left+f.rebought*k, s.net+f.rebought
+				k = s.share
+				s.net += f.rebought
 			}
 			payouts += f.uah * k
 		}
 		for key, mm := range in.matures {
-			if s := byKey[key]; mm == m && s != nil && s.left > 0 {
-				s.left, s.Matured, s.To = 0, true, month
+			if s := byKey[key]; mm == m && s != nil && s.share > 0 {
+				s.share, s.Matured, s.To = 0, true, month
 			}
 		}
 		need := spend + in.debt[m] + in.planned[m]
@@ -476,14 +522,15 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 			if miss < 0.005 {
 				break
 			}
-			if s.left < 0.005 {
+			left := s.share * s.net
+			if left < 0.005 {
 				continue
 			}
-			got := math.Min(miss, s.left)
+			got := math.Min(miss, left)
 			if s.Kind == "deposit" {
-				got = s.left // вклад розривають цілком
+				got = left // вклад розривають цілком
 			}
-			s.left -= got
+			s.share = (left - got) / s.net
 			s.To = month
 			if s.From == "" {
 				s.From = month
@@ -501,7 +548,7 @@ func (in *runwayInput) walk(today domain.Date, spend float64) ([]RunwayStep, []R
 		pot = math.Max(0, pot-need)
 		left := pot
 		for _, s := range steps {
-			left += s.left
+			left += s.share * s.net
 		}
 		row.LeftUAH = state.Major(left, money.UAH)
 		if short >= 0.005 {

@@ -155,8 +155,8 @@ func TestRunway(t *testing.T) {
 	if doc.Months != 8 || doc.Capped || doc.ShortMonth != "2027-09" {
 		t.Errorf("вистачить на %d до %s", doc.Months, doc.ShortMonth)
 	}
-	if doc.BondsUAH.Major() != 0 {
-		t.Errorf("папір погасився в березні, а лишок %v", doc.BondsUAH)
+	if doc.BondsUAH.Major() != 0 || doc.BondsMonths != doc.Months {
+		t.Errorf("папір погасився в березні, а продавати ще є що: %v, вистачить на %d", doc.BondsUAH, doc.BondsMonths)
 	}
 	if doc.Tighter[1].Months <= doc.Tighter[0].Months || doc.Tighter[0].Months <= doc.Months {
 		t.Errorf("менші витрати мусять тягнутись довше: %+v", doc.Tighter)
@@ -174,6 +174,68 @@ func TestRunway(t *testing.T) {
 	if _, err = e.Runway(ctx, now, a+b+100); !errors.Is(err, ErrRunwayIncome) {
 		t.Errorf("невідоме джерело: %v", err)
 	}
+}
+
+// Папір у черзі, порахований руками: ціна щомісяця інша, купон із неї вийшов,
+// продана частка більше не платить, а погашений не вартий нічого.
+func TestRunwayWalkBonds(t *testing.T) {
+	worth := make([]float64, runwayMonths)
+	copy(worth, []float64{20_000, 19_000, 19_200})
+	in := runwayInput{steps: []RunwayStep{{Kind: "reserve", net: 15_000}, {key: "UA1", worth: worth}}}
+	in.flows[1] = []runwayFlow{{key: "UA1", uah: 1_000}}
+	in.flows[3] = []runwayFlow{{key: "UA1", uah: 20_000}}
+	_, rows, n := in.walk("2026-12-17", 10_000)
+	if n != 3 || len(rows) != 4 {
+		t.Fatalf("покрито %d, рядків %d; чекали 3 і 4", n, len(rows))
+	}
+	for i, w := range []struct{ payouts, taken, left float64 }{
+		{0, 10_000, 25_000},
+		{1_000, 9_000, 15_000}, // 5 000 резерву й 4 000 із 19 000 паперу
+		{0, 10_000, 5_157.89},  // 15/19 паперу за новою ціною — 15 157,89
+		{5_372.81, 0, 0},       // решта частки гаситься: 5 157,89/19 200 від 20 000
+	} {
+		near(t, rows[i].Month+" виплати", rows[i].PayoutsUAH.Major(), w.payouts)
+		near(t, rows[i].Month+" узято", rows[i].TakenUAH.Major(), w.taken)
+		near(t, rows[i].Month+" лишилось", rows[i].LeftUAH.Major(), w.left)
+	}
+}
+
+// Облігації «якщо продати» — та сама оцінка, що в «Потрібних грошах» на той
+// самий день, і папір двох брокерів не губиться й не двоїться. Головний строк
+// від них не міняється.
+func TestRunwayWithBondsSold(t *testing.T) {
+	ctx := context.Background()
+	st, e, now, _ := needFixture(t)
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: needWeak, Qty: 5, PricePerBond: money.New(100_000, money.UAH),
+		BuyDate: "2026-12-10", Channel: "Інший"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "monthly_expenses", "25000"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := e.Runway(ctx, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 15 000 готівки проти 25 000 на місяць; з 45 паперами по тисячі разом
+	// близько 60 000 — це два місяці.
+	if doc.Months != 0 || doc.BondsMonths != 2 || doc.BondsCapped {
+		t.Errorf("вистачить на %d, з облігаціями на %d — чекали 0 і 2", doc.Months, doc.BondsMonths)
+	}
+	need, err := e.Need(ctx, now, NeedQuery{Amount: 0, Currency: money.UAH, By: "2027-01-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := 0.0
+	for _, r := range need.Rows {
+		if r.Kind == "bond" {
+			sum += r.HaveUAH.Major()
+		}
+	}
+	if sum < 44_000 {
+		t.Fatalf("папери коштують %.2f — тест нічого не перевіряє", sum)
+	}
+	near(t, "якщо продати", doc.BondsUAH.Major(), sum)
 }
 
 // Фонд, що сам докуповує сертифікати, порахований руками: 100 шт. по 12 ₴,
