@@ -251,7 +251,7 @@ export function bindCatalog(ctx, card, path, question = (name) => `Видали�
     // Порожня назва не зберігається: у довіднику вона єдиний спосіб
     // упізнати запис, і безіменний рядок неможливо ані знайти, ані
     // виправити назад.
-    guard: (values) => !!String(values.name || "").trim(),
+    guard: (values) => (values.name ? "" : "назва не може бути порожньою"),
   });
   card.querySelectorAll("[data-cat]").forEach((row) => {
     const name = row.querySelector(".cat-name");

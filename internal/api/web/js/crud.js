@@ -143,7 +143,8 @@ export function wireCrud(ctx, main, spec) {
  *
  *  extra(row) дописує в тіло те, чого в полях немає: бекенд часткового
  *  оновлення не знає, і надіслати саму кількість означало б обнулити ціну.
- *  guard(values) може заборонити запис — порожня назва в довіднику. */
+ *  guard(values) може заборонити запис: повертає причину — порожня назва в
+ *  довіднику — або порожній рядок. */
 export function inlineEdit(ctx, root, {
   rows, fields: fieldSel, path, extra = null, guard = null, msg = "Збережено",
 }) {
@@ -173,7 +174,8 @@ export function inlineEdit(ctx, root, {
         }
         values[f.dataset.field] = f.dataset.num ? Number(v) : v;
       }
-      if (guard && !guard(values)) return;
+      const why = guard ? guard(values) : "";
+      if (why) { ctx.toast("Не збережено: " + why, false); return; }
       // Позначку «збережено» ставимо ПІСЛЯ перевірок, але ДО запиту: інакше
       // blur, який приходить одразу за Enter, відправив би те саме вдруге.
       // Не записалось — знімаємо: введене ще на екрані, і наступний Enter

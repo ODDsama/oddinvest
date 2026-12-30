@@ -87,7 +87,7 @@ export async function portfolios(ctx, main) {
   inlineEdit(ctx, card, {
     rows: "[data-pf]", fields: ".cat-f",
     path: (row) => `portfolios/${row.dataset.pf}`,
-    guard: (values) => !!String(values.name || "").trim(),
+    guard: (values) => (values.name ? "" : "назва не може бути порожньою"),
     msg: "Назву збережено",
   });
   card.querySelectorAll("[data-pfopen]").forEach((b) => {

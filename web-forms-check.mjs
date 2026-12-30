@@ -17,6 +17,7 @@ import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
+import { bindCatalog } from "./internal/api/web/js/views/settings-view.js";
 
 const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
@@ -163,6 +164,14 @@ const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) =
   reply = { status: 400 };
   await price.enter("90");
   same("рядок після відмови", `${price.value}, запитів ${sent.length}, тостів ${toasts.length}`, "90, запитів 2, тостів 1");
+}
+{
+  const name = new Field("name", "nord"), sent = [], toasts = [];
+  bindCatalog(ctxOf({}, { api: async (m, path) => sent.push(path), toast: (t, ok) => toasts.push(`${ok}: ${t}`) }),
+    { querySelectorAll: () => [rowOf(name)] }, "brokers");
+  await name.enter(" ");
+  same("стерта назва: запити", sent.join(), "");
+  same("стерта назва: тост", toasts[0], "false: Не збережено: назва не може бути порожньою");
 }
 
 // --- підписи ---
