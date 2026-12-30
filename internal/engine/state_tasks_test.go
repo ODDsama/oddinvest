@@ -842,6 +842,45 @@ func TestRolloverTasksOpenNewDeposit(t *testing.T) {
 	}
 }
 
+// Вклад відмітили «Отримано» раніше за строк: гроші вже лежать готівкою, і
+// кличе до них одна задача. «Перевклади, коли погаситься» поруч із «погашено,
+// лежить» казала б про ті самі гроші протилежне.
+func TestEarlyMaturedDepositHasOneTask(t *testing.T) {
+	today := domain.Date("2026-09-21")
+	dep := func(id int64) domain.Deposit {
+		return domain.Deposit{ID: id, Bank: "ПРУТ", Currency: money.UAH, Principal: 100_000_00, RateBP: 1500,
+			OpenDate: "2025-09-30", MaturityDate: "2026-09-30", Payout: domain.PayoutEnd, TaxBP: domain.TaxBPByLaw}
+	}
+	own, reserve, goal := dep(1), dep(2), dep(3)
+	reserve.IsReserve, goal.GoalID = true, 7
+	doc := &state.Doc{
+		NominalUAHEq: state.Major(10_000, money.UAH),
+		Reserve:      &state.Reserve{},
+		Goals:        []state.Goal{{ID: 7, Name: "Авто"}},
+	}
+	src := &sources{termDeposits: []domain.Deposit{own, reserve, goal}}
+	ids := func() []string {
+		var out []string
+		for _, x := range buildTasks(doc, nil, src, today) {
+			if x.ID == "dep-maturing" || strings.Contains(x.ID, "-rung-") || strings.HasPrefix(x.ID, "earmark-matured") {
+				out = append(out, x.ID)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := ids(), []string{"dep-maturing", "goal-rung-deposit:3", "reserve-rung-deposit:2"}; !slices.Equal(got, want) {
+		t.Errorf("до позначки %v, чекали %v", got, want)
+	}
+	src.statuses = map[string]string{}
+	for _, d := range src.termDeposits {
+		src.statuses[d.SyntheticISIN()+"|"+string(d.MaturityDate)] = domain.StatusReceived
+	}
+	if got, want := ids(), []string{"earmark-matured:goal-7:ПРУТ:UAH", "earmark-matured:reserve:ПРУТ:UAH"}; !slices.Equal(got, want) {
+		t.Errorf("після позначки %v, чекали %v", got, want)
+	}
+}
+
 // Порада відкрити НОВИЙ вклад і порада поповнити наявний — один вид, але
 // різні дії. Доти обидві казали «поповнити» й вели в перший-ліпший вклад:
 // новому поповнювати нічого, а наявний міг бути зовсім не той.

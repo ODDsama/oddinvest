@@ -406,9 +406,11 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	// Вікно — місяць, як і в решти задач із датою: раніше про це нема чого
 	// думати, пізніше вже пізно домовлятися з банком.
 	if doc.Reserve != nil {
-		soon := today.AddMonths(1)
+		// Погашене за позначкою раніше строку перекладати вже можна, і про це
+		// каже своя задача (earmark-matured нижче): тут воно стояло б удруге.
+		soon, arrived := today.AddMonths(1), domain.Arrived(src.statuses, today)
 		for _, dep := range src.termDeposits {
-			if !dep.IsReserve || !dep.Active(today) || dep.MaturityDate.After(soon) {
+			if !dep.IsReserve || !depositHeld(dep, arrived, today) || dep.MaturityDate.After(soon) {
 				continue
 			}
 			// Сума — в НАТИВНІЙ валюті вкладу, а не в гривні: перевкладати
@@ -477,13 +479,13 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 	// а не спільна з подушкою, бо різна дія: там драбина, тут одна ціль,
 	// і назвати її треба на імʼя.
 	if len(doc.Goals) > 0 {
-		soon := today.AddMonths(1)
+		soon, arrived := today.AddMonths(1), domain.Arrived(src.statuses, today)
 		names := map[int64]string{}
 		for i := range doc.Goals {
 			names[doc.Goals[i].ID] = doc.Goals[i].Name
 		}
 		for _, dep := range src.termDeposits {
-			if dep.GoalID == 0 || !dep.Active(today) || dep.MaturityDate.After(soon) {
+			if dep.GoalID == 0 || !depositHeld(dep, arrived, today) || dep.MaturityDate.After(soon) {
 				continue
 			}
 			name := names[dep.GoalID]
@@ -1182,12 +1184,15 @@ func overduePlannedTask(mt moneyText, src *sources, today domain.Date) (state.Ta
 func maturingDepositTask(src *sources, today domain.Date) (state.Task, bool) {
 	var best *domain.Deposit
 	bestDays := taskSoonDays + 1
+	arrived := domain.Arrived(src.statuses, today)
 	for i, d := range src.termDeposits {
 		// Вклад подушки чи цілі має власну задачу («перевкласти сходинку»),
 		// і гроші з нього на рахунок не повертаються (earmark_pool.go) — тож
 		// «тіло повернеться на рахунок» було б неправдою, а резервного вкладу
 		// серед рядків «Портфеля» немає, і посилання вело б у нікуди.
-		if d.ClosedDate != "" || d.MaturityDate == "" || d.Earmarked() {
+		//
+		// Відмічене раніше за графік уже повернулось: вирішувати «наперед» нічого.
+		if d.ClosedDate != "" || d.MaturityDate == "" || d.Earmarked() || arrived(d.SyntheticISIN(), d.MaturityDate) {
 			continue
 		}
 		days := daysBetween(today, d.MaturityDate)
