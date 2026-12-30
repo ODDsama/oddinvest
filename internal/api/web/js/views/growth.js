@@ -6,11 +6,12 @@
 // повзунком, і під ним стоїть відповідь.
 //
 // АРИФМЕТИКА ТУТ Є, І ВОНА РІВНО ОДНА: різниця двох днів того самого ряду й
-// частка від суми. Самі суми — зі знімків (GET /api/snapshots); запит на
-// кожен рух повзунка дав би те саме число із запізненням.
+// частка від суми. Самі суми — з журналів, день за днем (GET /api/snapshots?live=1,
+// поле stand): тим самим розрахунком, що «Місяць» і «Рік», тож місяць тут і там —
+// одне число. Запит на кожен рух повзунка дав би те саме із запізненням.
 
 import {
-  esc, uah0, signedUAH, pct, pp, dayMonth, monthShort,
+  esc, uah0, signedUAH, pct, pp, dayMonth, monthShort, monthYear,
 } from "../format.js";
 import { tile, empty } from "../components.js";
 import { range } from "../fields.js";
@@ -30,14 +31,12 @@ const TITLE = `Як росте ${infoBtn("growth")}`;
 // ребалансу з ціллю; у резерву й цілей частки немає, у «Частки» вони не
 // входять.
 const PARTS = [
-  // У знімках, старших за колонку купона (0063), він −1 — це «не писали».
-  { key: "bonds", name: "ОВДП", color: "var(--oi-series-nominal)",
-    of: (s) => (s.nominal_uah_eq || 0) + Math.max(0, s.accrued_uah || 0) },
-  { key: "funds", name: "Фонди", color: "var(--oi-series-funds)", of: (s) => s.funds_uah || 0 },
-  { key: "npf", name: "НПФ", color: "var(--oi-series-npf)", of: (s) => s.npf_uah || 0 },
-  { key: "deposits", name: "Вклади", color: "var(--oi-series-deposits)", of: (s) => s.deposits_uah || 0 },
-  { key: "", name: "Резерв", color: "var(--oi-series-reserve)", of: (s) => s.reserve_uah || 0 },
-  { key: "", name: "Цілі", color: "var(--oi-series-goals)", of: (s) => s.goals_uah || 0 },
+  { key: "bonds", name: "ОВДП", color: "var(--oi-series-nominal)", of: (s) => s.stand.bonds },
+  { key: "funds", name: "Фонди", color: "var(--oi-series-funds)", of: (s) => s.stand.funds },
+  { key: "npf", name: "НПФ", color: "var(--oi-series-npf)", of: (s) => s.stand.npf },
+  { key: "deposits", name: "Вклади", color: "var(--oi-series-deposits)", of: (s) => s.stand.deposits },
+  { key: "", name: "Резерв", color: "var(--oi-series-reserve)", of: (s) => s.stand.reserve },
+  { key: "", name: "Цілі", color: "var(--oi-series-goals)", of: (s) => s.stand.goals },
 ];
 const PUT = { name: "Внесено", color: "var(--oi-series-invested)" };
 const GREW = { name: "Наросло", color: "var(--oi-series-plan)" };
@@ -48,7 +47,7 @@ let from = 0; // з яким днем порівнюємо, індекс у snap
 let targets = new Map();
 let root = null;
 
-const total = (s) => PARTS.reduce((sum, p) => sum + p.of(s), 0);
+const total = (s) => s.stand.capital;
 const working = (s) => PARTS.reduce((sum, p) => sum + (p.key ? p.of(s) : 0), 0);
 const shareOf = (p, s) => (working(s) > 0 ? p.of(s) / working(s) * 100 : 0);
 const last = () => snaps[snaps.length - 1];
@@ -68,23 +67,25 @@ function series() {
   const out = parts(false).map((p) => ({ ...p, area: true, values: snaps.map(p.of) }))
     .concat({ ...PUT, dash: true, values: snaps.map((s) => s.put) });
   // Чистий капітал — лише там, де був борг: інакше лінія лежала б рівно на
-  // верху смуг. Нуль у старих рядках — «тоді не рахували».
-  if (snaps.some((s) => s.net_worth_uah && total(s) - s.net_worth_uah > 1)) {
-    out.push({ name: "Мінус борги", color: "var(--oi-series-networth)", values: snaps.map((s) => s.net_worth_uah || null) });
+  // верху смуг. Немає поля — борги того дня невідомі.
+  if (snaps.some((s) => s.stand.net_worth != null && total(s) - s.stand.net_worth > 1)) {
+    out.push({ name: "Мінус борги", color: "var(--oi-series-networth)", values: snaps.map((s) => s.stand.net_worth ?? null) });
   }
   return out;
 }
 
-/** Останній знімок кожного місяця вікна проти останнього попереднього. */
+/** Місяці вікна: вечір останнього дня проти вечора напередодні першого, як у
+ *  «Місяці». До першого запису не було нічого, тож перший місяць росте з нуля.
+ *
+ *  Лише ЦІЛІ: «рік» у грудні — січень…грудень, рівно «Рік». Шматок місяця, з якого
+ *  вікно почалось, сперечався б із «Місяцем» про той самий місяць. */
 function monthBars() {
-  const ends = new Map(snaps.map((s) => [s.date.slice(0, 7), s]));
-  const before = all[all.indexOf(snaps[0]) - 1] || snaps[0];
-  let prev = before;
-  return [...ends].map(([m, s]) => {
+  let prev = { put: 0, stand: { capital: 0 } };
+  return [...new Map(all.map((s) => [s.date.slice(0, 7), s]))].map(([m, s]) => {
     const c = change(prev, s);
     prev = s;
     return { m, ...c };
-  });
+  }).filter((b) => snaps[0] === all[0] || b.m > snaps[0].date.slice(0, 7));
 }
 
 function tipHTML(i) {
@@ -112,8 +113,9 @@ function chartHTML() {
   if (view() === "flow") {
     const bars = monthBars();
     const sum = (k) => bars.reduce((a, b) => a + b[k], 0);
+    const [since, till] = [monthYear(bars[0].m), monthYear(bars[bars.length - 1].m)];
     return `<div class="tiles flush">
-        ${tile("Капітал за вікно", signedUAH(sum("all")), "", { hero: true })}
+        ${tile("Капітал", signedUAH(sum("all")), `<div class="sub">${since === till ? till : `${since} — ${till}`}</div>`, { hero: true })}
         ${tile("З них вніс", signedUAH(sum("put")))}${tile("Наросло", signedUAH(sum("grew")))}</div>
       <div class="lg">${seriesLegend([PUT, GREW])}</div>
       <ul class="sum-list growth-flow">${[...bars].reverse().map((b) => {
@@ -184,7 +186,7 @@ function paint() {
   }
 }
 
-/** list — знімки з живою точкою (history.js), уже без порожніх днів. */
+/** list — дні від першого запису до сьогодні (loadSnaps, history.js). */
 export function drawGrowth(ctx, box, list) {
   root = box;
   all = list;
@@ -192,7 +194,7 @@ export function drawGrowth(ctx, box, list) {
     .filter((r) => r.dimension === "kind" && r.target_pct > 0).map((r) => [r.key, r.target_pct]));
   if (all.length < 2) {
     root.innerHTML = `<div class="card"><h2>${TITLE}</h2>${empty("",
-      "Крива зʼявиться, коли назбирається два дні з портфелем: знімок пишеться щоранку.")}</div>`;
+      "Крива зʼявиться наступного дня після першого запису.")}</div>`;
     return;
   }
   paint();

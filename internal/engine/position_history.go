@@ -364,6 +364,9 @@ func bondHistory(src *sources, isin string, today domain.Date) (historySource, e
 		return qty
 	}
 	coupon := func(on domain.Date) int64 {
+		if held(on) == 0 {
+			return 0 // у щоденному ряді таких днів більшість, а графік читати дорого
+		}
 		if acc, aerr := domain.EstimateAccrued(in.pays, isin, on); aerr == nil && acc != nil {
 			return acc.Amount()
 		}

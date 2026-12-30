@@ -14,6 +14,10 @@
 // РІК ПОДАТКУ. Таблиця «Року» й файл для декларації — про ту саму суму, тож і рік
 // у них мусить бути той, що вибраний на сторінці.
 //
+// ТОЙ САМИЙ МІСЯЦЬ. Стовпчик на «Як росте» і «Внесено цього місяця» під ним мусять
+// казати те саме, що «Місяць»: цілий місяць, від вечора напередодні, — і коли знімків
+// за місяць бракує.
+//
 // Файл лежить у корені репозиторію, а не поруч із модулями, з тієї ж
 // причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається в
 // бінарник директивою `//go:embed web`.
@@ -24,6 +28,8 @@ import { ladderTableHTML } from "./internal/api/web/js/views/risk.js";
 import { reserveBody } from "./internal/api/web/js/views/money-cards.js";
 import { markBody } from "./internal/api/web/js/views/debts.js";
 import { year } from "./internal/api/web/js/views/year.js";
+import { drawGrowth } from "./internal/api/web/js/views/growth.js";
+import { chartBlockHTML } from "./internal/api/web/js/views/history.js";
 
 setCurrency("USD");
 const text = ladderTableHTML({ summary: { ladder: [
@@ -76,6 +82,36 @@ if (!asked.includes("tax?year=2025") || !page.innerHTML.includes('data-tax-csv="
 // Сюди веде «…/year/tax» (routes.js): без заголовка пошук лишав би на початку «Року».
 if (!page.innerHTML.includes('id="tax"')) bad.push("податок: немає місця, куди веде адреса «…/year/tax»");
 if (!said.includes("Разом 500,00 ₴ −115,00 ₴ 385,00 ₴ 23,0%")) bad.push(`податок: немає гривневого «Разом» — ${said}`);
+
+// «Як росте»: з 20 листопада по 10 лютого щодня росте на 2 і на 1 внесено; першого дня
+// куплено на 1 000, а 1 лютого внесено ще 500. Знімки — лише за два останні дні.
+const days = [];
+for (let t = Date.UTC(2025, 10, 20), i = 0; t <= Date.UTC(2026, 1, 10); t += 864e5, i++) {
+  const date = new Date(t).toISOString().slice(0, 10), more = date >= "2026-02-01" ? 500 : 0;
+  days.push({ date, put: 1000 + i + more, stand: { capital: 1000 + 2 * i + more, bonds: 1000 + 2 * i + more,
+    funds: 0, npf: 0, deposits: 0, reserve: 0, goals: 0 },
+  ...(date >= "2026-02-09" ? { invested_uah: 1, nominal_uah_eq: 1, month_target_uah: 28 } : {}) });
+}
+const plain = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const grow = (range) => {
+  globalThis.localStorage = { getItem: (k) => ({ "oi.capital.view": "flow", "oi.capital.range": range })[k] ?? null };
+  const box = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+  drawGrowth({}, box, days);
+  return [plain(box.innerHTML), [...box.innerHTML.matchAll(/<li>.*?<\/li>/gs)].map((m) => plain(m[0]))];
+};
+for (const [range, want, sum] of [
+  // Перший місяць росте з нуля: купівля першого дня — теж внесок.
+  ["0", ["лют +510 $ +10 $", "січ 26 +31 $ +31 $", "гру +31 $ +31 $", "лис +1 010 $ +10 $"], "Капітал +1 664 $ листопад 2025 — лютий 2026"],
+  // Вікно — з 10 січня, і січень у ньому неповний: лишається лютий.
+  ["1", ["лют +510 $ +10 $"], "Капітал +520 $ лютий 2026"],
+]) {
+  const [text, bars] = grow(range);
+  if (bars.join("; ") !== want.join("; ") || !text.includes(sum)) {
+    bad.push(`«Звідки взялось», вікно ${range}: ${bars.join("; ")} | ${text.slice(0, 160)}`);
+  }
+}
+const below = plain(chartBlockHTML({ summary: {} }, days));
+if (!below.includes("Внесено цього місяця: 510,00 $")) bad.push(`внесене місяця: ${below.slice(0, 400)}`);
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);

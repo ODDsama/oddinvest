@@ -147,8 +147,9 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSnapshots — добові знімки; з live=1 ще й сьогоднішній день зі
-// стану на зараз (engine.SnapshotSeries — там і довід).
+// handleSnapshots — добові знімки; з live=1 — «Як росте»: кожен день від першого
+// запису до сьогодні, капітал із журналів у полі stand (engine.SnapshotSeries — там і
+// довід). День, за який знімка немає, колонок знімка не має: так їх і розрізняють.
 //
 // live — вибір споживача, а не поведінка за замовчуванням: без нього
 // відповідь рівно та, що в таблиці знімків, і кожен, кому потрібен саме
@@ -193,26 +194,31 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(snaps))
 	report := ""
 	for i := range snaps {
-		row := make(map[string]any, len(cols)+3)
+		row := make(map[string]any, len(cols)+4)
 		row["date"] = string(snaps[i].Date)
-		for _, c := range cols {
-			// Прогноз (0075) — не стан портфеля того дня, і ділити РРРРММ на
-			// 100 як копійки не можна. Його читає GET /api/goal-shift.
-			if strings.HasPrefix(c, store.ForecastColPrefix) {
-				continue
+		if sn := snaps[i].Snapshot; sn != nil {
+			for _, c := range cols {
+				// Прогноз (0075) — не стан портфеля того дня, і ділити РРРРММ на
+				// 100 як копійки не можна. Його читає GET /api/goal-shift.
+				if strings.HasPrefix(c, store.ForecastColPrefix) {
+					continue
+				}
+				v := store.SnapshotValue(sn, c)
+				if alt, ok := apiName[c]; ok {
+					row[alt] = float64(v) / 100
+					continue
+				}
+				row[c] = state.UAH(v)
 			}
-			v := store.SnapshotValue(&snaps[i].Snapshot, c)
-			if alt, ok := apiName[c]; ok {
-				row[alt] = float64(v) / 100
-				continue
-			}
-			row[c] = state.UAH(v)
 		}
 		// Уже у валюті звітності, тож презентер її не чіпає, — а решту
 		// перекладає в неї ж: у налаштуваннях валюта могла щойно змінитись.
 		row["put"], report = snaps[i].Put, snaps[i].Put.Currency()
 		if snaps[i].Live {
 			row["live"] = true
+		}
+		if snaps[i].Stand != nil {
+			row["stand"] = snaps[i].Stand
 		}
 		out = append(out, row)
 	}

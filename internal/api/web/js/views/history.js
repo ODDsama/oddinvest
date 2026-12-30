@@ -1,5 +1,5 @@
-// Добові знімки: внесене проти нестачі й таблиця-архів. Стоять під кривою
-// «Як росте» (growth.js), і знімки в них спільні.
+// Під кривою «Як росте» (growth.js): внесене проти нестачі й архів добових знімків.
+// Ряд у них спільний, день за днем.
 
 import { esc, curSym, plural, pct, uah2 as fmtUAH, cur2 as fmtCur } from "../format.js";
 import { infoBtn } from "../info.js";
@@ -11,9 +11,11 @@ import { pref, wirePrefs } from "../uistate.js";
 import { routeFor } from "../routes.js";
 
 
-// Знімки для кривої «Як росте»: тягнуться раз, читаються графіком і
-// таблицею під ним.
+// Записані знімки з того самого ряду: лише їх показує таблиця-архів.
 let snapsCache = [];
+
+/** Чи є за цей день записаний знімок: день без нього колонок знімка не має. */
+const recorded = (s) => s.invested_uah != null;
 
 // Розмітка підказки під курсором. На рівні модуля, а не в проводці:
 // кличе її onMount рамки графіка, тобто момент, до якого локальні
@@ -41,8 +43,7 @@ export function snapNonZero(s) {
   // Той самий бонд-центризм, що доти був у банері «Огляду»: знімок
   // портфеля із самих фондів, вкладів чи резерву (без жодного лоту) тут
   // не бачився взагалі, тож usableSnaps() відрізав би ВСІ такі дні як
-  // «порожні до появи портфеля» — і крива «Як росте» показувала б
-  // «недостатньо знімків», хоч історія за місяці є.
+  // «порожні до появи портфеля».
   return (s.invested_uah || 0) > 0 || (s.nominal_uah_eq || 0) > 0 ||
     (s.funds_uah || 0) > 0 || (s.deposits_uah || 0) > 0 || (s.reserve_uah || 0) > 0 ||
     (s.goals_uah || 0) > 0 || (s.npf_uah || 0) > 0;
@@ -94,20 +95,12 @@ const daysInMonth = (ds) => { const p = ds.split("-"); return new Date(+p[0], +p
 // Дані для підказок: будуються разом із графіками, читаються проводкою.
 let planTip = null;
 
-// Порожні знімки до появи портфеля (зроблені автоматично о 06:10 ще без
-// даних) не малюємо — інакше вони «якорять» графік у нулі й лінія
-// виглядає як фейковий стрибок 0 → капітал за один день.
+// Порожніх знімків до появи портфеля (зроблених автоматично о 06:10 ще без
+// даних) в архіві не показуємо: записаного в них нічого немає.
 function usableSnaps(all) {
   let i = 0;
   while (i < (all || []).length && !snapNonZero(all[i])) i++;
   return (all || []).slice(i);
-}
-
-function tooShortHTML(title, key, n) {
-  return `<div class="card"><h2 class="h-row">${title} ${infoBtn(key)}</h2>
-    ${empty("", `Крива будується з добових знімків (пишуться щодня о 06:10), а остання точка —
-      стан на зараз. Потрібно ≥2 точки з даними — наразі ${n}. Порожні знімки до появи
-      портфеля не рахуються.`)}</div>`;
 }
 
 // ---------- картка 2: внесено і скільки бракувало ----------
@@ -121,10 +114,14 @@ function tooShortHTML(title, key, n) {
 // гроші плану, і відкладене в резерв та цілі, а нестача — лише те, чого бракує
 // до мети понад план. Поповнення резерву робило з «менше» «більше», хоч до
 // мети не додало нічого. Внесене з потрібним порівнюють «Місяць» і «Рік».
-function planCardHTML(ctx, allSnaps) {
+//
+// «УСЯ ІСТОРІЯ» — ВІД ПЕРШОГО ЗНІМКА: давніша нестача ніде не записана, і внесене до
+// нього порівнювати не було б із чим.
+function planCardHTML(ctx, days) {
   const mode = planRange();
-  const month = (allSnaps[allSnaps.length - 1].date || "").slice(0, 7);
-  const snaps = mode === "month" ? allSnaps.filter((s) => s.date.slice(0, 7) === month) : allSnaps;
+  const month = days[days.length - 1].date.slice(0, 7);
+  const snaps = mode === "month" ? days.filter((s) => s.date.slice(0, 7) === month)
+    : days.slice(days.findIndex(recorded));
   // aria-pressed, а не клас .quiet на НЕактивній: доти активний стан
   // читався із заперечення — і в розмітці, і читачем екрана.
   const btn = (v, t) => `<button data-pref="${RANGE_KEY}" value="${v}" aria-pressed="${mode === v}">${t}</button>`;
@@ -133,15 +130,15 @@ function planCardHTML(ctx, allSnaps) {
     <span class="seg">${btn("month", "місяць")}${btn("all", "уся історія")}</span></h2>`;
 
   if (snaps.length < 2) {
-    return `<div class="card">${head}${empty("",
-      `Для цього періоду ще замало знімків — наразі ${snaps.length}. Зʼявляться протягом місяця.`)}</div>`;
+    return `<div class="card">${head}${empty("", "Для цього періоду ще замало днів. Крива зʼявиться завтра.")}</div>`;
   }
   const dates = snaps.map((s) => s.date);
   // Нестача: кожен день додає суму ТОГО дня ÷ днів у місяці. Зміна мети чи
   // плану впливає лише вперед — минула частина лінії лишається тодішньою, тож
-  // злам нахилу означає, що їх змінили.
+  // злам нахилу означає, що їх змінили. День без знімка — невідомо скільки, а не нуль.
   let acc = 0, anyGap = false;
   const gap = snaps.map((s) => {
+    if (!recorded(s)) return null;
     const t = s.month_target_uah || 0;
     if (t > 0) anyGap = true;
     acc += t / daysInMonth(s.date);
@@ -150,19 +147,17 @@ function planCardHTML(ctx, allSnaps) {
   // Факт — зовнішні гроші (put: накопичено на кінець дня, нето),
   // відлічені від кінця дня ПЕРЕД вікном. Саме перед, а не від першого
   // дня вікна: інакше поповнення 1-го числа зникало б із місяця, у якому
-  // його зроблено. Рядка перед вікном немає лише на самому початку
-  // історії — тоді відлік від першого дня, як і в пунктира.
+  // його зроблено. Дня перед вікном немає лише на самому початку історії, а до
+  // неї не вносили нічого. Дні йдуть без пропусків, тож за місяць тут рівно
+  // стільки, скільки в «Місяці» й на «Сьогодні».
   //
   // Лінія законно йде в мінус: зняття з резерву, отриманий купон чи
   // погашення — це гроші, що вийшли з портфеля назовні. Межа — інструмент
   // (engine/state_flows.go): рахунків застосунок не веде, тож гроші, що
   // повернулись із паперу, уже не «лежать усередині», доки їх не вкладуть
   // знову, — і нова покупка піднімає лінію назад.
-  const ext = (s) => (typeof s.put === "number" ? s.put : null);
-  const start = allSnaps.indexOf(snaps[0]);
-  const prev = start > 0 ? ext(allSnaps[start - 1]) : null;
-  const base = prev != null ? prev : ext(snaps[0]);
-  const fact = snaps.map((s) => (ext(s) == null || base == null ? null : ext(s) - base));
+  const eve = days[days.indexOf(snaps[0]) - 1];
+  const fact = snaps.map((s) => s.put - (eve ? eve.put : 0));
 
   const series = [{ name: "Внесено", color: "var(--oi-series-invested)", values: fact }];
   // Підпис — «Бракує», а не «План» і не «Треба»: month_target_uah — це нестача
@@ -182,13 +177,12 @@ function planCardHTML(ctx, allSnaps) {
 
   const last = fact[fact.length - 1];
   const verdict = !anyGap ? `Пунктира немає: план сам виводив на мету, або її не задано
-      (<a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>).`
-    : last == null ? `Внесене за період порахувати нема з чого.` : "";
+      (<a class="lnk" href="${routeFor("policy/strategy/main")}">Політика → Стратегія</a>).` : "";
   const scope = mode === "month" ? "цього місяця" : "за всю історію знімків";
   return `<div class="card">${head}
     <div class="chart-wrap">${frame}<div class="chart-tip" data-tip="plan"></div></div>
     <div class="lg">${legend}</div>
-    <div class="sub">Обидві лінії рахуються від початку періоду. Внесено ${scope}: <b>${last == null ? "—" : fmtUAH(last)}</b>. ${verdict}</div>
+    <div class="sub">Обидві лінії рахуються від початку періоду. Внесено ${scope}: <b>${fmtUAH(last)}</b>. ${verdict}</div>
     <div class="sub-xs">Внесено — гроші, що зайшли в інструменти, резерв і цілі, нето: покупка — плюс,
       отримана виплата чи погашення — мінус, зняття з резерву — мінус.</div>
     ${anyGap ? `<div class="sub-xs">Пунктир — скільки щомісяця бракувало до мети, коли план
@@ -197,19 +191,21 @@ function planCardHTML(ctx, allSnaps) {
 
 // Блок історії — угорі «Портфеля», одразу під плитками дохідностей:
 // дивишся часто, окрема вкладка була б зайвою.
-/** Знімки з живою точкою, без порожніх днів на початку. */
+/** Дні від першого запису до сьогодні; порожньо — записів у портфелі ще немає. */
 export async function loadSnaps(ctx) {
-  return usableSnaps(await ctx.soft("snapshots?live=1", []));
+  const days = await ctx.soft("snapshots?live=1", []);
+  snapsCache = usableSnaps(days.filter((s) => recorded(s) && !s.live));
+  const first = days.findIndex((s) => s.stand.capital || s.put);
+  return first < 0 ? [] : days.slice(first);
 }
 
-export function chartBlockHTML(ctx, snaps) {
-  // live=1 — остання точка зі стану на зараз, а не ранковий знімок:
-  // інакше внесене вдень лягало на криву аж завтра. Кеш сторінки
-  // скидається будь-яким записом, тож після нової операції крива
-  // перечитується сама.
-  snapsCache = snaps;
+export function chartBlockHTML(ctx, days) {
+  // Остання точка — стан на зараз, а не ранковий знімок: інакше внесене вдень
+  // лягало на криву аж завтра. Кеш сторінки скидається будь-яким записом, тож
+  // після нової операції крива перечитується сама.
   planTip = null;
-  if (snaps.length < 2) return tooShortHTML("Внесено і скільки бракувало", "plan", snaps.length);
+  // Чому кривих ще немає, уже сказала картка вище (growth.js).
+  if (days.length < 2) return "";
 
   const sum = ctx.summary || {};
   const x = sum.xirr || {}, rz = sum.realized || {};
@@ -227,7 +223,7 @@ export function chartBlockHTML(ctx, snaps) {
       ? `Результат за фактом: <b>${gp.join(" · ")}</b>. Річна ставка (XIRR) зʼявиться, коли
          вкладені гроші попрацюють досить довго: ${age.join(" · ")} днів`
       : `Фактична дохідність (XIRR) зʼявиться, коли буде що міряти`;
-  return `${planCardHTML(ctx, snaps)}
+  return `${planCardHTML(ctx, days)}
     <div class="card"><div class="sub">${xirrLine}</div></div>`;
 }
 
@@ -245,8 +241,8 @@ export function wireHistory(ctx, main) {
 export function snapshotsTableHTML(ctx) {
   // Жива точка — не знімок: таблиця під кривою — архів записаного, і
   // рядок «сьогодні», що міняється від кожного перезавантаження, у ньому
-  // читався б як запис, якого немає.
-  const snaps = (snapsCache || []).filter((s) => !s.live);
+  // читався б як запис, якого немає (loadSnaps).
+  const snaps = snapsCache;
   if (snaps.length < 2) return "";
   // Тепер справді згорнута — раніше про це казав лише коментар. Це архів:
   // крива вище відповідає на те саме питання, а числа потрібні зрідка.
