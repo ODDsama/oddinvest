@@ -264,13 +264,19 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 	return out
 }
 
+// GoalHeld — зібране в цілі й готівка з нього за місцями.
+type GoalHeld struct {
+	state.GoalInput
+	Cash map[ReserveSpot]SpotCash
+}
+
 // GoalsCollected — цілі зараз і такі, якими стануть, коли рухами будуть ops, а
 // вкладами deps (nil — ті, що є). Правдиве тут лише зібране: темп рахують ще й за
 // журналом інструментів, а його тут немає.
 //
 // Перераховується цілком, як ReserveCash: гроші погашеного вкладу могла вже взяти
 // пролонгація, і відняти його суму було б неправдою.
-func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit) (was, will []state.GoalInput, err error) {
+func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit) (was, will []GoalHeld, err error) {
 	now := time.Now()
 	today := domain.NewDate(now)
 	src, err := e.loadSources(ctx, today)
@@ -278,7 +284,7 @@ func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []
 		return nil, nil, err
 	}
 	arrived := domain.Arrived(src.statuses, today)
-	count := func() ([]state.GoalInput, error) {
+	count := func() ([]GoalHeld, error) {
 		held := map[int64][]domain.Deposit{}
 		for _, d := range src.termDeposits {
 			if d.GoalID != 0 && depositHeld(d, arrived, today) {
@@ -286,7 +292,11 @@ func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []
 			}
 		}
 		pools, err := buildEarmarkPools(src, arrived, today)
-		return buildGoals(src.goals, src.goalOps, held, pools, nil, src.rates, today, now).Input, err
+		var out []GoalHeld
+		for _, g := range buildGoals(src.goals, src.goalOps, held, pools, nil, src.rates, today, now).Input {
+			out = append(out, GoalHeld{g, src.spotCash(pools, g.ID)})
+		}
+		return out, err
 	}
 	if was, err = count(); err != nil {
 		return nil, nil, err

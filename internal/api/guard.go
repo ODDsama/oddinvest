@@ -168,9 +168,9 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if err != nil {
 		return err
 	}
-	out := totalDoubts(was, will)
+	out := totalDoubts(was, will, "в резерві")
 	if source {
-		out = sourceDoubts(was, will)
+		out = sourceDoubts(was, will, "")
 	}
 	return append(out, takenDoubts(will)...).ask(r)
 }
@@ -204,6 +204,10 @@ func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, cur string) error
 // вкладами deps (engine.GoalsCollected). Рахується в гривні: ціль у доларах
 // збирають і гривнею, тож по валютах мінус буває законно. А сума в питанні — у
 // валюті запису cur: «зібрано 220 000 ₴» нічого не каже тому, хто знімає долари.
+//
+// Коли ж міняються вклади, мало й зібраного: вклад, датований між погашенням
+// попереднього і зняттям цих грошей, «бере» їх собі, і мінус готівки ховається за
+// його ж тілом. Тому далі те саме питання, що в резерву, — до готівки за місцями.
 func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit, cur string) (doubts, error) {
 	was, will, err := s.GoalsCollected(ctx, ops, deps)
 	if err != nil {
@@ -225,6 +229,8 @@ func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []doma
 		// Гривня запасу: зібране складене з рухів, заокруглених поодинці.
 		if have, left := was[i].CollectedUAH, g.CollectedUAH; left.Minor() < -100 && left.Minor() < have.Minor() {
 			out = append(out, fmt.Sprintf("У цілі «%s» зібрано %s, а стане %s.", g.Name, text(have), text(left)))
+		} else if deps != nil {
+			out = append(out, sourceDoubts(was[i].Cash, g.Cash, g.Name)...)
 		}
 	}
 	return out, nil

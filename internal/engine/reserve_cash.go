@@ -53,6 +53,35 @@ type SpotCash struct {
 
 func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
+// spotCash — готівка призначення (0 — резерв, інакше ціль) за місцями: журнал і
+// пул. Одне правило на обидва питання «а чи є там ці гроші».
+func (src *sources) spotCash(pools earmarkPools, goal int64) map[ReserveSpot]SpotCash {
+	out := map[ReserveSpot]SpotCash{}
+	add := func(bank, place, cur string, amount int64) {
+		k := ReserveSpot{bank, place, cur}
+		c := out[k]
+		c.Journal += amount
+		out[k] = c
+	}
+	for _, op := range src.goalOps {
+		if op.GoalID == goal {
+			add(op.Bank, op.Place, op.Currency, op.Amount)
+		}
+	}
+	if goal == 0 {
+		for _, op := range src.reserveOps {
+			add(op.Bank, op.Place, op.Currency, op.Amount)
+		}
+	}
+	for p, v := range pools.left {
+		if p.goal == goal {
+			k := ReserveSpot{Bank: p.bank, Currency: p.cur}
+			out[k] = SpotCash{Journal: out[k].Journal, Pool: v, given: pools.given[p]}
+		}
+	}
+	return out
+}
+
 // ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops,
 // вкладами deps (nil — ті, що є), а лот lot додасться чи зміниться (nil — жоден;
 // без штук — його видалять разом із продажами). sales — усі продажі (nil — ті, що є).
@@ -68,18 +97,7 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	}
 	count := func() (map[ReserveSpot]SpotCash, error) {
 		pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
-		out := map[ReserveSpot]SpotCash{}
-		for _, op := range src.reserveOps {
-			k := ReserveSpot{op.Bank, op.Place, op.Currency}
-			out[k] = SpotCash{Journal: out[k].Journal + op.Amount}
-		}
-		for p, v := range pools.left {
-			if p.goal == 0 {
-				k := ReserveSpot{Bank: p.bank, Currency: p.cur}
-				out[k] = SpotCash{Journal: out[k].Journal, Pool: v, given: pools.given[p]}
-			}
-		}
-		return out, err
+		return src.spotCash(pools, 0), err
 	}
 	if was, err = count(); err != nil {
 		return nil, nil, err

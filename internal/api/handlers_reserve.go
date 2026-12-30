@@ -157,7 +157,7 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, key spe
 	if have := was[at].Total(); have <= 0 && will[at].Total()-will[at].Rolled < have {
 		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op.Bank, op.Place), op.Currency)
 	}
-	return &op, append(cashDoubts(was, will), takenDoubts(will)...), nil
+	return &op, append(cashDoubts(was, will, "резерву"), takenDoubts(will)...), nil
 }
 
 // respendReserve — чи вистачить готівки на нову вартість запису, купленого за
@@ -191,7 +191,7 @@ func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps 
 	if err != nil {
 		return nil, err
 	}
-	return append(sourceDoubts(was, will), takenDoubts(will)...), nil
+	return append(sourceDoubts(was, will, ""), takenDoubts(will)...), nil
 }
 
 // saleDoubts — те саме, коли міняються продажі: виручка за папір резерву —
@@ -205,7 +205,7 @@ func (s *Server) saleDoubts(ctx context.Context, sales []domain.Sale) (doubts, e
 	if err != nil {
 		return nil, err
 	}
-	return append(sourceDoubts(was, will), takenDoubts(will)...), nil
+	return append(sourceDoubts(was, will, ""), takenDoubts(will)...), nil
 }
 
 // askSource — видалення запису, що приніс готівку в резерв: її вже могли
@@ -233,16 +233,22 @@ func (s *Server) askDepositGone(r *http.Request, ops []store.ReserveOp, deps []d
 }
 
 // sourceDoubts — чи не витрачено вже те, що приніс запис: спершу в його місці, а
-// коли там вистачає — по всій валюті, бо зняття могли записати й без місця.
-func sourceDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
-	if out := cashDoubts(was, will); len(out) > 0 {
+// коли там вистачає — по всій валюті, бо зняття могли записати й без місця. goal —
+// назва цілі, чия це готівка; порожньо — резерву.
+func sourceDoubts(was, will map[engine.ReserveSpot]engine.SpotCash, goal string) doubts {
+	whose, all := "резерву", "в резерві"
+	if goal != "" {
+		whose = "цілі «" + goal + "»"
+		all = whose
+	}
+	if out := cashDoubts(was, will, whose); len(out) > 0 {
 		return out
 	}
-	return totalDoubts(was, will)
+	return totalDoubts(was, will, all)
 }
 
-// totalDoubts — валюти, де готівки резерву разом стане менше нуля.
-func totalDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+// totalDoubts — валюти, де готівки разом стане менше нуля.
+func totalDoubts(was, will map[engine.ReserveSpot]engine.SpotCash, whose string) doubts {
 	have, left := map[string]int64{}, map[string]int64{}
 	for at, c := range was {
 		have[at.Currency] += c.Total()
@@ -253,7 +259,7 @@ func totalDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
 	var out doubts
 	for cur, v := range left {
 		if v < 0 && v < have[cur] {
-			out = append(out, fmt.Sprintf("Готівки в резерві %s, а стане %s.",
+			out = append(out, fmt.Sprintf("Готівки %s %s, а стане %s.", whose,
 				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
 		}
 	}
@@ -261,12 +267,12 @@ func totalDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
 	return out
 }
 
-// cashDoubts — місця, де готівки резерву стане менше нуля.
-func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+// cashDoubts — місця, де готівки стане менше нуля.
+func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash, whose string) doubts {
 	var out doubts
 	for at, c := range will {
 		if have, left := was[at].Total(), c.Total(); left < 0 && left < have {
-			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) %s, а стане %s.", spotName(at.Bank, at.Place),
+			out = append(out, fmt.Sprintf("Готівки %s тут (%s) %s, а стане %s.", whose, spotName(at.Bank, at.Place),
 				engine.MoneyText(money.New(have, at.Currency)), engine.MoneyText(money.New(left, at.Currency))))
 		}
 	}

@@ -373,13 +373,13 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 	key, cost := spendKey{dep: depID, topup: fresh.ID}, money.New(amt, dep.Currency)
 	if id != 0 {
 		short, err = s.respendReserve(r.Context(), key, cost, d, deps, nil)
-		if err == nil {
-			var goals doubts
-			goals, err = s.depositGoalDoubts(r.Context(), deps, dep.Currency)
-			short = append(short, goals...)
-		}
 	} else {
 		from, short, err = s.spendReserve(r.Context(), req.FromReserve, key, cost, d, deps, nil)
+	}
+	if err == nil && from == nil {
+		var goals doubts
+		goals, err = s.depositGoalDoubts(r.Context(), deps, dep.Currency)
+		short = append(short, goals...)
 	}
 	if err == nil {
 		err = short.ask(r)
@@ -492,6 +492,12 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 	var short doubts
 	if err == nil {
 		from, short, err = s.spendReserve(r.Context(), req.FromReserve, spendKey{dep: newRecord}, money.New(d.Principal, d.Currency), d.OpenDate, deps, nil)
+	}
+	// Відкритий за готівку резерву грошей цілі не бере.
+	if err == nil && from == nil {
+		var goals doubts
+		goals, err = s.depositGoalDoubts(r.Context(), deps, d.Currency)
+		short = append(short, goals...)
 	}
 	if err == nil {
 		err = append(depositDoubts(d), short...).ask(r)

@@ -224,6 +224,49 @@ func TestGoalSourceAsksWhenSpent(t *testing.T) {
 	}
 }
 
+// Вклад цілі, датований між погашенням попереднього й зняттям тих грошей, забирає їх
+// собі заднім числом. Зібране від цього не міняється — тіло вкладу ховає мінус
+// готівки, — тож питання ставиться до самої готівки, як у резерву.
+func TestGoalDepositBeforeWithdrawalAsks(t *testing.T) {
+	const active = `{"bank":"nord","principal":"500","rate_pct":"0","open_date":"@-50","maturity_date":"@200","goal_id":"1"}`
+	dep := func(open, extra string) string {
+		return `{"bank":"nord","principal":"10000","rate_pct":"0","open_date":"` + open + `","maturity_date":"@200","goal_id":"1"` + extra + `}`
+	}
+	for _, c := range []struct {
+		bank string // звідки записано зняття
+		want int
+		text string
+		guardCase
+	}{
+		{"nord", 409, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −10 000,00 ₴.", guardCase{"до зняття", "POST", "term-deposits", dep("@-40", "")}},
+		{"", 409, "Готівки цілі «Авто» 0,00 ₴, а стане −10 000,00 ₴.", guardCase{"зняття без місця", "POST", "term-deposits", dep("@-40", "")}},
+		{"nord", 201, "", guardCase{"згода", "POST", "term-deposits?confirm=1", dep("@-40", "")}},
+		{"nord", 201, "", guardCase{"після зняття", "POST", "term-deposits", dep("@-10", "")}},
+		{"nord", 201, "", guardCase{"за готівку резерву", "POST", "term-deposits", dep("@-40", `,"from_reserve":{"bank":"nord"}`)}},
+		{"nord", 409, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −3 000,00 ₴.", guardCase{"поповнення до зняття", "POST", "term-deposits/2/topups", `{"date":"@-40","amount":"3000"}`}},
+		{"nord", 201, "", guardCase{"поповнення після", "POST", "term-deposits/2/topups", `{"date":"@-10","amount":"3000"}`}},
+		{"nord", 409, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −9 500,00 ₴.", guardCase{"правка на більший", "PUT", "term-deposits/2", dep("@-40", "")}},
+	} {
+		srv, st := testServer(t)
+		guardDirectory(t, st)
+		for _, r := range [][2]string{
+			{"goals", `{"name":"Авто","amount":"50000"}`},
+			{"reserve", `{"date":"@-90","amount":"20000","bank":"nord"}`},
+			{"term-deposits", `{"bank":"nord","principal":"10500","rate_pct":"0","open_date":"@-100","maturity_date":"@-60","goal_id":"1"}`},
+			{"term-deposits", active}, // бере свої 500 із погашеного
+			{"goal-ops", `{"goal_id":"1","date":"@-20","amount":"-10000","bank":"` + c.bank + `"}`},
+		} {
+			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code != http.StatusCreated {
+				t.Fatalf("%s: %d %s", r[0], code, text)
+			}
+		}
+		code, text, ask := guardReply(t, srv.URL, c.guardCase)
+		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
+
 // Задачі про погашені вклади складаються з мапи, а черга мусить бути сталою:
 // інакше вони міняються місцями від запиту до запиту.
 func TestMaturedGoalDepositTasksKeepOrder(t *testing.T) {
