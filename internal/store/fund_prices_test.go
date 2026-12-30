@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -203,6 +204,121 @@ func TestRenameFundKeepsStatementName(t *testing.T) {
 	if got := statementName(id); got != "Альфа" {
 		t.Errorf("давня копія стерла назву з виписки: %q", got)
 	}
+}
+
+// Копія повертає той самий фонд, хоч би між нею й відновленням його
+// перейменували: рядок у каталозі один, з назвою з копії, і виписка знає його
+// далі. Другий рядок ділив би позицію, а наступна виписка записала б те, що вже
+// є, ще раз. Фонд тримає в каталозі позначка ціни.
+func TestRestoreFindsRenamedFund(t *testing.T) {
+	ctx := context.Background()
+	const was, now = "Фонд Альфа", "Альфа"
+	var s *Store
+	var id int64
+	base := func(t *testing.T) {
+		s = openTest(t)
+		id = seedFund(t, s, was)
+		if _, err := s.AddFundOp(ctx, domain.FundOp{Date: "2026-07-01", Fund: was, Kind: domain.FundBuy,
+			Qty: 1, Amount: 1000, Currency: money.UAH, Broker: "inzhur"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkStatementBroker(ctx, "inzhur"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddFundPricePoints(ctx, id, []domain.FundPrice{{Date: "2026-07-10", Price: 100_000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename := func(t *testing.T, name string) {
+		t.Helper()
+		if err := s.RenameFund(ctx, id, Fund{Name: name, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dump := func(t *testing.T) *Backup {
+		t.Helper()
+		b, err := s.ExportAll(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	restore := func(t *testing.T, b *Backup) {
+		t.Helper()
+		if err := s.ImportAll(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, want string
+		run        func(t *testing.T)
+	}{
+		{"копія, старша за перейменування", was, func(t *testing.T) {
+			old := dump(t)
+			rename(t, now)
+			restore(t, old)
+		}},
+		{"а потім новіша", now, func(t *testing.T) {
+			old := dump(t)
+			rename(t, now)
+			fresh := dump(t)
+			restore(t, old)
+			restore(t, fresh)
+		}},
+		{"назву після копії повернули", now, func(t *testing.T) {
+			rename(t, now)
+			fresh := dump(t)
+			rename(t, was)
+			restore(t, fresh)
+		}},
+		{"база перейменування не знала", now, func(t *testing.T) {
+			rename(t, now)
+			fresh := dump(t)
+			base(t)
+			restore(t, fresh)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base(t)
+			c.run(t)
+			funds, err := s.ListFunds(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(funds) != 1 || funds[0].Name != c.want || cmp.Or(funds[0].ImportName, funds[0].Name) != was {
+				t.Fatalf("чекали один фонд «%s», у виписці «%s»: %+v", c.want, was, funds)
+			}
+			ops, err := s.ListFundOps(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(ops) != 2 || ops[0].Fund != c.want || ops[1].Fund != c.want {
+				t.Errorf("операції: %+v", ops)
+			}
+		})
+	}
+
+	// Два фонди копії не зливаються, хоч у базі виписка вела той самий під
+	// назвою одного з них.
+	t.Run("два різні фонди", func(t *testing.T) {
+		base(t)
+		seedFund(t, s, now)
+		both := dump(t)
+		base(t)
+		rename(t, now)
+		restore(t, both)
+		ops, err := s.ListFundOps(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := map[string]int{}
+		for _, op := range ops {
+			count[op.Fund]++
+		}
+		if len(count) != 2 || count[was] != 2 || count[now] != 1 {
+			t.Errorf("операцій у «%s» мало бути 2, у «%s» — 1: %v", was, now, count)
+		}
+	})
 }
 
 // Видалення фонду з позначками відмовляє СВОЇМИ словами. Без цієї

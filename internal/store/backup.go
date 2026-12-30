@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -37,10 +38,10 @@ import (
 // цього портфеля фондом не користується ніхто (pruneOrphanFundsIn): фонд,
 // у якому сидить сусід, витерти не можна — FK, — і його позначки ціни
 // лишаються. На одному портфелі це рівно старий контракт «відновлення
-// заміщує». Фонд із файла зводиться за назвою: якого немає — створюється,
-// наявний — переписується атрибутами з файла, тобто restore сателіта
-// переписує ГЛОБАЛЬНІ параметри спільного фонду; його позначки лягають
-// upsert-ом поверх наявних.
+// заміщує». Фонд із файла зводиться за назвою, а перейменований — за назвою
+// у виписці: якого немає — створюється, наявний — переписується назвою й
+// атрибутами з файла, тобто restore сателіта переписує ГЛОБАЛЬНІ параметри
+// спільного фонду; його позначки лягають upsert-ом поверх наявних.
 //
 // Довідник НПФ з історією ЧВОПА (0070) — спільний рівно так само і за тими
 // самими правилами: входить у кожен дамп, зводиться за назвою, файл
@@ -1479,6 +1480,14 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		brokers[name] = id
 		return id, nil
 	}
+	// statement — як фонди копії звуться у виписці (0083). Між копією й
+	// відновленням фонд могли перейменувати, і тоді видає його лише ця назва.
+	// Заведений поруч двійник забирав би операції копії собі, а наступна
+	// виписка писала б у старий рядок, не бачачи, що вони вже є.
+	statement := map[string]string{}
+	for _, f := range b.Funds {
+		statement[strings.TrimSpace(f.Name)] = f.ImportName
+	}
 	funds := map[string]int64{}
 	fundRef := func(name, currency string) (int64, error) {
 		name = strings.TrimSpace(name)
@@ -1492,13 +1501,22 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		// тож фонд із файла може вже бути — заведений сусіднім портфелем
 		// або цим самим до відновлення.
 		var id int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM funds WHERE name=?`, name).Scan(&id)
-		if err == nil {
+		var was string
+		err := tx.QueryRowContext(ctx, `SELECT id, name FROM funds
+			WHERE name=?1 OR COALESCE(NULLIF(import_name,''), name)=?2
+			ORDER BY name=?1 DESC, id LIMIT 1`, name, cmp.Or(statement[name], name)).Scan(&id, &was)
+		if err != nil && err != sql.ErrNoRows {
+			return 0, err
+		}
+		// Рядок, у який уже ліг інший фонд копії, — не цей: два фонди злились би.
+		if _, taken := funds[was]; err == nil && !taken {
+			if was != name {
+				if _, err := tx.ExecContext(ctx, `UPDATE funds SET name=? WHERE id=?`, name, id); err != nil {
+					return 0, err
+				}
+			}
 			funds[name] = id
 			return id, nil
-		}
-		if err != sql.ErrNoRows {
-			return 0, err
 		}
 		if strings.TrimSpace(currency) == "" {
 			currency = "UAH"
