@@ -83,6 +83,12 @@ const idle = { ...summary({ actual_monthly_uah: 1000, actual_invest_monthly_uah:
 const verdict = await page(idle, outlook());
 has("вердикт без внесків", verdict, "Якщо вкладати туди 5 000 ₴/міс, мета збереться до жовтня 2037");
 not("вердикт без внесків", verdict, "знизити мету");
+// А куплене, що збирає майже всю мету, відповідає саме: чверть внеску дати не
+// зрушує, тож радити її нема чого.
+const near = await page({ ...idle, sensitivity: { ...idle.sensitivity, base_goal_pct: 94, base_goal_months: 47,
+  base_goal_date: "2030-11-15", rows: [lever(0.25, 47, "2030-11-15"), lever(1, 36, "2029-12-15")] } }, outlook());
+has("майже зібрана мета", near, "посунути дедлайн на 11 місяців (до 15 листопада 2030) · знизити мету до 300 000 ₴");
+not("майже зібрана мета", near, "Якщо вкладати туди");
 const card = { text: sensitivityHTML({ summary: idle }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ") };
 has("«Що зрушить мету» без внесків", card, "+5 000 ₴/міс жовтень 2037");
 not("«Що зрушить мету» без внесків", card, "0 ₴/міс.");
