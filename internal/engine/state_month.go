@@ -299,31 +299,26 @@ func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first doma
 // ділись. Поруч із відкладеним стає пара — у папери плюс, повз них мінус, —
 // тож увесь темп вона не міняє.
 //
-// Що пішло в новий папір, пари не потребує: вихід гасить сама купівля. Тому
-// рухи йдуть за датою, а котрі гроші куди лягли, вирішує черга. У межах дня
-// спершу вихід, далі відкладене, потім покупки.
+// Купівлі між виходом і поверненням повернутого не зменшують: звичайна
+// щомісячна забирала б собі чужі гроші, і дата мети залежала б від того, на
+// який день після неї записано повернення. Плата за це: коли погашене справді
+// перевклали, а в резерв тим часом клали своє, те своє читається вкладеним у
+// папери.
+//
+// Рухи йдуть за датою, а в межах дня спершу вихід: відкладене раніше за нього
+// цими грошима не було.
 func withReturned(in []moneyMove) []moneyMove {
-	turn := func(m moneyMove) int {
-		switch {
-		case m.Back > 0:
-			return 0
-		case m.Aside:
-			return 1
-		}
-		return 2
-	}
 	slices.SortStableFunc(in, func(a, b moneyMove) int {
-		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(turn(a), turn(b)))
+		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(b.Back, a.Back))
 	})
 	left := map[string]int64{}
 	for _, m := range in { // зріз фіксований: дописані пари сюди не вертаються
 		left[m.Currency] += m.Back
-		v := min(left[m.Currency], m.Amount)
-		if v <= 0 {
+		if !m.Aside {
 			continue
 		}
-		left[m.Currency] -= v
-		if m.Aside {
+		if v := min(left[m.Currency], m.Amount); v > 0 {
+			left[m.Currency] -= v
 			in = append(in, moneyMove{Date: m.Date, Amount: v, Currency: m.Currency},
 				moneyMove{Date: m.Date, Amount: -v, Currency: m.Currency, Aside: true})
 		}
