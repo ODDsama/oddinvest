@@ -134,7 +134,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	}
 	out := buildYear(year, from, to, today, log, snaps, list)
 	out.DefaultYear = def
-	if err := s.Present(r.Context(), &out); err != nil {
+	if err := s.PresentLog(ctx, &out, log); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -264,7 +264,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Decisions = periodDecisionsOf(list, from, to, "місяць")
-	if err := s.Present(ctx, &out); err != nil {
+	if err := s.PresentLog(ctx, &out, log); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

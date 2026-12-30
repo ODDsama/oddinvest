@@ -45,6 +45,48 @@ func TestDigestFXNamesCurrenciesInOneOrder(t *testing.T) {
 	}
 }
 
+// Валюту звітності перемкнули, поки відповідь рахувалась: суми журналу вже в
+// одній валюті, тож і решта йде в неї. Доти «Що змінилось» віднімало долари від
+// гривень і обривало відповідь панікою.
+func TestPresentLogKeepsCurrencyOfTheLog(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	today := domain.NewDate(time.Now())
+	if err := st.SaveRate(t.Context(), money.USD, 400000, today); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{Date: today, Amount: 400_00, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	e := New(st, testLogger())
+	for _, c := range []struct {
+		was, now string
+		want     float64
+	}{{money.UAH, money.USD, 400}, {money.USD, money.UAH, 10}} {
+		if err := st.SetSetting(t.Context(), ReportCurrencyKey, c.was); err != nil {
+			t.Fatal(err)
+		}
+		log, err := e.CashEvents(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetSetting(t.Context(), ReportCurrencyKey, c.now); err != nil {
+			t.Fatal(err)
+		}
+		sum := SummarizeCash(log, today, today)
+		out := struct{ Delta, Own state.Money }{state.Major(400, money.UAH), sum.Money(sum.Own())}
+		if err := e.PresentLog(t.Context(), &out, log); err != nil {
+			t.Fatal(err)
+		}
+		if out.Delta.Major() != c.want || out.Delta != out.Own {
+			t.Errorf("%s → %s: зміна %v, свої гроші %v", c.was, c.now, out.Delta, out.Own)
+		}
+	}
+}
+
 // Пояснення називає лише те, що вплинуло: валюта, чий курс стояв, — не
 // причина, а коли стояли всі або рухатись нема чому, про це й сказано.
 func TestDigestFXNamesOnlyWhatMoved(t *testing.T) {

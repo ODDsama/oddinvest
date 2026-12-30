@@ -68,12 +68,16 @@ type presenter struct {
 
 // presenter — валюта з налаштувань і курси з бази, один раз на запит.
 func (e *Engine) Presenter(ctx context.Context, today domain.Date) (*presenter, error) {
-	p := &presenter{report: money.UAH, today: today}
 	raw, err := e.st.GetSetting(ctx, ReportCurrencyKey)
 	if err != nil {
 		return nil, err
 	}
-	report := strings.TrimSpace(raw)
+	return e.presenterIn(ctx, strings.TrimSpace(raw), today)
+}
+
+// presenterIn — те саме, коли валюту вже прочитано.
+func (e *Engine) presenterIn(ctx context.Context, report string, today domain.Date) (*presenter, error) {
+	p := &presenter{report: money.UAH, today: today}
 	if report == "" || report == money.UAH {
 		return p, nil
 	}
@@ -120,6 +124,18 @@ func (p *presenter) Doc(d *state.Doc) error {
 // Present — обробникам: перекласти відповідь перед writeJSON.
 func (e *Engine) Present(ctx context.Context, v any) error {
 	return e.PresentAtRates(ctx, v, nil)
+}
+
+// PresentLog — те саме для відповіді, у якій стоять суми журналу грошей: вони
+// вже у валюті звітності (CashLog), тож решту перекладають у НЕЇ, а не в ту, що
+// в налаштуваннях зараз. Перемкни валюту між двома читаннями — і в одній
+// відповіді лежали б гривні поруч із доларами.
+func (e *Engine) PresentLog(ctx context.Context, v any, log CashLog) error {
+	p, err := e.presenterIn(ctx, log.day.currency(), domain.NewDate(time.Now()))
+	if err != nil {
+		return err
+	}
+	return p.apply(v)
 }
 
 // PresentAtRates — те саме для документа, зібраного за ІНШИМИ курсами

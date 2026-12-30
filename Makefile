@@ -148,7 +148,8 @@ boundaries:
 	@$(MAKE) --no-print-directory present-boundary
 
 # Відповідь із грішми (state.Money) іде на дріт ЛИШЕ через презентер:
-# обробник, що пише writeJSON без s.Present, віддав би гривню під
+# обробник, що пише writeJSON без s.Present (чи s.PresentLog, коли в
+# відповіді є суми журналу грошей), віддав би гривню під
 # валютою звітності — саме та тиха помилка, заради якої шар і заведено
 # (internal/present). Знімок (jobs) презентера не бачить навмисно, і це
 # стереже TestSnapshotNeverPresents.
@@ -164,7 +165,7 @@ boundaries:
 .PHONY: present-boundary
 present-boundary:
 	@for f in $$(grep -l 'state\.Money' internal/api/handlers_*.go); do \
-		grep -q 'writeJSON(' "$$f" && ! grep -q 's\.Present(' "$$f" \
+		grep -q 'writeJSON(' "$$f" && ! grep -qE 's\.Present(Log)?\(' "$$f" \
 			&& { echo "$$f: гроші на дріт повз презентер — додай s.Present перед writeJSON"; exit 1; }; \
 	done; true
 	@! grep -ln '"net/http"' internal/engine/*.go \

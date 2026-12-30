@@ -139,7 +139,7 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 		{Key: "rest", Label: "Решта", UAH: state.Major(0, money.UAH), Measured: false,
 			Why: "ціни фондів, ЧВОПА НПФ, накопичений купон, округлення — тут немає подобового джерела, тож це чесно решта, а не розкладка"},
 	}
-	if err := s.Present(ctx, &out); err != nil {
+	if err := s.PresentLog(ctx, &out, log); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
