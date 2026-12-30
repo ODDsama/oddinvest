@@ -268,7 +268,7 @@ export function wireDeposits(ctx, main, deposits = []) {
   });
   wireReserveCash(ctx, main.querySelector("#termDepForm"), (f) => ({
     cur: refValue(f, "currency"), bank: refValue(f, "bank"), date: f.open_date.value,
-    to: f.is_reserve.checked ? "reserve" : refValue(f, "goal_id"),
+    to: f.is_reserve.checked ? "reserve" : refValue(f, "goal_id"), until: f.maturity_date.value,
   }));
 
   // Перемикач «поповнюваний» просто на рядку: це властивість вкладу, яку
@@ -297,7 +297,7 @@ export function wireDeposits(ctx, main, deposits = []) {
     const form = `[data-topup-form="${d.id}"]`;
     wireReserveCash(ctx, main.querySelector(form), (f) => ({
       cur: d.principal.currency, bank: d.bank || "", date: f.date.value,
-      to: d.is_reserve ? "reserve" : String(d.goal_id || ""),
+      to: d.is_reserve ? "reserve" : String(d.goal_id || ""), until: d.maturity_date,
     }));
     wireCrud(ctx, main, {
       resource: "topups:" + d.id, title: "Поповнення", rows: d.topups || [],

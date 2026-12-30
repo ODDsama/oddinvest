@@ -370,7 +370,8 @@ class Select {
     const fields = { from_reserve: sel, ...values };
     return Object.assign(new EventTarget(), fields, { elements: fields, sel, after(el) { this.hint = el; }, querySelector: () => null });
   };
-  const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" }, open_date: { value: "" } });
+  const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" }, open_date: { value: "" },
+    maturity_date: { value: "" } });
   const topup = formOf({ date: { value: "" } }), page = { "#termDepForm": add, '[data-topup-form="3"]': topup };
   const deposits = [{ id: 3, bank: "Банк А", goal_id: 7, principal: uah("5000.00") }];
   wireDeposits(ctx, { querySelector: (sel) => page[sel] || null, querySelectorAll: () => [] }, deposits);
@@ -381,6 +382,20 @@ class Select {
     same(`гроші, ${what} до погашення`, form.sel.text, "нові, крім погашеного, що вже лежало тут того дня");
     if (form.hint.textContent.includes("додай потім")) bad.push(`гроші, ${what} до погашення: радить повернути те, чого запис не взяв`);
   }
+  // Готівки в резерві зараз немає, а забутий вклад її брав і вже повернув.
+  const forgotten = (when, reserve = true) => {
+    Object.assign(add.is_reserve, { checked: reserve });
+    Object.assign(add.maturity_date, { value: when });
+    Object.assign(add.bank, { value: "Банк В" });
+    add.dispatchEvent(new Event("input"));
+    return add.sel.options.map((o) => o.text).join(" | ");
+  };
+  same("гроші, забутий вклад резерву", forgotten(`${YEAR - 1}-06-01`), "нові | з резерву: Банк В · вклад їх уже повернув");
+  if (!add.hint.textContent.startsWith("Вклад уже погашено") || add.hint.hidden) bad.push("гроші, забутий вклад: не каже, що інакше гроші порахуються новими");
+  same("гроші, забутий вклад, місце в запиті", add.sel.options[1].value, '{"bank":"Банк В"}');
+  same("гроші, живий вклад резерву", forgotten(`${YEAR + 1}-06-01`), "нові");
+  same("гроші, забутий вклад портфеля", forgotten(`${YEAR - 1}-06-01`, false), "нові");
+  if (!add.hint.hidden) bad.push("гроші, забутий вклад портфеля: підказка про резерв зайва");
 }
 if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спершу візьме гроші погашеного")) {
   bad.push("зняття: питання обіцяє «нові гроші» й запису резерву, який спершу візьме погашене");

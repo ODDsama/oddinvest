@@ -12,7 +12,7 @@
 // мені половину себе» читається гірше, ніж три імені.
 
 import {
-  esc, curSym, dayMonth, plural, pct, signedUAH, REAL_FX,
+  esc, curSym, dayMonth, plural, pct, signedUAH, today, REAL_FX,
   uah2 as fmtUAH, cur2 as fmtCur, money as fmtMoney,
 } from "../format.js";
 import { tile } from "../components.js";
@@ -315,7 +315,13 @@ export const reserveCashField = () => selectOf("from_reserve", "Гроші", [["
  *
  *  at(form) каже, куди йде запис: cur — валюта (порожньо, коли ще не відома),
  *  bank — установа, to — "reserve", id цілі або порожньо, коли це портфель,
- *  date — дата запису, rated — папір у валюті, а платять гривнею за курсом брокера.
+ *  date — дата запису, rated — папір у валюті, а платять гривнею за курсом брокера,
+ *  until — коли гаситься вклад.
+ *
+ *  Вклад резерву, про який згадали вже після погашення, забирав гроші звідси й сюди
+ *  ж повернув. Готівки тут зараз може не бути зовсім, але місце у виборі мусить
+ *  стояти: інакше давні гроші резерву записались би новими. Сервер такий запис
+ *  приймає (spendReserve), бо рахує обидва боки разом.
  *
  *  Погашене, що лежить у цій установі, запис резерву чи цілі бере першим і без
  *  вибору (engine/earmark_pool.go). Назвати його «нові» означало б сховати, що
@@ -331,7 +337,7 @@ export function wireReserveCash(ctx, form, at) {
   let picked = "";
   const sync = (e) => {
     if (e && e.target === sel) picked = sel.value;
-    const { cur, bank, to, date, rated } = at(form);
+    const { cur, bank, to, date, rated, until } = at(form);
     const { reserve = {}, goals = [] } = ctx.summary || {};
     const cash = (reserve.holdings || []).filter((h) => h.amount > 0);
     const spots = rated ? [] : cash.filter((h) => h.currency === cur);
@@ -342,10 +348,12 @@ export function wireReserveCash(ctx, form, at) {
     const here = repaid.find((r) => r.currency === cur && (r.bank || "") === where);
     // Скільки з цього лежало на дату запису, сервер не каже, тож і суми немає.
     const early = here && date && date < here.since;
+    const back = to === "reserve" && where && until && until < today() && !spots.some((h) => h.bank === where && !h.place);
+    if (back) spots.push({ bank: where, back });
     sel.innerHTML = [["", early ? "нові, крім погашеного, що вже лежало тут того дня"
       : here ? `спершу ${fmtCur(here.amount, cur)} погашеного тут, решта нові` : "нові"],
       ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
-        `з резерву: ${spotName(h)} · ${fmtCur(h.amount, cur)}`])]
+        `з резерву: ${spotName(h)} · ${h.back ? "вклад їх уже повернув" : fmtCur(h.amount, cur)}`])]
       .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
     sel.value = picked;
     if (sel.selectedIndex < 0) sel.value = "";
@@ -360,6 +368,8 @@ export function wireReserveCash(ctx, form, at) {
         + "Тож потім поповни резерв у цій установі на стільки, скільки запис узяв, а гривню, якщо вона з резерву, зніми окремим рухом.");
     } else if (rated && cash.length) {
       say.push("Платиш гривнею за курсом брокера: якщо це гроші резерву, зніми їх окремим рухом у журналі резерву.");
+    } else if (back && !sel.value) {
+      say.push("Вклад уже погашено. Якщо відкривав його за гроші резерву, вибери їх у полі «Гроші», інакше вони порахуються новими.");
     } else if (here && !early && !sel.value) {
       say.push(`Тут лежить ${fmtCur(here.amount, cur)} погашеного: запис візьме їх першими. Якщо гроші справді нові, `
         + (to === "reserve" ? "спершу поповни резерв у цій установі, а потім вибери «з резерву»."
