@@ -295,6 +295,32 @@ func TestRivalsOpenAtTheRateRivalsBuyAt(t *testing.T) {
 	}
 }
 
+// Папір, якого немає в довіднику, не стоїть по жоден бік порівняння: вартості
+// його застосунок не знає, і внесок без неї весь читався б утратою. Названо його
+// в примітці — і тоді, коли крім нього порівнювати нема чого.
+func TestRivalsLeaveOutPaperWithoutNominal(t *testing.T) {
+	srv, st := testServer(t)
+	twoRatePoints(t, st, "USD", 400000, 400000)
+	first := domain.NewDate(time.Now()).AddDays(-3)
+	openWindow(t, st, first, store.Snapshot{})
+	if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
+		Date: first.AddDays(-30), Amount: 5_000_00, Currency: "UAH", Place: "готівка"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(t.Context(), domain.Lot{ISIN: "UA4000999999", Qty: 10,
+		PricePerBond: money.New(1010_00, money.UAH), BuyDate: first.AddDays(1), Channel: "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	const note = "Без паперів, яких немає в довіднику НБУ (UA4000999999): скільки вони варті, невідомо"
+	all, one := getRivals(t, srv.URL, engine.LevelAll), getRivals(t, srv.URL, engine.LevelPortfolio)
+	if in, diff := all.InUAH.Major(), all.Row(domain.RivalUAHCash).DiffUAH.Major(); in != 5_000 || diff != 0 || all.Note != note {
+		t.Errorf("усі гроші: зайшло %.0f, проти матраца %+.0f, примітка %q", in, diff, all.Note)
+	}
+	if one.Why == "" || one.Note != note {
+		t.Errorf("портфель: причина %q, примітка %q", one.Why, one.Note)
+	}
+}
+
 // Вклад резерву чи цілі на рівні «портфель» не існує: ні в тому, що є, ні в
 // тому, що внесено.
 //

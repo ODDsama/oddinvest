@@ -53,7 +53,7 @@ export function rivalsCard(ctx, d) {
     return `<div class="card">${head}${empty("", "Бекенд не віддав порівняння.")}</div>`;
   }
   if (d.why) {
-    return `<div class="card">${head}${empty("", esc(d.why))}</div>`;
+    return `<div class="card">${head}${empty("", esc(d.why))}${noteHTML(d)}</div>`;
   }
   const rows = (d.rivals || []).filter((r) => !r.why);
   const mute = (d.rivals || []).filter((r) => r.why);
@@ -146,9 +146,12 @@ function proseHTML(d) {
     курс, ринкова ОВДП — рівень розміщення Мінфіну на строк ${esc(d.ovdp_bucket || "")}
     (дохід за ОВДП не оподатковується). Купони, дивіденди й відсотки — це те,
     що ти отримав натомість, і супернику вони не нараховуються.`);
-  if (d.note) bits.push(`<b>${esc(d.note)}.</b>`);
-  return `<div class="muted fine">${bits.join(" ")}</div>`;
+  return `<div class="muted fine">${bits.join(" ")}</div>${noteHTML(d)}`;
 }
+
+// Чого в порівнянні бракує. Стоїть і під «порівнювати нема з чим»: причина
+// порожнечі буває саме тут.
+const noteHTML = (d) => (d.note ? `<div class="muted fine"><b>${esc(d.note)}.</b></div>` : "");
 
 // Суперник, який не порахувався, називає причину й не показує нуля: нуль
 // на цьому полотні читався б як «нічого не варте».

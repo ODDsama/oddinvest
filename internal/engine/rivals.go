@@ -44,6 +44,8 @@ package engine
 import (
 	"context"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -194,10 +196,13 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	if err != nil {
 		return out, err
 	}
-	items, _, err := timelineItems(src, today)
+	items, unknown, err := timelineItems(src, today)
 	if err != nil {
 		return out, err
 	}
+	// Паперу немає в довіднику — у моїй сумі його вартості теж немає. Відданий
+	// суперникам, він увесь читався б утратою, тож не стоїть по жоден бік.
+	src.lots = slices.DeleteFunc(slices.Clone(src.lots), func(l domain.Lot) bool { return slices.Contains(unknown, l.ISIN) })
 
 	ar := NewAsOfRates(e.st)
 	ar.latestOn = today
@@ -207,6 +212,10 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	}
 	out.Flows = len(flows)
 	out.Note = ar.Note()
+	if len(unknown) > 0 {
+		out.Note = strings.TrimSuffix("Без паперів, яких немає в довіднику НБУ ("+strings.Join(unknown, ", ")+
+			"): скільки вони варті, невідомо; "+out.Note, "; ")
+	}
 
 	// Відкриття вікна — перший внесок. Окремої сутності йому не треба:
 	// «те, що вже лежало» і «те, що донесли» — це те саме питання «скільки
