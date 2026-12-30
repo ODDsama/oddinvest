@@ -185,23 +185,23 @@ func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.M
 }
 
 // reserveDoubts — питання до готівки резерву, коли записи стануть такими
-// (ReserveCash).
+// (ReserveCash): менший погашений вклад чи папір — та сама втрата, що й видалений.
 func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) (doubts, error) {
 	was, will, err := s.ReserveCash(ctx, ops, deps, lot)
 	if err != nil {
 		return nil, err
 	}
-	return append(cashDoubts(was, will), takenDoubts(will)...), nil
+	return append(sourceDoubts(was, will), takenDoubts(will)...), nil
 }
 
 // askSource — видалення запису, що приніс готівку в резерв: її вже могли
 // витратити. Лишаються рухи ops і вклади deps, а лот lot іде (ReserveCash).
 func (s *Server) askSource(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) error {
-	was, will, err := s.ReserveCash(r.Context(), ops, deps, lot)
+	out, err := s.reserveDoubts(r.Context(), ops, deps, lot)
 	if err != nil {
 		return err
 	}
-	return append(sourceDoubts(was, will), takenDoubts(will)...).ask(r)
+	return out.ask(r)
 }
 
 // askDepositGone — видалення вкладу чи його поповнення: погашений — джерело

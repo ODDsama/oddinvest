@@ -310,6 +310,10 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 	toppedNew := [][2]string{{"term-deposits", dep("nord", "3000", "@-90", "@-20", "")},
 		{"term-deposits/1/topups", `{"date":"@-60","amount":"500"}`}, move("@-5", "-3400")}
 	nowhere := [][2]string{move("@-100", "5000"), {"reserve", `{"date":"@-5","amount":"-3000"}`}}
+	gone := [2]string{"reserve", `{"date":"@-5","amount":"-8000"}`}
+	repaidNowhere := [][2]string{{"term-deposits", dep("nord", "8000", "@-100", "@-60", "")},
+		{"term-deposits/1/topups", `{"date":"@-80","amount":"2000"}`}, gone}
+	redeemedNowhere := [][2]string{{"lots", lot(gOld, "10", "@-90", "")}, gone}
 	redeemed := [][2]string{move("@-100", "5000"), {"lots", lot(gOld, "4", "@-90", spend)}, move("@-5", "-5300")}
 	for _, c := range []struct {
 		was  [][2]string
@@ -359,6 +363,14 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 		{topped, 204, "", 100, guardCase{"поповнення іде разом зі своїм зняттям", "DELETE", "term-deposits/1/topups/1", ""}},
 		{toppedNew, 409, "100,00 ₴, а стане −400,00 ₴", -400, guardCase{"видалити поповнення погашеного вкладу", "DELETE", "term-deposits/1/topups/1", ""}},
 		{nowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −3 000,00 ₴", 0, guardCase{"видалити поповнення, а зняття без місця", "DELETE", "reserve/1", ""}},
+		{repaidNowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −3 000,00 ₴", 5000, guardCase{"менший погашений вклад, а зняття без місця", "PUT", "term-deposits/1", dep("nord", "3000", "@-100", "@-60", "")}},
+		{repaidNowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −8 000,00 ₴", 0, guardCase{"ще не погашений, а зняття без місця", "PUT", "term-deposits/1", dep("nord", "8000", "@-100", "@60", "")}},
+		{repaidNowhere, 204, "", 8500, guardCase{"менший, але знятого без місця вистачає", "PUT", "term-deposits/1", dep("nord", "6500", "@-100", "@-60", "")}},
+		{append(repaidNowhere, move("@-4", "500")), 409, "Готівки в резерві 2 500,00 ₴, а стане −1 000,00 ₴", 7000,
+			guardCase{"вклад за нові гроші, а погашене знято без місця", "POST", "term-deposits", dep("nord", "3500", "@-50", "@200", "")}},
+		{append(repaidNowhere, [2]string{"reserve", `{"date":"@-4","amount":"-1500"}`}), 409, "Готівки в резерві 500,00 ₴, а стане −1 000,00 ₴", 8500,
+			guardCase{"менше поповнення погашеного, а зняття без місця", "PUT", "term-deposits/1/topups/1", `{"date":"@-80","amount":"500"}`}},
+		{redeemedNowhere, 409, "Готівки в резерві 3 000,00 ₴, а стане −5 800,00 ₴", 2200, guardCase{"менший лот погашеного, а зняття без місця", "PUT", "lots/1", lot(gOld, "2", "@-90", "")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, st := testServer(t)
