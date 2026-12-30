@@ -317,6 +317,35 @@ for (const [form, to] of [["buy", "portfolio/all/record/bond"], ["topup", "portf
   }
 }
 
+// Вікно — про сторінку, з якої його відкрили: нова адреса його закриває, а та сама —
+// ні. Вхід і перший пароль не про сторінку. А перемальовування, про яке вікно просить,
+// закриваючись, чекає, доки нова сторінка домалюється.
+{
+  const open = ["editPop", "loginPop", "setupPop"].map((id) => ({ id, close() { this.closed = true; } }));
+  const main = { getAttribute: () => "true", focus() {} };
+  const drawn = [], waiting = [];
+  const finish = () => waiting.splice(0).forEach((r) => r());
+  const app = Object.assign(Object.create(OddInvestApp.prototype), {
+    _tab: "portfolio", _item: "all", _pane: "positions", _painted: true, _places: new Map(), _hash: "#/portfolio/all/positions",
+    _setMaster() {}, _loadPage({ warm } = {}) { drawn.push(warm ? "запис" : "сторінка"); return new Promise((r) => { waiting.push(r); }); },
+    shadowRoot: { getElementById: () => main, querySelector: () => null, querySelectorAll: (q) => (q.startsWith("dialog[open]")
+      ? open.filter((d) => !d.closed && !(q.includes(`#${d.id}`) || d.id === "setupPop" && q.includes("[data-sticky]"))) : []) },
+  });
+  const shut = () => open.filter((d) => d.closed).map((d) => d.id).join();
+  const at = (hash) => { globalThis.window = { location: { hash }, history: { state: { entry: hash }, replaceState() {} }, scrollTo() {} }; };
+  at(app._hash);
+  await app._route();
+  if (shut()) bad.push(`та сама адреса закрила вікно: ${shut()}`);
+  at("#/plan/route/main");
+  const going = app._route();
+  if (shut() !== "editPop") bad.push(`нова адреса закрила «${shut()}»  — мало бути лише вікно правки`);
+  const redraw = app._ctx.reload();
+  await null;
+  if (drawn.join() !== "сторінка") bad.push(`перемальовування не дочекалось сторінки: ${drawn.join()}`);
+  finish(); await going; finish(); await redraw;
+  if (drawn.join() !== "сторінка,запис") bad.push(`після сторінки мало піти перемальовування: ${drawn.join()}`);
+}
+
 // ---------------------------------------------------------------------
 // 8. Назви сторінок у текстах
 // ---------------------------------------------------------------------

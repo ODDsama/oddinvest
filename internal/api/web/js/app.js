@@ -338,6 +338,11 @@ export class OddInvestApp extends HTMLElement {
     // перший, стане відомо аж після завантаження позицій. Адресу для
     // нього перепише _loadPage.
     if (r.redirect && !markerKind(r.item)) window.location.replace(`#/${r.redirect}`);
+    // Вікно — про сторінку, з якої його відкрили: «назад» міняв її під ним, і правка
+    // лота лишалась висіти над «Сьогодні». Вхід і перший пароль — не про сторінку.
+    if (window.location.hash !== this._hash) {
+      this.shadowRoot.querySelectorAll("dialog[open]:not(#loginPop, [data-sticky])").forEach((d) => d.close());
+    }
     // Нова сторінка відкривається згори, а «назад» і «вперед» — там, де її
     // лишили. Розрізняє їх ключ у history.state: новий запис історії
     // приходить без нього. (navigation.currentEntry.key — той самий ключ від
@@ -378,7 +383,9 @@ export class OddInvestApp extends HTMLElement {
       this._saveOrder(true);
     }
     if (changed || !this._painted) {
-      await this._loadPage();
+      const loading = this._loading = this._loadPage();
+      await loading;
+      if (this._loading === loading) this._loading = null;
       this._painted = true;
       // Якір спрацьовує раз, на вході: інакше кожне перемальовування після
       // запису повертало б до нього з місця, куди людина вже перейшла.
@@ -481,8 +488,14 @@ export class OddInvestApp extends HTMLElement {
       positions: this._posData,
       root: this.shadowRoot,
       toast: (msg, ok, link) => this._toast(msg, ok, link),
-      // Теплий перерендер: панель уже на екрані, змінилось одне число.
-      reload: () => this._loadPage({ warm: true }),
+      // Теплий перерендер: панель уже на екрані, змінилось одне число. Сторінку,
+      // яка ще малюється, чекає: удвох вони писали б в одне місце, і «Маршрут», що
+      // картки дописує, показував їх двічі — «назад» закрив вікно, і воно попросило
+      // перемалювати вже нову сторінку.
+      reload: () => {
+        const again = () => this._loadPage({ warm: true });
+        return this._loading ? this._loading.then(again, again) : again();
+      },
       brokerList: (lots) => this._brokerList(lots),
       brokerOptions: (sel) => this._brokerOptions(sel),
       channelOptions: (lots) => this._channelOptions(lots),
