@@ -425,3 +425,47 @@ func TestNavComparedWithNearest(t *testing.T) {
 		t.Errorf("першу ЧВОПА звіряти нема з чим, маємо %v", d)
 	}
 }
+
+// Фонд, набраний іншим регістром, — той самий: залишок для продажу рахується
+// його, а купівля лишає рядок у журналі рішень. Доти законний продаж відхилявся
+// зі словами «лишалось 0».
+func TestFundOpFindsFundOfOtherCase(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	ctx := context.Background()
+	buy := func(fund string) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+"/api/funds",
+			guardBody(`{"date":"@-9","fund":"`+fund+`","kind":"buy","qty":2,"amount":"2000","broker":"nord"}`)); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("купівля «%s»: %d %s", fund, resp.StatusCode, b)
+		}
+	}
+	buy("Фонд Альфа")
+	funds, err := st.ListFunds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := funds[0]
+	f.ExpectedYieldBP = 2500 // без обіцянки фонду в рейтингу немає
+	if err := st.RenameFund(ctx, f.ID, f); err != nil {
+		t.Fatal(err)
+	}
+	was := len(decisions(t, srv.URL).Rows)
+	buy("фонд альфа")
+	if rows := decisions(t, srv.URL).Rows; len(rows) != was+1 || rows[0].Ref != "Фонд Альфа" {
+		t.Errorf("рішення про купівлю не записалось: %+v", rows)
+	}
+	// На руках 4: чотири продати можна, п'ятий — ні.
+	for _, c := range []struct {
+		qty  string
+		want int
+	}{{"5", http.StatusBadRequest}, {"4", http.StatusCreated}} {
+		if resp, b := do(t, "POST", srv.URL+"/api/funds",
+			guardBody(`{"date":"@0","fund":"ФОНД АЛЬФА","kind":"sell","qty":`+c.qty+`,"amount":"4400","broker":"nord"}`)); resp.StatusCode != c.want {
+			t.Errorf("продаж %s: %d %s", c.qty, resp.StatusCode, b)
+		}
+	}
+	if funds, err = st.ListFunds(ctx); err != nil || len(funds) != 1 {
+		t.Errorf("фонд мав лишитись один: %+v (%v)", funds, err)
+	}
+}

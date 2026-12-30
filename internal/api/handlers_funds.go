@@ -123,6 +123,12 @@ func (s *Server) handleAddFundOp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	// Назва — одразу з довідника: «інжур», набраний замість «Інжур», ліг би в той
+	// самий фонд, а залишок і рейтинг шукають його за точною назвою.
+	if op.Fund, err = s.st.FundName(r.Context(), op.Fund); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	now := time.Now()
 	if op.Kind == domain.FundSell {
 		ops, err := s.st.ListFundOps(r.Context())
