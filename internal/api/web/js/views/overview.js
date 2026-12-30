@@ -11,8 +11,11 @@
 //
 // ПОРЯДОК БЛОКІВ ВЕДЕ ПИТАННЯМ, А НЕ РОЗМІРОМ ЧИСЕЛ. Спершу що потребує
 // рішення — черга ПЕРШОЮ й цілком, «Тримай на оці» згорнуто; далі
-// скільки в мене; і аж тоді контекст: місяць, наступна виплата, план,
-// що заходить, найближча віха, борг.
+// скільки в мене; і аж тоді контекст: місяць, план, що заходить, борг.
+//
+// ПЛИТКИ «НАСТУПНА ВИПЛАТА» ТУТ НЕМАЄ: та сама виплата стоїть рядком у
+// «Найближчих надходженнях», ще й із брокером. Датою вона лишається в
+// порожній черзі (tasks.js) — там вона відповідає, коли повертатись.
 //
 // ВАЛЮТНОГО РЕБАЛАНСУ ТУТ НЕМАЄ: картка живе лише в «Портфель →
 // Структура», а сюди приходить задачею в черзі (review-rebalance), коли
@@ -34,7 +37,7 @@
 
 import {
   esc, uah0, signedUAH, pct, capitalUAH, outsideUAH, dayMonth,
-  plural, approxOther, cur2, REAL_FX,
+  plural, approxOther, REAL_FX,
 } from "../format.js";
 import { tile, empty } from "../components.js";
 import { routeFor } from "../routes.js";
@@ -161,12 +164,18 @@ function routePreviewHTML(legs) {
   // Ноги маршруту (/api/route → legs), і сума — inflow_uah: те, що ляже на
   // рахунок того дня, як і в колонці «Надійде» самого маршруту. Доти картка
   // читала неіснуючі rows/amount і на будь-яких даних показувала порожнечу.
+  // Брокер — бо той самий папір у двох брокерів дає два рядки на один день, і
+  // без нього вони читались дублем. Пояснення (inflow_why) — чому прийде менше,
+  // ніж нараховано: готовим рядком, як і в маршруті.
   return `<div class="card">
     <h2 class="card-head"><span>Найближчі надходження</span>
       <a class="lnk" href="${routeFor("plan/route/main")}">увесь маршрут</a></h2>
-    ${legs.slice(0, 5).map((l) => `<div class="pv-row">
-      <span class="muted">${esc(dayMonth(l.date))} · ${esc(l.label || "")}</span>
-      <span>${uah0(l.inflow_uah)}</span>
+    ${legs.slice(0, 5).map((l) => `<div class="pv-row leg">
+      <span class="muted">${esc([dayMonth(l.date), l.label,
+    l.broker === "—" || l.label.toLowerCase().includes(l.broker.toLowerCase()) ? "" : l.broker]
+    .filter(Boolean).join(" · "))}${
+  l.inflow_why ? `<div class="fine-xs">${esc(l.inflow_why)}</div>` : ""}</span>
+      <span class="nowrap">${uah0(l.inflow_uah)}</span>
     </div>`).join("")}
   </div>`;
 }
@@ -210,7 +219,6 @@ export async function overview(ctx, main) {
     loadReinvest(ctx),
   ]);
   const s = ctx.summary || {};
-  const np = s.next_payment;
 
   // Заголовок — для читача екрана й навігації заголовками: видимий підпис
   // сторінки вже є на вкладці, і другий над чергою був би підписом до
@@ -222,9 +230,6 @@ export async function overview(ctx, main) {
     ${heroHTML(ctx)}
     <div class="tiles flush">
       ${monthTile(ctx, s)}
-      ${tile("Наступна виплата",
-    np ? cur2(Number(np.amount), np.currency) : "—",
-    np ? `<div class="sub">${dayMonth(np.date)}</div>` : "")}
       ${tile("План",
     s.plan_provides_uah > 0 ? `${uah0(s.plan_provides_uah)}/міс` : "—",
     planTileSub(ctx, planDoc))}

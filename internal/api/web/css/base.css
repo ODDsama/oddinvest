@@ -861,6 +861,11 @@ main:focus { outline: none; }
    окремо. */
 :host([data-solo]) #master { display: none; }
 
+/* І шапки сторінки в неї немає (назву вже каже вкладка), тож відступ під
+   шапкою застосунку дає сама область: заголовок черги «Зараз» інакше липнув
+   до межі. */
+:host([data-solo]) main { padding-top: var(--oi-gap-lg); }
+
 @media (min-width: 900px) {
   header { padding: 0 var(--oi-gap-xl); }
 
@@ -1704,6 +1709,9 @@ td.num .sale-f { text-align: right; }
   border-bottom: var(--oi-rule) solid var(--oi-border);
 }
 .pv-row:last-of-type { border-bottom: none; }
+/* Надходження на «Сьогодні»: підпис із поясненням буває на кілька рядків і
+   впирався б у суму. */
+.pv-row.leg { gap: var(--oi-gap); }
 
 .chart-grid { display: flex; flex-wrap: wrap; gap: var(--oi-gap-lg); margin-bottom: var(--oi-gap-lg); align-items: stretch; }
 .chart-grid > .card { flex: 1 1 300px; min-width: 0; }
