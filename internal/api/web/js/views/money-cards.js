@@ -310,7 +310,8 @@ export const reserveCashField = () => selectOf("from_reserve", "Гроші", [["
 /** Місця з готівкою у валюті запису; вибирати нема з чого — поля не видно.
  *
  *  at(form) каже, куди йде запис: cur — валюта (порожньо, коли ще не відома),
- *  bank — установа, to — "reserve", id цілі або порожньо, коли це портфель.
+ *  bank — установа, to — "reserve", id цілі або порожньо, коли це портфель,
+ *  rated — папір у валюті, а платять гривнею за курсом брокера.
  *
  *  Погашене, що лежить у цій установі, запис резерву чи цілі бере першим і без
  *  вибору (engine/earmark_pool.go). Назвати його «нові» означало б сховати, що
@@ -321,21 +322,27 @@ export function wireReserveCash(ctx, form, at) {
   const hint = document.createElement("div");
   hint.className = "note mt-sm";
   form.after(hint);
-  const sync = () => {
-    const { cur, bank, to } = at(form);
+  // Вибір людини. Місце, що зникло разом із валютою чи через курс, повернеться —
+  // і вибір разом із ним.
+  let picked = "";
+  const sync = (e) => {
+    if (e && e.target === sel) picked = sel.value;
+    const { cur, bank, to, rated } = at(form);
     const { reserve = {}, goals = [] } = ctx.summary || {};
-    const spots = (reserve.holdings || []).filter((h) => h.currency === cur && h.amount > 0);
+    const cash = (reserve.holdings || []).filter((h) => h.amount > 0);
+    const spots = rated ? [] : cash.filter((h) => h.currency === cur);
     const { repaid = [] } = (to === "reserve" ? reserve : goals.find((g) => String(g.id) === to)) || {};
     const here = repaid.find((r) => r.currency === cur && (r.bank || "").toLowerCase() === bank.toLowerCase());
-    const was = sel.value;
     sel.innerHTML = [["", here ? `спершу ${fmtCur(here.amount, cur)} погашеного тут, решта нові` : "нові"],
       ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
         `з резерву: ${spotName(h)} · ${fmtCur(h.amount, cur)}`])]
       .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
-    sel.value = was;
+    sel.value = picked;
     if (sel.selectedIndex < 0) sel.value = "";
     sel.parentElement.hidden = !spots.length && !here;
-    if (!here || sel.value) {
+    if (rated && cash.length) {
+      hint.textContent = "Платиш гривнею за курсом брокера: якщо це гроші резерву, зніми їх окремим рухом у журналі резерву.";
+    } else if (!here || sel.value) {
       hint.textContent = "";
     } else {
       hint.textContent = `Тут лежить ${fmtCur(here.amount, cur)} погашеного: запис візьме їх першими. Якщо гроші справді нові, `

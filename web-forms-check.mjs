@@ -319,6 +319,14 @@ class Select {
   same("гроші, вибраний резерв", sel.text, "з резерву: Банк А · 2 000,00 ₴");
   if (!hint.hidden) bad.push("гроші: резерв уже вибрано, а підказка ще радить його вибрати");
 
+  // З курсом брокера платять гривнею: місця у валюті зникають, а вибір — ні.
+  now({ currency: "USD", is_reserve: false });
+  pick("готівка");
+  same("гроші, курс брокера", now({ rate: "44" }), "поля немає");
+  if (!hint.textContent.includes("окремим рухом") || hint.hidden) bad.push("гроші: про курс брокера не сказано");
+  same("гроші, курс стерто", now({ rate: "" }), "з резерву: готівка · 700,00 $");
+  same("гроші, місце в запиті", JSON.stringify(reserveCashBody(form)), '{"place":"готівка"}');
+
   // Вклад цілі бере погашене своєї цілі, а не резерву.
   const to = (goal) => {
     sel.innerHTML = '<option value="">нові</option>';
