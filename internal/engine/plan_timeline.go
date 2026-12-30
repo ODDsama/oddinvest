@@ -855,8 +855,8 @@ func profileEvents(cashflow []domain.CashflowItem, rows []state.FundPositionRow,
 			continue
 		}
 		kind, label := "bond", cf.ISIN
-		if domain.IsFundISIN(cf.ISIN) {
-			continue // у фонда своя подія нижче, з податком на закритті
+		if domain.IsFundISIN(cf.ISIN) || domain.IsNPFISIN(cf.ISIN) {
+			continue // у них своя подія нижче
 		}
 		if strings.HasPrefix(cf.ISIN, "deposit:") {
 			kind, label = "deposit", "вклад"

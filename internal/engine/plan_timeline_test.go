@@ -6,7 +6,9 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
+	money "github.com/Rhymond/go-money"
 )
 
 // Минулий рік помісячно: план розгортається з таблиці потоків назад, факт
@@ -346,5 +348,21 @@ func TestPlanProfileEndsAtDeadline(t *testing.T) {
 	}
 	if got := p.Points[1].Date; got != "2027-02-28" {
 		t.Errorf("друга точка %s, чекали лютий", got)
+	}
+}
+
+// Разова пенсійна виплата — одна подія під назвою рахунку: з розкладу вона
+// прийшла б удруге й під ключем «npf:1».
+func TestProfileShowsPensionOnce(t *testing.T) {
+	const access = domain.Date("2027-05-20")
+	for today, want := range map[domain.Date]int{"2027-04-10": 1, "2027-05-10": 0} {
+		events := profileEvents(
+			[]domain.CashflowItem{{Date: access, ISIN: "npf:1", Type: domain.PayRedemption, Amount: money.New(45_000_00, money.UAH)}},
+			nil, nil, []state.NPFPositionRow{{Name: "Дивокрай", AccessDate: string(access), ValueUAH: uahOf(50_000)}},
+			[]domain.NPFAccount{{ID: 1, Name: "Дивокрай", AccessDate: access, IncomeTaxBP: 1000}},
+			nil, NewPlanMarks(nil), today, "2028-01-01", nil)
+		if len(events) != want || want == 1 && (events[0].Label != "Дивокрай" || events[0].AmountUAH.Major() != 45_000) {
+			t.Errorf("%s: %+v", today, events)
+		}
 	}
 }
