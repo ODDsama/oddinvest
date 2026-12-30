@@ -52,9 +52,21 @@ func TestMarkOfPaperBoughtTodayIsRefused(t *testing.T) {
 		t.Errorf("пенсійна виплата: %d %s", code, b)
 	}
 	// Погашення забирає папір зовсім, тож куплене сьогодні лишилось би ні з чим.
-	if code, b := markPayment(t, srv.URL, "UA4000227748", seedMaturity()); code != http.StatusBadRequest || !strings.Contains(b, "куплено сьогодні") {
-		t.Errorf("погашення, поки є куплене сьогодні: %d %s", code, b)
+	redeem := func(want int, why string) {
+		t.Helper()
+		if code, b := markPayment(t, srv.URL, "UA4000227748", seedMaturity()); code != want || want != http.StatusNoContent && !strings.Contains(b, "забирає папір цілком") {
+			t.Errorf("погашення, %s: %d %s", why, code, b)
+		}
 	}
+	redeem(http.StatusBadRequest, "поки є куплене сьогодні")
+	do(t, "DELETE", srv.URL+"/api/lots/1", "")
+	if resp, b := do(t, "POST", srv.URL+"/api/sales", fmt.Sprintf(
+		`{"lot_id":2,"qty":4,"clean_per_bond":"1000","sale_date":%q}`, today)); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("продаж: %d %s", resp.StatusCode, b)
+	}
+	redeem(http.StatusBadRequest, "поки є продане сьогодні")
+	do(t, "DELETE", srv.URL+"/api/sales/1", "")
+	redeem(http.StatusNoContent, "коли сьогодні нічого не було")
 }
 
 // Відсотки вкладу резерву прийшли раніше за графік, і їх уже забрали. Розірвання

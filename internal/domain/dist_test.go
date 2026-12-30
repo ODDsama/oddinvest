@@ -101,3 +101,54 @@ func TestIncomeCountsEveryBucketOnce(t *testing.T) {
 			"накопичувальний нулем", got, want)
 	}
 }
+
+// Фонд, що платить, закривається за пів року: доти він платить своє, того місяця
+// віддає вкладене з податком на дохід, а далі ці гроші працюють під ставку рукава.
+func TestDistReturnsMoneyOnClose(t *testing.T) {
+	s := Sleeve{
+		Currency: "UAH", Rate0: 1, RatePct: 0, RateTerminalPct: 0,
+		Dist: []Dist{{Value: 10_000, Cost: 8_000, RatePct: 12, CloseM: 6, TaxPct: 20, ExitTaxPct: 50}},
+	}
+	paid := 10_000 * MonthlyRate(12)
+	for _, c := range []struct {
+		month         int
+		total, income float64
+	}{
+		{5, 10_000 + 5*paid, paid},
+		// 2 000 доходу, з них 400 податку; виплата останнього місяця ще була.
+		{6, 9_600 + 6*paid, 0},
+		{24, 9_600 + 6*paid, 0},
+	} {
+		got := ProjectSleeves([]Sleeve{s}, 0, c.month)
+		if math.Abs(got.TodayUAH-c.total) > 0.01 || math.Abs(got.IncomeMonthlyTodayUAH-c.income) > 0.01 {
+			t.Errorf("місяць %d: капітал %.2f, дохід %.2f; чекали %.2f і %.2f",
+				c.month, got.TodayUAH, got.IncomeMonthlyTodayUAH, c.total, c.income)
+		}
+	}
+	// Повернуте не лежить, а вкладається далі.
+	s.RatePct, s.RateTerminalPct = 15, 15
+	if got, want := ProjectSleeves([]Sleeve{s}, 0, 24).IncomeMonthlyTodayUAH, 9_600*MonthlyRate(15); got < want {
+		t.Errorf("після закриття дохід %.2f, а самі повернуті гроші дають %.2f", got, want)
+	}
+}
+
+// Докуплене фондом на виплату коштує свою ціну: при закритті податок — лише з
+// подорожчання, що було до сьогодні, а не з виплат удруге.
+func TestRebuyingFundPaysTaxOnce(t *testing.T) {
+	a := Accum{Value0: 10_000, Cost0: 8_000, RatePct: 12, Rebuys: true, CloseM: 12, TaxPct: 20, ExitTaxPct: 20}
+	const want = 11_200 - 400
+	if got := AccumCloseValue(a); math.Abs(got-want) > 0.01 {
+		t.Errorf("на закритті %.2f, чекали %d", got, want)
+	}
+	s := Sleeve{Currency: "UAH", Rate0: 1, Accum: []Accum{a}}
+	if got := ProjectSleeves([]Sleeve{s}, 0, 12).TodayUAH; math.Abs(got-want) > 0.01 {
+		t.Errorf("у прогнозі %.2f, чекали %d", got, want)
+	}
+	st := s.newState()
+	for m := 1; m < 12; m++ {
+		st.stepSleeve(s, m, 0)
+	}
+	if got, want := st.accumNet(), st.accumTotal()-400; math.Abs(got-want) > 0.01 {
+		t.Errorf("продати за місяць до закриття — %.2f, чекали %.2f", got, want)
+	}
+}

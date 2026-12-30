@@ -867,30 +867,31 @@ func profileEvents(cashflow []domain.CashflowItem, rows []state.FundPositionRow,
 		})
 	}
 
-	// Накопичувальний фонд віддає гроші рівно раз — на закритті, і саме
-	// цього моменту в розкладі немає взагалі.
+	// Фонд віддає вкладене рівно раз — на закритті, і саме цього моменту в розкладі
+	// немає взагалі: там лише виплати до нього (fundPayouts).
 	byName := map[string]store.Fund{}
 	for _, f := range refs {
 		byName[f.Name] = f
 	}
 	for _, r := range rows {
 		ref := byName[r.Fund]
-		if ref.Kind != store.FundAccumulating || ref.CloseDate == "" {
+		if ref.CloseDate == "" {
 			continue
 		}
 		close := domain.Date(ref.CloseDate)
 		if close < today || close > to {
 			continue
 		}
-		closeM := MonthOffsetRaw(today, close)
-		if closeM < 1 {
-			continue
-		}
 		// MarketValue у рядку документа вже гривневий, тож і подія гривнева.
-		v := domain.AccumCloseValue(domain.Accum{
-			Value0: r.MarketValue.Major(), Cost0: r.CostBasis.Major(),
-			RatePct: r.ExpectedPct, CloseM: closeM, TaxPct: r.IncomeTaxPct,
-		})
+		a := domain.Accum{Value0: r.MarketValue.Major(), Cost0: r.CostBasis.Major(),
+			CloseM: fundCloseM(ref.CloseDate, today), TaxPct: r.IncomeTaxPct}
+		switch ref.Kind { // розподільний не росте: його дохід — виплати
+		case store.FundAccumulating:
+			a.RatePct = r.ExpectedPct
+		case store.FundReinvesting:
+			a.RatePct, a.Rebuys = fundPayoutRatePct(ref, r.YieldNetPct), true
+		}
+		v := domain.AccumCloseValue(a)
 		if v <= 0 {
 			continue
 		}

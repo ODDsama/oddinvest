@@ -103,6 +103,19 @@ func TestSalary(t *testing.T) {
 	if c := p.CostUAH.Major(); c < 100_000 || c > 108_000 {
 		t.Errorf("партія коштує %.2f, чекали номінал із НКД", c)
 	}
+
+	// Червневий купон уже прийшов: новій партії його не заплатять.
+	if err := st.MarkReceived(ctx, free, "2027-06-09", now); err != nil {
+		t.Fatal(err)
+	}
+	if doc, err = New(st, slog.New(slog.DiscardHandler)).Salary(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range doc.Papers {
+		if p.Label == free && (!p.PaysUAH[5].IsZero() || p.PaysUAH[11].IsZero()) {
+			t.Errorf("партія обіцяє %v, а червневий купон уже виплачено", p.PaysUAH)
+		}
+	}
 }
 
 // Фонд платить щомісяця рівно частку ставки після податку, а після закриття — нічого;

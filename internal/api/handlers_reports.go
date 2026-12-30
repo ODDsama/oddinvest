@@ -5,6 +5,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -73,24 +74,8 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if d.After(today) {
-			// Прийшло сьогодні — отже, тим, хто мав папір до сьогодні
-			// (Payment.Came). Куплений сьогодні не дав би нічого, і рядок просто
-			// зник би під «Позначено отриманим». А погашення без нього лишило б
-			// такий лот ні з чим: паперу вже немає, грошей за нього — теж.
-			lots, sales, bonds, _, err := s.Portfolio(r.Context())
-			if err != nil {
-				writeErr(w, http.StatusInternalServerError, err)
-				return
-			}
-			had, fresh := false, false
-			for _, l := range lots {
-				if l.ISIN == req.ISIN {
-					had, fresh = had || domain.HolderQty(l, sales, today) > 0, fresh || l.BuyDate == today
-				}
-			}
-			// Вкладу, фонду чи пенсійного рахунку серед паперів немає.
-			if b, paper := bonds[req.ISIN]; paper && (!had || fresh && d == b.Maturity) {
-				writeErr(w, http.StatusBadRequest, errors.New("папір куплено сьогодні, а виплата, що вже прийшла, — тому, хто мав його до того. Перевір дату купівлі"))
+			if err := s.paperPaidToday(r.Context(), req.ISIN, d, today); err != nil {
+				writeErr(w, http.StatusBadRequest, err)
 				return
 			}
 		}
@@ -100,6 +85,35 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// paperPaidToday — чи могла виплата паперу, яка за графіком ще попереду, прийти вже
+// сьогодні. Прийшла вона тим, хто мав папір до сьогодні (Payment.Came): на щойно
+// куплений не дала б нічого, і рядок просто зник би під «Позначено отриманим».
+// Погашення ж забирає папір цілком, тож із сьогоднішньою купівлею чи продажем не
+// сходиться: куплене лишилось би ні з чим, а продане порахувалось би двічі.
+func (s *Server) paperPaidToday(ctx context.Context, isin string, due, today domain.Date) error {
+	lots, sales, bonds, _, err := s.Portfolio(ctx)
+	if err != nil {
+		return err
+	}
+	b, paper := bonds[isin]
+	had, traded := !paper, false // вклад, фонд і пенсійний рахунок — не про це
+	for _, l := range lots {
+		if l.ISIN == isin {
+			had = had || domain.HolderQty(l, sales, today) > 0
+			traded = traded || l.BuyDate == today || slices.ContainsFunc(sales, func(x domain.Sale) bool {
+				return x.LotID == l.ID && x.SaleDate == today
+			})
+		}
+	}
+	switch {
+	case !had:
+		return engine.BadRequestf("папір куплено сьогодні, а виплата, що вже прийшла, — тому, хто мав його до того. Перевір дату купівлі")
+	case traded && due == b.Maturity:
+		return engine.BadRequestf("%s сьогодні купували чи продавали, а погашення забирає папір цілком. Перевір дати", isin)
+	}
+	return nil
 }
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {

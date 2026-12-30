@@ -127,6 +127,12 @@ func TestEarlyPaymentIsPaidOnItsDay(t *testing.T) {
 			t.Errorf("%s: %v, чекали %v", name, got, want)
 		}
 	}
+	// Куплене після приходу купона, хоч і до його дати, купона не отримало — і в
+	// результаті пізнішого продажу його немає.
+	after := Sale{ID: 2, LotID: 2, SaleDate: "2027-01-20", Qty: 2, CleanPerBond: uah(1000_00)}
+	if got := minor(RealizedResult(lots[1], after, early)); got != int64(0) {
+		t.Errorf("результат продажу %v, а купона лот не бачив", got)
+	}
 	// До приходу накопичене є, після нього й до дати графіка — ні, далі знову росте.
 	for on, some := range map[Date]bool{"2026-12-30": true, day: false, "2027-01-06": false, "2027-01-20": true} {
 		if acc, err := EstimateAccrued(early, "UA1", on); err != nil || acc.IsZero() == some {

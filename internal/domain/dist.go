@@ -38,8 +38,12 @@ type Dist struct {
 	// сама, що й у календарі: обіцянка фонду, якщо задана, інакше
 	// виміряна дивідендна.
 	RatePct float64
-	// ExitTaxPct — податок на дохід при продажу сертифікатів, %.
+	// ExitTaxPct — податок на дохід при продажу сертифікатів, %; TaxPct — при
+	// закритті фонду. Настає рівно одне з двох (довід при Accum.TaxPct).
 	ExitTaxPct float64
+	TaxPct     float64
+	// CloseM — місяць, коли фонд закривається й віддає гроші; 0 — не закривається.
+	CloseM int
 }
 
 // distState — розподільна позиція під час симуляції.
@@ -47,6 +51,8 @@ type distState struct {
 	value, cost float64
 	rM          float64 // місячна ставка, порахована раз
 	exitTaxPct  float64
+	taxPct      float64
+	closeM      int
 }
 
 // pay — виплати цього місяця, які стають готівкою.
@@ -54,6 +60,20 @@ func (p *projState) pay() float64 {
 	out := 0.0
 	for i := range p.dist {
 		out += p.dist[i].value * p.dist[i].rM
+	}
+	return out
+}
+
+// closeDist — розподільні, що закриваються на місяці m, віддають усе разом. Далі
+// ці гроші працюють під ставку рукава, як і в накопичувальних (grow): фонду вже
+// немає, і платити нема кому.
+func (p *projState) closeDist(m int) float64 {
+	out := 0.0
+	for i := range p.dist {
+		if d := &p.dist[i]; d.closeM > 0 && m >= d.closeM {
+			out += NetAfterExitTax(d.value, d.cost, d.taxPct)
+			d.value, d.cost = 0, 0
+		}
 	}
 	return out
 }

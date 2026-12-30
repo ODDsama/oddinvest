@@ -65,6 +65,11 @@ type Accum struct {
 	// внесків тут не звільнене. Для сертифікатів фондів — ні: там податок
 	// з доходу (рішення власника 2026-09-24).
 	TaxOnPayout bool
+	// Rebuys — приріст тут не подорожчання, а сертифікати, які фонд докупив сам на
+	// виплату, уже після податку. Коштують вони рівно свою ціну, тож собівартість
+	// росте разом із вартістю, і вдруге податку з них немає — ні на закритті, ні
+	// при продажу (так само рахують «Потрібні гроші», needFund).
+	Rebuys bool
 	// Locked — позицію НЕ можна продати достроково (НПФ). Вона росте й
 	// закривається на CloseM як усі, але в ліквідність не входить і в
 	// декумуляції не витрачається. Див. шапку файла.
@@ -136,6 +141,7 @@ type accumState struct {
 	taxPct      float64
 	exitTaxPct  float64
 	taxOnPayout bool
+	rebuys      bool
 	closed      bool
 	locked      bool
 	contrib     []float64
@@ -180,6 +186,9 @@ func (p *projState) grow(m int) float64 {
 				released += pay
 			}
 			continue
+		}
+		if a.rebuys {
+			a.cost += a.value * a.rM
 		}
 		a.value *= 1 + a.rM
 		// Внесок ПІСЛЯ зростання — та сама конвенція, що в projState.step,
@@ -248,6 +257,9 @@ func AccumCloseValue(a Accum) float64 {
 		value: a.Value0, cost: a.Cost0, rM: rM, contrib: a.ContribByMonth,
 	}
 	for m := 1; m <= a.CloseM; m++ {
+		if a.Rebuys {
+			st.cost += st.value * rM
+		}
 		st.value *= 1 + rM
 		if c := st.contribAt(m); c > 0 {
 			st.value += c

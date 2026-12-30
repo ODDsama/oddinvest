@@ -148,7 +148,7 @@ func (s Sleeve) newState() projState {
 				closeM: a.CloseM, taxPct: a.TaxPct, exitTaxPct: a.ExitTaxPct,
 				taxOnPayout: a.TaxOnPayout,
 				locked:      a.Locked, contrib: a.ContribByMonth,
-				payoutM: a.PayoutM,
+				payoutM: a.PayoutM, rebuys: a.Rebuys,
 			})
 		}
 	}
@@ -157,7 +157,7 @@ func (s Sleeve) newState() projState {
 		for _, d := range s.Dist {
 			st.dist = append(st.dist, distState{
 				value: d.Value, cost: d.Cost, rM: MonthlyRate(d.RatePct),
-				exitTaxPct: d.ExitTaxPct,
+				exitTaxPct: d.ExitTaxPct, taxPct: d.TaxPct, closeM: d.CloseM,
 			})
 		}
 	}
@@ -168,9 +168,9 @@ func (s Sleeve) newState() projState {
 //
 // Гроші фондів приходять ТИМ САМИМ входом, що й купон: далі вони лежать
 // готівкою, доки не назбирається на найдешевший папір. Два джерела:
-// дивіденди розподільних позицій (щомісяця, весь горизонт) і разова сума
-// накопичувальної, яка цього місяця закрилась. Остання далі працює за
-// ставкою рукава, а не за фондовою — фонду на той момент немає.
+// дивіденди розподільних позицій (щомісяця, доки фонд не закрився) і разова
+// сума того, що цього місяця закрилось. Остання далі працює за ставкою рукава,
+// а не за фондовою — фонду на той момент немає.
 //
 // Внесок передається зовні, а не береться з рукава, бо декумуляція
 // крокує тими самими правилами, але без внесків.
@@ -185,7 +185,7 @@ func (p *projState) stepSleeve(s Sleeve, m int, contrib float64) {
 		p.debit(amt)
 		p.locked += amt
 	}
-	fromFunds := p.grow(m) + p.pay()
+	fromFunds := p.grow(m) + p.pay() + p.closeDist(m)
 	p.step(MonthlyRate(s.rateAt(m)), contrib, s.Threshold, s.Coupon[m]+fromFunds, s.Redeem[m])
 }
 

@@ -281,7 +281,7 @@ func reserveBondEarned(src *sources, arrived func(string, domain.Date) bool) ([]
 			got := cf.Amount.Amount()
 			// Лише остаточне погашення: після часткового папір ще на руках.
 			if cf.Type == domain.PayRedemption && cf.Date == src.bonds[l.ISIN].Maturity {
-				got -= domain.MinorForQty(l.PricePerBond.Amount(), domain.HolderQty(l, src.sales, cf.Came()), l.ISIN)
+				got -= domain.MinorForQty(l.PricePerBond.Amount(), domain.HolderQty(l, src.sales, cf.Date), l.ISIN)
 			}
 			add(cf.Came(), got, cf.Amount.Currency().Code, l.ISIN)
 		}

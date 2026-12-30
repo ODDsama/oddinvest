@@ -36,7 +36,7 @@ func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool) func(o
 	cur := l.PricePerBond.Currency().Code
 	var own []Payment
 	for _, p := range pays {
-		if p.ISIN == l.ISIN && p.PerBond != nil && p.PerBond.Currency().Code == cur && p.Came().After(l.BuyDate) {
+		if p.ISIN == l.ISIN && p.PerBond != nil && p.PerBond.Currency().Code == cur && p.PayDate.After(l.BuyDate) {
 			own = append(own, p)
 		}
 	}

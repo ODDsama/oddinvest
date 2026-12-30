@@ -182,10 +182,13 @@ func inFundCurrency(rate float64, expCur, fundCur string, deval float64) float64
 	return ((1+rate/100)*(1+deval/100) - 1) * 100
 }
 
-// accumCloseM — на якому місяці симуляції фонд закривається.
-// 0 = не закривається; дата в минулому теж дає 0, бо закриття, яке вже
-// сталося, у майбутню симуляцію не переносять.
-func accumCloseM(closeDate string, today domain.Date) int {
+// fundCloseM — на якому місяці симуляції фонд закривається; 0 — не закривається.
+//
+// Закриття цього місяця — перший крок, як і купон цього місяця. І те, що вже
+// минуло, теж: фонд, закритий раніше, а досі в позиціях, віддає гроші одразу, як
+// прострочена виплата («Якщо зникне дохід»). Нуль означав би тут «не закриється
+// ніколи», і такий фонд ріс чи платив би в прогнозі вічно.
+func fundCloseM(closeDate string, today domain.Date) int {
 	if closeDate == "" {
 		return 0
 	}
@@ -193,10 +196,7 @@ func accumCloseM(closeDate string, today domain.Date) int {
 	if err != nil {
 		return 0
 	}
-	if m := domain.MonthsBetween(today, d); m > 0 {
-		return m
-	}
-	return 0
+	return max(1, domain.MonthsBetween(today, d))
 }
 
 // buildFunds зводить позиції фондів у рядки картки.
@@ -318,14 +318,17 @@ func buildFunds(src *sources, hold domain.Holdings, rates fx.Rates,
 		cost := float64(fp.CostBasis) / 100
 		rate := fundOwnRatePct(ref, y)
 		exitTax := float64(ref.ExitTaxBP) / 100
+		// Закриття — в усіх трьох видів однакове: того місяця фонд віддає все разом,
+		// з податком на дохід, і далі ні росте, ні платить (fundPayouts, needFund).
+		closeM, closeTax := fundCloseM(ref.CloseDate, today), float64(ref.IncomeTaxBP)/100
 		switch ref.Kind {
 		case store.FundAccumulating:
 			out.Accum[fcur] = append(out.Accum[fcur], domain.Accum{
 				Value0:  value,
 				Cost0:   cost,
 				RatePct: inFundCurrency(rate, ref.ExpectedYieldCur, fcur, deval),
-				CloseM:  accumCloseM(ref.CloseDate, today),
-				TaxPct:  float64(ref.IncomeTaxBP) / 100,
+				CloseM:  closeM,
+				TaxPct:  closeTax,
 				// Дострокова ставка — окреме число: дожити до закриття й
 				// вийти раніше це різні події з різними податками.
 				ExitTaxPct: exitTax,
@@ -336,12 +339,9 @@ func buildFunds(src *sources, hold domain.Holdings, rates fx.Rates,
 			// Dist означає «капітал, що не росте й платить власною ставкою»
 			// (dist.go), тобто рівно навпаки.
 			//
-			// CloseM НУЛЬОВИЙ, і фейкової дати закриття тут не зʼявляється:
-			// нуль у Accum уже означає «не закривається, росте до кінця
-			// горизонту» (accum.go), а grow() заходить у гілку закриття лише
-			// при closeM > 0. TaxPct теж не потрібен — податку при закритті
-			// не буде, бо закриття не буде; вихід із позиції рахується
-			// ExitTaxPct, як і в розподільного.
+			// Росте він докупленим за виплату, з якої податок уже взято
+			// (Accum.Rebuys), тож при закритті чи продажу оподатковується лише
+			// подорожчання, що набігло до сьогодні.
 			//
 			// inFundCurrency НЕ ЗАСТОСОВУЄТЬСЯ, і це найлегша помилка в
 			// усій гілці, бо сусідня accum-гілка його застосовує. Поправка
@@ -353,11 +353,13 @@ func buildFunds(src *sources, hold domain.Holdings, rates fx.Rates,
 			// Ставка — ВИПЛАТ, після податку з кожного дивіденду: реінвестує
 			// фонд уже утримане (fundPayoutRatePct).
 			out.Accum[fcur] = append(out.Accum[fcur], domain.Accum{
-				Value0: value, Cost0: cost, RatePct: fundPayoutRatePct(ref, y), ExitTaxPct: exitTax,
+				Value0: value, Cost0: cost, RatePct: fundPayoutRatePct(ref, y), Rebuys: true,
+				CloseM: closeM, TaxPct: closeTax, ExitTaxPct: exitTax,
 			})
 		default:
 			out.Dist[fcur] = append(out.Dist[fcur], domain.Dist{
-				Value: value, Cost: cost, RatePct: fundPayoutRatePct(ref, y), ExitTaxPct: exitTax,
+				Value: value, Cost: cost, RatePct: fundPayoutRatePct(ref, y),
+				CloseM: closeM, TaxPct: closeTax, ExitTaxPct: exitTax,
 			})
 		}
 		// nominalPct — НОМІНАЛЬНИЙ ДВІЙНИК RealPct: те саме число до
