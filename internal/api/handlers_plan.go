@@ -160,8 +160,7 @@ func planFlowFromReq(req planFlowReq) (store.PlanFlow, error) {
 	// галочку й мала б право думати, що заборона записалась.
 	if req.Kind == "expense" && uses != "" {
 		return out, errors.New(
-			"дозвіл має лише дохід: витрачені гроші нікуди не йдуть, " +
-				"і жоден кошик їх не бачить")
+			"дозвіл має лише дохід: витрачені гроші далі нікуди не йдуть")
 	}
 	return store.PlanFlow{
 		Name: name, Kind: req.Kind, Amount: amt, Currency: cur, Cadence: req.Cadence,

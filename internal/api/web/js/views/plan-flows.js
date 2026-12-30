@@ -94,7 +94,7 @@ export function usesPillsHTML(f) {
   const on = new Set(f.uses);
   const pills = PLAN_USES.filter(([k]) => on.has(k))
     .map(([, label, cls]) => `<span class="pill ${cls}">${label}</span>`).join(" ");
-  return `<div class="fine-xs" title="решті кошиків ці гроші не дістаються">${
+  return `<div class="fine-xs" title="на інше ці гроші не підуть">${
     pills} <span class="muted">— тільки сюди</span></div>`;
 }
 

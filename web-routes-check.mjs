@@ -34,6 +34,7 @@ import { ANCHORS, parseRoute, routeFor, routeKnown, markerKind } from
   "./internal/api/web/js/routes.js";
 import { PATHS, TABS, HOME, panesFor } from "./internal/api/web/js/nav.js";
 import { applyOrder } from "./internal/api/web/js/navorder.js";
+import { KIND_ONE, KIND_MANY } from "./internal/api/web/js/master.js";
 
 const ROOT = "internal/api/web/js";
 
@@ -311,6 +312,30 @@ for (const [form, to] of [["buy", "portfolio/all/record/bond"], ["topup", "portf
     // Хто перемикає форми, той ще вибирає: курсор у полі відкрив би клавіатуру телефона.
     if (typing) bad.push(`перемикання на ${anchor}: курсор став у поле`);
     if (drawn !== times || (seen && got !== seen)) bad.push(`«назад» до ${anchor} → видно ${got}, намальовано наново ${drawn}  — мало бути ${seen}, ${times}`);
+  }
+}
+
+// ---------------------------------------------------------------------
+// 8. Назви сторінок у текстах
+// ---------------------------------------------------------------------
+//
+// «Задай витрати в Політиці → Резерв» читається бездоганно, а сторінки такої
+// вже немає: перейменування міняє дерево, а речення про нього лишаються.
+// Перевіряється перше слово після стрілки — рядок або група вкладки; далі йде
+// назва картки чи поля, а їх дерево не знає.
+const named = { portfolio: [...all.flatMap((p) => [p.label, p.view]), ...Object.values(KIND_ONE), ...Object.values(KIND_MANY)].filter(Boolean) };
+for (const t of TABS) if (t.key !== "portfolio") named[t.key] = t.items.map((it) => it.name);
+const TAB_WORD = /(Портфел[а-яіїє]+(?: цілком)?|План[іу]?|Політи[кц][а-яі]|Налаштуванн[а-яі]+)»?\s+→\s+«?/g;
+const tabOf = (w) => (w.startsWith("Портф") ? "portfolio" : w.startsWith("План") ? "plan" : w.startsWith("Пол") ? "policy" : "settings");
+const texts = [...walk(ROOT).filter((f) => f.endsWith(".js")), "README.md",
+  ...["internal/engine", "internal/api"].flatMap((d) => readdirSync(d).filter((f) => /(?<!_test)\.go$/.test(f)).map((f) => `${d}/${f}`))];
+for (const f of texts) {
+  const src = stripComments(readFileSync(f, "utf8"));
+  for (const m of src.matchAll(TAB_WORD)) {
+    const rest = src.slice(m.index + m[0].length, m.index + m[0].length + 60).replace(/\s+/g, " ");
+    if (!named[tabOf(m[1])].some((n) => rest.startsWith(n) && !/^[а-яіїєґ]/i.test(rest.slice(n.length)))) {
+      bad.push(`${f}:${src.slice(0, m.index).split("\n").length}  текст «${m[1]} → ${rest.slice(0, 24)}…»  — такої сторінки там немає`);
+    }
   }
 }
 

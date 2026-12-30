@@ -211,7 +211,7 @@ export function portfolioRows(ctx, d) {
  *  вже пораховане.
  *
  *  ЧИСЛО Є НЕ В КОЖНОГО РЯДКА, і порожнє місце тут краще за прочерк.
- *  Прочерк каже «тут мало б бути число, і його немає»; у «Важелів» і
+ *  Прочерк каже «тут мало б бути число, і його немає»; у «Стратегії» й
  *  «Резервної копії» числа немає ЗА ПРИРОДОЮ, і питати про нього нема
  *  сенсу. Прочерк лишається за тим, що виміряти можна, але поки нічим —
  *  так він і стоїть у дохідності резерву.
@@ -232,18 +232,6 @@ export function staticRows(tab, ctx) {
       const ind = s.independence || {};
       const d = contribTriad(ctx).hasActual ? ind.actual_date : ind.plan_date;
       return d ? [d.slice(0, 4), "незалежність", ""] : null;
-    },
-    mix: () => {
-      const n = overLimit(s).length;
-      return n ? [String(n), "понад ліміт", "danger"] : null;
-    },
-    reserve: () => {
-      const r = s.reserve;
-      return r && r.months
-        ? [r.months.toFixed(1).replace(".", ","),
-          r.target_months ? `з ${r.target_months} міс` : "міс",
-          r.target_months && r.months < r.target_months ? "warn" : "ok"]
-        : null;
     },
   };
   // Порядок — той, який поставив собі власник (navorder.js); без
