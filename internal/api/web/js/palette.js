@@ -35,7 +35,7 @@ const LIMIT = 12;
 // Адреса — те, що розуміє routeFor; підписи тут, бо там лише адреси: форма не
 // знає, як її звуть.
 const FORMS = [
-  ["portfolio/all/record/bond", "Записати покупку паперу", "купити купівля овдп облігація лот"],
+  ["portfolio/all/record/bond", "Записати покупку паперу", "купити купівля покупка овдп облігація лот"],
   ["portfolio/all/record/fund", "Операція з фондом", "купити продати сертифікат дивіденд"],
   ["portfolio/all/record/deposit", "Відкрити вклад", "новий депозит банк"],
   ["topup", "Поповнити вклад", "депозит"],
@@ -106,16 +106,20 @@ const stem = (w) => (w.length > 4 ? w.slice(0, -1) : w);
 /** Збіг: кожне слово запиту мусить знайтись — у підписі або, дешевше, серед
  *  слів сторінки. Початок підпису важить більше за початок слова, той — за
  *  підрядок, а будь-який із них — за збіг лише в словах: інакше точна назва
- *  губилась би серед сторінок, де її просто згадано. */
+ *  губилась би серед сторінок, де її просто згадано. Підпис праворуч — теж лише
+ *  слово: за «структурою» йдуть на саму сторінку, а не на «Балансир» із неї.
+ *  Інша форма слова — остання, але й у підписі: «виплати» мусять знайти
+ *  «Календар виплат». */
 function score(entry, words) {
-  const name = `${entry.label} ${entry.sub}`.toLowerCase();
-  const more = ` ${entry.words || ""}`.toLowerCase();
+  const name = entry.label.toLowerCase();
+  const more = ` ${entry.sub} ${entry.words || ""}`.toLowerCase();
   let total = 0;
   for (const w of words) {
-    if (name.startsWith(w)) total += 4;
-    else if (name.includes(" " + w)) total += 3;
-    else if (name.includes(w)) total += 2;
-    else if (more.includes(" " + stem(w))) total += 1;
+    if (name.startsWith(w)) total += 5;
+    else if (name.includes(" " + w)) total += 4;
+    else if (name.includes(w)) total += 3;
+    else if (more.includes(" " + w)) total += 2;
+    else if (` ${name}${more}`.includes(" " + stem(w))) total += 1;
     else return 0;
   }
   return total;
