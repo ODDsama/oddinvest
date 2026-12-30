@@ -3,7 +3,7 @@
 
 import {
   esc, curSym, dayMonth, pct, pp, uah2 as fmtUAH, signedUAH2, cur2 as fmtCur,
-  fundsCost, marketCostUAH,
+  fundsCost, marketCostUAH, plural,
 } from "../format.js";
 import { BOOK, currency, eq } from "../currency.js";
 import { infoBtn } from "../info.js";
@@ -25,14 +25,97 @@ function ladderBarsHTML(ctx) {
     lad.map((r) => ({ label: String(r.year), value: r.uah })), { showVals: true, W: w, H: h }));
 }
 
-/** Картка «з чого складається дохідність портфеля».
+/** Скільки вкладено, скільки це приносить і що вже вийшло — над таблицею.
  *
- *  Навіщо вона є. Плитка над нею показує ОДНЕ число й каже, по скількох
+ *  ТРИ ПЛИТКИ, А НЕ ДВАНАДЦЯТЬ (рішення власника Р10). Сюди заходять по
+ *  список, а він починався на другому екрані компʼютера й на третьому —
+ *  телефона. Решта чисел ціла: «Докладніше про дохідність» під таблицею.
+ *
+ *  Плитка мовчить, коли їй нема чого сказати, а не показує нуль: у портфелі
+ *  без жодного запису ряд нулів стояв над «Тут ще порожньо». */
+export function yieldTilesHTML(ctx) {
+  const s = ctx.summary || {};
+  const cost = marketCostUAH(s), funds = fundsCost(s);
+  const tiles = [
+    cost > 0 && tile("Вкладено в ОВДП і фонди", fmtUAH(cost),
+      `${funds > 0 ? `<div class="sub">з них ${fmtUAH(funds)} у фондах</div>` : ""}
+       <div class="sub-xs">без вкладів, НПФ і резерву</div>`),
+    s.blended_yield_pct > 0 && tile(`Дохідність портфеля ${infoBtn("yields")}`, pct(s.blended_yield_pct),
+      // Скільки саме грошей число покриває, каже рядок під ним: без нього
+      // складу не видно, і вклад без ставки чи ціль читались би як забуті. Хто
+      // саме поза числом — у таблиці «З чого складається дохідність».
+      `${yieldNote(s.blended_yield_real_pct, s.blended_yield_pct, afterDeval(s.blended_yield_basis))}
+       ${s.blended_yield_base_uah > 0
+    ? `<div class="sub-xs">по ${fmtUAH(s.blended_yield_base_uah)} з ${fmtUAH(s.capital_uah)} капіталу</div>` : ""}`),
+    totalTile(s.total_return),
+  ].filter(Boolean);
+  return tiles.length ? `<div class="tiles flush pairs">${tiles.join("")}</div>` : "";
+}
+
+/** Дохідність за фактом одним числом.
+ *
+ *  XIRR — те, що справді сталося з грошима, а не оцінка наперед. Реального
+ *  двійника в нього немає, тож слово «за фактом» ставимо явно.
+ *
+ *  Коли ставки ще немає, плитка НЕ порожніє: результат у грошах чесний з
+ *  першого дня, бо не ануалізований, а підпис називає, чого саме бракує
+ *  річному числу й скільки лишилось. Слово «Результат», а не «Зароблено»: на
+ *  молодому портфелі число законно відʼємне (папір куплений із премією, а
+ *  купон ще не прийшов), і «зароблено −62 ₴» було б дрібною неправдою там, де
+ *  все інше чесне. Поріг міряє вік ГРОШЕЙ, і береться він із документа
+ *  (min_days): друга копія числа розійшлася б із бекендом.
+ *
+ *  НЕ «НАРОСЛО», хоч сума поруч і схожа. Наросло — одне на застосунок: увесь
+ *  капітал мінус усе внесене («Як росте», «Машина часу»). Тут без готівки
+ *  резерву й цілей, бо питання інше — як працюють вкладені гроші, — тож і
+ *  число інше. Доти плитка звалась «Заробило», і на питання «скільки я
+ *  заробив» дві сторінки відповідали по-різному.
+ *
+ *  Плитки немає зовсім, коли немає обʼєкта: це не «нуль», а «сказати
+ *  нічого» — курсу на дату якогось руху не знайшлось, і вигадувати його
+ *  дорожче, ніж промовчати. */
+function totalTile(tot) {
+  if (!tot) return "";
+  const scope = `<div class="sub">без готівки резерву й цілей; весь портфель —
+    <a class="lnk" href="${routeFor("portfolio/all/time")}">Машина часу</a></div>`;
+  return tot.xirr_pct != null
+    ? tile(`Дохідність за фактом ${infoBtn("xirr")}`, pct(tot.xirr_pct, 2),
+      `<div class="sub">річних · ${signedUAH2(tot.gain_uah)}, ${pct(tot.gain_pct, 2)} від вкладеного</div>${scope}`)
+    : tile(`Результат за фактом ${infoBtn("xirr")}`, signedUAH2(tot.gain_uah),
+      `<div class="sub">${pct(tot.gain_pct, 2)} від вкладеного, НЕ в річних</div>${scope}
+       <div class="sub-xs">річна ставка зʼявиться, коли гроші попрацюють
+         ${tot.min_days} днів у середньому — зараз ${tot.money_days}</div>`);
+}
+
+// У гривні поруч стоїть і номінальна, тож реальна мусить назвати себе.
+const realPct = (v) => `${pct(v)}${currency() === BOOK ? " реальних" : ""}`;
+
+// У доларовій звітності головне число — вже реальне, а в таблиці позицій
+// великим стоїть номінал самого паперу: без підпису ті самі ОВДП показували б
+// 10,8 % і 16,8 % без жодного пояснення.
+const afterDeval = (basis) => [basis, currency() === BOOK ? "" : "після знецінення гривні"]
+  .filter(Boolean).join(" · ");
+
+/** Подробиці під таблицею позицій: склад дохідності по видах, розріз по
+ *  валютах і два числа про самі папери. Порожньо, коли розкладати нема чого.
+ */
+export function yieldDetailsHTML(ctx) {
+  const s = ctx.summary || {};
+  const body = yieldMixHTML(s) + currencyTilesHTML(s);
+  if (!body) return "";
+  const lag = (s.total_return || {}).fx_max_lag_days || 0;
+  return `<div class="card">${disclosure("yield-more", "Докладніше про дохідність", `${body}
+    ${s.total_return ? `<div class="sub-xs">«За фактом» вгорі рахується за курсом на дату кожного руху${
+      lag > 0 ? `; найстаріший курс відстав на ${lag} ${plural(lag, "день", "дні", "днів")}` : ""}.</div>` : ""}`,
+  "за видами й валютами")}</div>`;
+}
+
+/** Таблиця «з чого складається дохідність портфеля».
+ *
+ *  Навіщо вона є. Плитка вгорі показує ОДНЕ число й каже, по скількох
  *  грошах воно пораховане, — але не каже, чиї це гроші й чому решта поза
- *  ним. Доти відповіді не було ніде: чотири дохідності по видах лежать у
- *  kind_yield_real_pct від фази 9, а єдиний екран, що їх читав, показував
- *  ПО ОДНІЙ на сторінку воронки. Щоб побачити чотири числа, треба було
- *  обійти чотири сторінки, і поставити їх поруч не давав жоден.
+ *  ним. Доти відповіді не було ніде: чотири дохідності по видах показували
+ *  ПО ОДНІЙ на сторінку, і поставити їх поруч не давав жоден екран.
  *
  *  Рядки покривають УВЕСЬ капітал, а не лише те, що заробляє. Саме в цьому
  *  сенс: сума стовпця «грн-екв.» дорівнює capital_uah за побудовою
@@ -48,8 +131,7 @@ function ladderBarsHTML(ctx) {
  *  Нічого не рахується тут: усі числа приходять готовими зі стану. Друга
  *  копія зважування в JS — рівно та помилка, проти якої існує
  *  state/capital.go. */
-export function yieldMixCard(ctx) {
-  const s = ctx.summary || {};
+function yieldMixHTML(s) {
   const real = s.kind_yield_real_pct || {}, nom = s.kind_yield_pct || {};
   const rows = [];
   for (const k of ["bonds", "funds", "deposits", "npf"]) {
@@ -70,183 +152,95 @@ export function yieldMixCard(ctx) {
       money: s.reserve_uah - papers, idle: true });
   }
   // Цілі накопичення — тієї ж природи, що й подушка: гроші в капіталі є,
-  // дохідності в них немає. Без цього рядка обіцянка картки («сума стовпця
+  // дохідності в них немає. Без цього рядка обіцянка таблиці («сума стовпця
   // з грішми дорівнює капіталу») не сходилась рівно на цілі.
   if (s.goals_uah > 0) {
     rows.push({ id: "goals", name: KIND_GROUP.goals, money: s.goals_uah, idle: true });
   }
   if (!rows.length) return "";
   const total = rows.reduce((a, r) => a + r.money, 0);
-  return `<div class="card">
-    <h2 class="h-row">З чого складається дохідність ${infoBtn("yields")}</h2>
+  const sp = s.blended_yield_split;
+  return `<h3 class="h-row">З чого складається дохідність ${infoBtn("yields")}</h3>
     <div class="note">Кожен рядок — гроші й те, що вони приносять. Сума стовпця
       з грішми дорівнює капіталу, тож видно й ту частину, яка не заробляє.</div>
     ${opsGrid({
     cols: [
       { key: "name", label: "Вид", cell: (r) => esc(r.name) },
-      { key: "money", label: eq(), num: true, cell: (r) => fmtUAH(r.money) },
+      { key: "money", label: eq(), num: true, cls: "nowrap", cell: (r) => fmtUAH(r.money) },
       { key: "share", label: "Частка", num: true, prio: 3,
         cell: (r) => pct(total > 0 ? (r.money / total) * 100 : 0) },
       { key: "yield", label: "Дохідність", num: true,
-        cell: (r) => (r.idle
+        cell: (r) => (r.idle || r.real == null
           ? `<span class="muted">—</span>`
-          : (r.real != null ? yieldPair(r.real, r.nominal) : `<span class="muted">—</span>`)) },
+          : yieldPair(r.real, r.nominal)) },
     ],
     rows,
     caption: "Склад дохідності: вид, гроші, частка капіталу, дохідність",
   })}
-    ${s.blended_yield_base_uah > 0 ? `<div class="sub-xs muted">Зведена дохідність
-      рахується по ${fmtUAH(s.blended_yield_base_uah)} — це рядки з дохідністю.
-      Решта капіталу або не заробляє за природою (готівка резерву, цілі), або її ставка
+    <div class="mb-lg">${s.blended_yield_base_uah > 0 ? `<div class="sub-xs">У «Дохідність портфеля» вгорі входять рядки з
+      дохідністю. Решта або не заробляє за природою (готівка резерву, цілі), або її ставка
       застосунку невідома (вклад без заданої ставки).</div>` : ""}
-    ${s.blended_yield_split ? `<div class="sub-xs muted">З них
-      <b>${fmtUAH(s.blended_yield_split.measured_uah)}</b> заробили
-      ${pct(s.blended_yield_split.measured_real_pct)} — це факт по прожитому;
-      решта <b>${fmtUAH(s.blended_yield_split.promised_uah)}</b> показує
-      ${pct(s.blended_yield_split.promised_real_pct)} ОБІЦЯНИХ: YTM облігацій
-      зафіксований до погашення, ставка вкладу договірна. Обіцянка не гірша за
-      факт — вона просто про інше.</div>` : ""}
-  </div>`;
+    ${sp ? `<div class="sub-xs">З цих грошей <b>${fmtUAH(sp.measured_uah)}</b> уже заробили
+      ${realPct(sp.measured_real_pct)} — це факт. Решта, <b>${fmtUAH(sp.promised_uah)}</b>, обіцяє
+      ${realPct(sp.promised_real_pct)}: дохідність паперу до погашення й ставка вкладу відомі наперед.</div>` : ""}</div>`;
 }
 
-/** Рядок «зароблено X з N ₴ · обіцяно Y з M ₴».
+/** Рядок «зароблено X з N ₴ · обіцяно Y з M ₴» у плитці фондів.
  *
  *  Слова навмисно прості. Підпис «різні основи» поруч правильний і
  *  незрозумілий саме тому, що написаний мовою моделі: власник питав «чому
  *  тут так мало», дивлячись на 5.1%, і відповіді на екрані не було. Тепер
  *  видно, що 1.7% з тих грошей зароблено, а 14.2% лише обіцяно.
  *
- *  Відсотки тут РЕАЛЬНІ — ті самі, що головне число плитки, а не
- *  номінальні з рядка над ними. Порожньо, коли розкладати нема чого:
- *  бекенд віддає split лише за наявності обох половин. */
+ *  Відсотки тут РЕАЛЬНІ — ті самі, що дрібне число плитки, а не
+ *  номінальне головне. Порожньо, коли розкладати нема чого: бекенд віддає
+ *  split лише за наявності обох половин. */
 function splitNote(sp) {
   if (!sp) return "";
-  return `<div class="sub-xs muted">зароблено ${pct(sp.measured_real_pct)} з
-    ${fmtUAH(sp.measured_uah)} · обіцяно ${pct(sp.promised_real_pct)} з
+  return `<div class="sub-xs muted">зароблено ${realPct(sp.measured_real_pct)} з
+    ${fmtUAH(sp.measured_uah)} · обіцяно ${realPct(sp.promised_real_pct)} з
     ${fmtUAH(sp.promised_uah)}</div>`;
 }
 
-// Плитки дохідностей. Головне число — номінальне, реальна під ним дрібним:
-// та сама пара, що в таблиці позицій нижче (довід при yieldPair).
-//
-// Доти плитки показували самі номінальні, а таблиця під ними — самі
-// реальні, тож той самий фонд стояв на екрані двома різними числами
-// (5.78% і 2.8%) без жодного натяку, що бази різні. Читалось це як
-// помилка, і небезпідставно.
-export function yieldTilesHTML(ctx) {
-  const s0 = ctx.summary || {};
-  const py = s0.portfolio_yield || {}, pyReal = s0.portfolio_yield_real || {};
-  const xr = s0.xirr || {}, rz = s0.realized || {};
-  // XIRR — фактично реалізоване, номінальне за природою: це те, що
-  // справді сталося з грошима, а не оцінка наперед. Реального двійника
-  // в нього немає, тож слово ставимо явно.
-  //
-  // Коли ставки ще немає, плитка НЕ порожніє: результат у гривнях чесний
-  // з першого дня, бо не ануалізований, а підпис називає, чого саме
-  // бракує річному числу й скільки лишилось. Слово «Результат», а не
-  // «Зароблено»: на молодому портфелі число законно відʼємне (папір
-  // куплений із премією, а купон ще не прийшов), і «зароблено −62 ₴» було
-  // б дрібною неправдою там, де все інше чесне. Доти тут стояв прочерк, підписаний
-  // «≥30 днів», і портфель із тримісячною історією читався як зламаний —
-  // поріг же міряє вік ГРОШЕЙ, і свіжий внесок відкидає його назад.
-  //
-  // Поріг береться з документа (min_days), а не вписаний тут: те саме
-  // число вже живе в бекенді, і друга копія розійшлася б із першою.
-  const gainOf = (c, r) =>
-    `${fmtCur(r.gain, c)} · ${pct(r.gain_pct, 2)} від вкладеного`;
-  // Зведена дохідність — ПЕРЕД валютними плитками: це головне число, а
-  // валютні уточнюють його розрізом. Розгалуження те саме, що нижче: доки
-  // ставки немає, показуємо результат грошима, бо він не ануалізований і
-  // чесний з першого дня.
-  //
-  // НЕ «НАРОСЛО», хоч сума поруч і схожа. Наросло — одне на застосунок:
-  // увесь капітал мінус усе внесене («Як росте», «Машина часу»). Тут без
-  // готівки резерву й цілей, бо питання інше — як працюють вкладені гроші,
-  // — тож і число інше. Доти плитка звалась «Заробило», і на питання
-  // «скільки я заробив» дві сторінки відповідали по-різному.
-  //
-  // Плитки немає зовсім, коли немає обʼєкта: це не «нуль», а «сказати
-  // нічого» — курсу на дату якогось руху не знайшлось, і вигадувати його
-  // дорожче, ніж промовчати.
-  const tot = s0.total_return;
-  const scope = `<div class="sub">без готівки резерву й цілей; весь портфель —
-    <a class="lnk" href="${routeFor("portfolio/all/time")}">Машина часу</a></div>`;
-  const totalTile = !tot ? "" : (tot.xirr_pct != null
-    ? tile(`Дохідність за фактом ${infoBtn("xirr")}`, pct(tot.xirr_pct, 2),
-        `<div class="sub">річних · ${signedUAH2(tot.gain_uah)}, ${pct(tot.gain_pct, 2)} від вкладеного</div>
-         ${scope}<div class="sub-xs">за курсом на дату кожного руху${
-  tot.fx_max_lag_days > 0 ? ` · найстаріший відстав на ${tot.fx_max_lag_days} дн.` : ""}</div>`)
-    : tile(`Результат за фактом ${infoBtn("xirr")}`, signedUAH2(tot.gain_uah),
-        `<div class="sub">${pct(tot.gain_pct, 2)} від вкладеного, НЕ в річних</div>
-         ${scope}<div class="sub-xs">річна ставка зʼявиться, коли гроші попрацюють
-           ${tot.min_days} днів у середньому — зараз ${tot.money_days}</div>`));
-  // Валютні плитки ховаються, коли валюта одна: тоді зведене число й
-  // валютне — ОДНЕ І ТЕ САМЕ, бо згортати нема чого. Спіймано вживу на
-  // гривневому портфелі, де «Результат 63,28 ₴» і «Результат ₴ 63,28 ₴»
-  // стояли поруч двома плитками. Це рівно та хвороба, від якої в контракті
-  // зʼявився capital_uah: людина дивиться на екран і не знає, котре з двох
-  // чисел її.
-  //
-  // Коли зведеного немає (курсу на дату якогось руху не знайшлось),
-  // валютні лишаються: краще розріз, ніж порожньо.
-  const showPerCur = !tot || Object.keys(rz).length > 1;
-  // У доларовій звітності головне число плитки — вже реальне, а в таблиці
-  // нижче великим стоїть номінал самого паперу: без підпису ті самі ОВДП
-  // показували б 10,8 % і 16,8 % без жодного пояснення.
-  const afterDeval = (basis) => [basis, currency() === BOOK ? "" : "після знецінення гривні"]
-    .filter(Boolean).join(" · ");
-  const xirrTiles = !showPerCur ? "" : Object.keys(rz).length
-    ? Object.entries(rz).map(([c, r]) => (xr[c] != null
+/** Розріз по валютах і два числа про самі папери.
+ *
+ *  ВАЛЮТНІ ПЛИТКИ ХОВАЮТЬСЯ, КОЛИ ВАЛЮТА ОДНА: тоді зведене число й валютне —
+ *  ОДНЕ Й ТЕ САМЕ, бо згортати нема чого. Спіймано вживу на гривневому
+ *  портфелі, де «Результат 63,28 ₴» і «Результат ₴ 63,28 ₴» стояли поруч двома
+ *  плитками. Коли
+ *  зведеного немає (курсу на дату якогось руху не знайшлось), валютний
+ *  результат лишається: краще розріз, ніж порожньо. */
+function currencyTilesHTML(s) {
+  const py = s.portfolio_yield || {}, pyReal = s.portfolio_yield_real || {};
+  const xr = s.xirr || {}, rz = s.realized || {};
+  const curs = Object.keys(py), done = Object.keys(rz);
+  const tiles = [
+    ...curs.map((c) => tile(`ОВДП ${curSym(c)}`, pct(py[c]),
+      yieldNote(pyReal[c], py[c], c === BOOK
+        ? afterDeval("до погашення, від сплаченої ціни") : "до погашення, від сплаченої ціни"))),
+    s.funds_yield_pct > 0 && tile("Фонди", pct(s.funds_yield_pct),
+      `${yieldNote(s.funds_yield_real_pct, s.funds_yield_pct, afterDeval(s.funds_yield_basis))}
+       ${splitNote(s.funds_yield_split)}`),
+    ...(!s.total_return || done.length > 1 ? done : []).map((c) => {
+      const r = rz[c];
+      return xr[c] != null
         ? tile(`XIRR ${curSym(c)} ${infoBtn("xirr")}`, pct(xr[c], 2),
-            `<div class="sub">${gainOf(c, r)}</div>
-             <div class="sub-xs">номінальних, за фактом</div>`)
+          `<div class="sub">${fmtCur(r.gain, c)} · ${pct(r.gain_pct, 2)} від вкладеного</div>
+           <div class="sub-xs">номінальних, за фактом</div>`)
         : tile(`Результат ${curSym(c)} ${infoBtn("xirr")}`, fmtCur(r.gain, c),
-            `<div class="sub">${pct(r.gain_pct, 2)} від вкладеного, НЕ в річних</div>
-             <div class="sub-xs">річна ставка (XIRR) зʼявиться, коли гроші попрацюють
-               ${r.min_days} днів у середньому — зараз ${r.money_days}</div>`))).join("")
-    : tile("XIRR", "—",
-        `<div class="sub">потоків замало, щоб було що міряти</div>`);
-  return `<div class="tiles flush">
-    ${tile(`Вкладено: ОВДП + фонди (${eq()})`, fmtUAH(marketCostUAH(s0)),
-      `${fundsCost(s0) > 0 ? `<div class="sub">з них ${fmtUAH(fundsCost(s0))} у фондах</div>` : ""}
-       <div class="sub-xs">без вкладів і резерву — вони коштують рівно те, що в них</div>`)}
-    ${tile(`Номінал (${eq()})`, fmtUAH(s0.nominal_uah_eq))}
-    ${s0.deposits_uah > 0 ? tile(`Вклади (${eq()})`, fmtUAH(s0.deposits_uah),
-      `<div class="sub">тіло діючих вкладів разом із нарахованими відсотками</div>`) : ""}
-    ${s0.reserve_uah > 0 ? tile(`Резерв (${eq()}) ${infoBtn("reserve")}`, fmtUAH(s0.reserve_uah),
-      `<div class="sub">не працює навмисно — саме тому доступний миттєво</div>`) : ""}
-    ${tile("Накопичений купон", fmtUAH(s0.accrued_uah || 0),
-      `<div class="sub">зароблено, ще не виплачено</div>`)}
-    ${Object.entries(py).map(([c, v]) => tile(`ОВДП ${curSym(c)}`,
-      pct(v),
-      yieldNote(pyReal[c], v, c === BOOK
-        ? afterDeval("до погашення, від сплаченої ціни") : "до погашення, від сплаченої ціни"))).join("")}
-    ${s0.funds_yield_pct > 0 ? tile("Фонди", pct(s0.funds_yield_pct),
-      `${yieldNote(s0.funds_yield_real_pct, s0.funds_yield_pct, afterDeval(s0.funds_yield_basis))}
-       ${splitNote(s0.funds_yield_split)}`) : ""}
-    ${s0.blended_yield_pct > 0 ? tile(`Дохідність портфеля ${infoBtn("yields")}`,
-      pct(s0.blended_yield_pct),
-      // Підпис каже ДВІ речі, і обидві раніше були неправдою. Склад:
-      // доти в число входили лише ОВДП і фонди, хоч зветься воно
-      // портфелем. І ваги: стояло «зважено вкладеним», а вкладеним не
-      // була жодна з двох ваг — ОВДП важили номіналом, фонди ринковою
-      // вартістю.
-      //
-      // Скільки саме грошей число покриває, каже рядок під ним: без
-      // нього «по інвестованому» лишається обіцянкою підпису, а з ним
-      // видно, що поза числом — подушка й цілі, а не забутий вид.
-      `${yieldNote(s0.blended_yield_real_pct, s0.blended_yield_pct, afterDeval(s0.blended_yield_basis))}
-       ${s0.blended_yield_base_uah > 0
-         // «Поза числом», а не «не заробляють»: подушка (0032) і ціль
-         // (0062) можуть лежати на вкладі. Різниця між капіталом і базою —
-         // це межа ВИМІРУ, а не твердження, що ті гроші лежать мертві.
-         ? `<div class="sub-xs muted">по ${fmtUAH(s0.blended_yield_base_uah)} з
-             ${fmtUAH(s0.capital_uah)} капіталу · решта — готівка резерву й цілі,
-             вони поза цим числом</div>`
-         : ""}`) : ""}
-    ${totalTile}
-    ${xirrTiles}
-  </div>`;
+          `<div class="sub">${pct(r.gain_pct, 2)} від вкладеного, НЕ в річних</div>
+           <div class="sub-xs">річна ставка (XIRR) зʼявиться, коли гроші попрацюють
+             ${r.min_days} днів у середньому — зараз ${r.money_days}</div>`);
+    }),
+    s.nominal_uah_eq > 0 && tile("Номінал паперів", fmtUAH(s.nominal_uah_eq)),
+    s.deposits_uah > 0 && tile("Вклади", fmtUAH(s.deposits_uah),
+      `<div class="sub">тіло діючих вкладів разом із нарахованими відсотками</div>`),
+    s.reserve_uah > 0 && tile(`Резерв ${infoBtn("reserve")}`, fmtUAH(s.reserve_uah),
+      `<div class="sub">не працює навмисно — саме тому доступний миттєво</div>`),
+    s.accrued_uah > 0 && tile("Накопичений купон", fmtUAH(s.accrued_uah),
+      `<div class="sub-xs">зароблено, ще не виплачено</div>`),
+  ].filter(Boolean);
+  return tiles.length ? `<div class="tiles flush pairs">${tiles.join("")}</div>` : "";
 }
 
 // ---------- структура й ризик ----------

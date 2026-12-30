@@ -38,7 +38,7 @@ import {
   positionsTableHTML, goneHTML, loadPositionsData, wirePositionRows,
 } from "./positions.js";
 import {
-  yieldTilesHTML, yieldMixCard,
+  yieldTilesHTML, yieldDetailsHTML,
   concentrationCard, ladderTableHTML,
   liquidityCard, rateRiskCard, decisionsCard, marketCurveCard,
 } from "./risk.js";
@@ -65,8 +65,13 @@ export const period = changedView;
 export const month = monthView;
 export const year = yearView;
 
-/** Усе разом: та сама таблиця, що й була, з плитками дохідностей над нею.
- *  Єдина панель, де види стоять поруч і порівнюються.
+/** Усе разом: три числа, під ними таблиця — єдине місце, де види стоять поруч
+ *  і порівнюються, — а подробиці про дохідність згорнуто в самому низу.
+ *
+ *  ТАБЛИЦЯ — ПЕРШЕ, ЗАРАДИ ЧОГО СЮДИ ЗАХОДЯТЬ, тож над нею стоїть лише те, що
+ *  читають щоразу (рішення власника Р10). Доти над нею було дванадцять плиток
+ *  і таблиця складу дохідності: на телефоні список починався на третьому
+ *  екрані.
  *
  *  ТЕ, ЧОГО ВЖЕ НЕМАЄ, СТОЇТЬ САМЕ ТУТ: рядка в майстер-списку проданий
  *  папір чи погашений вклад не має за визначенням — він уже не позиція, —
@@ -77,11 +82,10 @@ export async function positions(ctx, main) {
   const d = ctx.positions || await loadPositionsData(ctx);
   main.innerHTML = `
     ${yieldTilesHTML(ctx)}
-    ${yieldMixCard(ctx)}
     ${positionsTableHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}
-    ${goneHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}`;
-  wirePositionRows(ctx, main, d);
-  wireDisclosures(main);
+    ${goneHTML(ctx, d.positions, d.lots, d.sales, d.deposits)}
+    ${yieldDetailsHTML(ctx)}`;
+  wirePositionRows(ctx, main, d); // розкриття — теж там
 }
 
 /** Де лежать гроші — карта, і куди вести наступні — «Балансир». */

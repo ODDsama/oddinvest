@@ -1902,6 +1902,19 @@ td.num .sale-f { text-align: right; }
    Лінійка й верхній відступ лишаються — це не поле, а те, чим ряд
    відділений від попереднього блока. */
 .tiles.flush { margin: 0 0 var(--oi-gap-xl); padding: var(--oi-gap-lg) 0 0; }
+/* По дві в ряд на телефоні. Одна колонка робила з ряду чисел стовпчик на два
+   екрани, і те, заради чого сторінку відкрили, опинялось під ним. Число тут не
+   рветься, тож колонка росте під нього, а поступається сусідня: у ній або
+   відсоток, або коротша сума. Непарна остання забирає весь ряд. Перший на
+   сторінці ряд без лінійки: її щойно провела рейка панелей. */
+.tiles.pairs:first-child { border-top: none; padding-top: 0; }
+@media (max-width: 639px) {
+  .tiles.pairs { grid-template-columns: repeat(2, minmax(min-content, 1fr)); gap: var(--oi-gap-lg) var(--oi-gap); }
+  .tiles.pairs > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .tiles.pairs .val { white-space: nowrap; }
+}
+/* Дві семизначні суми поруч на 320 px у звичайному кеглі не стають. */
+@media (max-width: 359px) { .tiles.pairs .val { font-size: var(--oi-fs-lg); } }
 
 /* Кольоровий квадратик у легенді.
    Колір приходить із JS кастомною властивістю: який саме ряд якого
