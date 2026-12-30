@@ -420,6 +420,8 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
     "_announce", "_settle"]) app[k] = () => {};
   await app._loadPage({ warm: true });
   same("шапка після запису", `${head[".insp-t"].textContent}, ${head[".insp-s"].textContent}`, "Нова назва, ОВДП · 7 шт");
+  // Порожній резерв підзаголовка ще не має, а після першого руху його є куди вписати.
+  if (!app._inspectorHTML({ name: "Резерв" }, "").includes('class="insp-s"')) bad.push("шапка: підзаголовку нема де зʼявитись");
 }
 
 if (bad.length) console.log(`ФОРМА КАЖЕ НЕ ТЕ:\n  ${bad.join("\n  ")}`);

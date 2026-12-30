@@ -1573,7 +1573,7 @@ export class OddInvestApp extends HTMLElement {
     return `<div class="insp-h">
       ${pill}
       <h1 class="insp-t">${esc(row.name)}</h1>
-      ${row.sub ? `<span class="insp-s">${esc(row.sub)}</span>` : ""}
+      <span class="insp-s">${esc(row.sub || "")}</span>
     </div>${rail}${body}`;
   }
 
