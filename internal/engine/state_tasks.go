@@ -1252,6 +1252,7 @@ func fundWindowTask(src *sources, today domain.Date) (state.Task, bool) {
 		When: fmt.Sprintf("%s · %d %s", dayMonth(until), bestDays,
 			domain.Plural(bestDays, "день", "дні", "днів")),
 		Action: actSeeSuggest,
+		Ref:    "fund:" + name,
 	}, true
 }
 

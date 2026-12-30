@@ -497,6 +497,17 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
 }
 
+// Сторінка фонду — про цей фонд: задача сусіда з кнопкою вела звідси на його
+// сторінку. Без ref — про вид загалом, і вона тут своя.
+{
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  const task = (title, ref) => ({ id: title, kind: "fund", sev: "now", title, why: "", action: "mark-fund-price", ref });
+  await positionPane(ctxOf({}, { item: "fund:Фонд А", key: "Фонд А", pane: "state", positions: {}, summary: {
+    funds: [{ fund: "Фонд А", qty: 5 }, { fund: "Фонд Б", qty: 5 }],
+    tasks: [task("ціна А", "fund:Фонд А"), task("ціна Б", "fund:Фонд Б"), task("про фонди загалом"), { ...task("вклад"), kind: "deposit" }] } }), main);
+  same("задачі на сторінці фонду", [...main.innerHTML.matchAll(/<div class="task-t"><b>([^<]*)/g)].map((m) => m[1]).join(", "), "ціна А, про фонди загалом");
+}
+
 // --- порожньо ---
 // Кнопка порожньої сторінки каже, що саме записати, тож і форма за нею — та сама, а
 // не остання вибрана.

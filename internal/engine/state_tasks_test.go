@@ -747,6 +747,13 @@ func TestTasksCarryTheirRecord(t *testing.T) {
 	if len(got) != 1 || got[0].Ref != "deposit:1" {
 		t.Errorf("звичайний вклад, що гаситься, — задача зі своїм ref: %+v", got)
 	}
+
+	// Без ref вікно купівлі одного фонду стояло на сторінках усіх фондів.
+	src = &sources{fundRefs: map[string]store.Fund{"Фонд А": {Name: "Фонд А", BuyUntil: "2026-10-01"}}}
+	got = find(buildTasks(&state.Doc{NominalUAHEq: state.Major(10_000, money.UAH)}, nil, src, today), "fund-window")
+	if len(got) != 1 || got[0].Ref != "fund:Фонд А" {
+		t.Errorf("вікно купівлі мало нести свій фонд: %+v", got)
+	}
 }
 
 // Задача без кнопки — це «здогадайся сам, де це робиться». Так стояла «ціну не
