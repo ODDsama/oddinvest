@@ -127,14 +127,21 @@ const ctxOf = (data = {}, more = {}) => ({
   await reservePane(ctxOf({}, { pane: "state", summary: { settings: {}, reserve: { uah: 1000, loans: [loan] } } }), main);
   same("позика резерву, «так»", yes(main, '[data-res="reserve-loans"][data-del]'), "Зняти");
   main = new Page();
-  main.innerHTML = '<button data-delrec="1">✕</button><button data-qdel="1">✕</button>';
-  wirePlanReceipts(ctxOf(), main, {});
+  main.innerHTML = '<button data-delrec="1">✕</button><button data-delrec="2">✕</button><button data-qdel="1">✕</button>';
+  const toasts = [];
+  wirePlanReceipts(ctxOf({}, { api: async () => null, toast: (t) => toasts.push(t) }), main, { receipts: [
+    { id: 1, flow_id: 4, name: "Зарплата", amount: uah("9000.00") }, { id: 2, flow_id: 0, name: "Премія", amount: uah("3000.00") }] });
   wireQuotes(ctxOf(), main);
-  same("відмітка надходження, «так»", yes(main, "[data-delrec]"), "Зняти");
+  same("відмітка надходження, «так»", yes(main, '[data-delrec="1"]'), "Зняти");
   same("ручна ціна, «так»", yes(main, "[data-qdel]"), "Прибрати");
+  // Позапланове — окремий запис: разом із відміткою зникають і назва, і сума.
+  same("позапланове надходження", main.ask('[data-delrec="2"]'), "Видалити «Премія», 3 000,00 ₴?");
+  await tick();
+  same("позапланове надходження, «так»", main.ask('[data-delrec="2"]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");
+  await tick();
+  same("позапланове надходження, тост", toasts.splice(0).join(), "Надходження видалено");
 
   main = new Page();
-  const toasts = [];
   await planExpenses(ctxOf({ "plan/expenses": [{ id: 8, name: "Шини", amount: uah("5000.00"), due_date: `${YEAR}-03-05`, paid_from: "plan" }] },
     { api: async () => null, toast: (t) => toasts.push(t) }), main);
   same("планова витрата, «так»", main.ask('[data-res="plan-expenses"][data-del]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");

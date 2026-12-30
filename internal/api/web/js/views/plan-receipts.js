@@ -382,12 +382,14 @@ export function wirePlanReceipts(ctx, main, doc) {
     });
   }));
 
-  onDelete(ctx, main, "[data-delrec]", (b) => ({
-    path: "plan/receipts/" + b.dataset.delrec,
-    confirm: "Зняти відмітку?",
-    yes: "Зняти",
-    msg: "Відмітку знято",
-  }));
+  // Без відмітки планове лишається рядком плану, а позапланове зникає цілком.
+  onDelete(ctx, main, "[data-delrec]", (b) => {
+    const path = "plan/receipts/" + b.dataset.delrec;
+    const r = others.get(b.dataset.delrec);
+    return r && r.flow_id === 0
+      ? { path, confirm: `Видалити «${r.name}», ${fmtMoney(r.amount)}?`, msg: "Надходження видалено" }
+      : { path, confirm: "Зняти відмітку?", yes: "Зняти", msg: "Відмітку знято" };
+  });
 
   main.querySelectorAll("[data-editrec]").forEach((b) => b.addEventListener("click", () => {
     const e = byFlow.get(b.dataset.editrec);
