@@ -272,6 +272,29 @@ func TestRivalsCountMoneyByItsDates(t *testing.T) {
 	}
 }
 
+// Валюта, що лежала до першого дня, входить у порівняння курсом ТОГО Ж дня, яким
+// її дістають суперники. Курс дня напередодні лишив би всю різницю курсів моїм
+// виграшем — і назавжди, бо відкриття далі не міняється.
+func TestRivalsOpenAtTheRateRivalsBuyAt(t *testing.T) {
+	srv, st := testServer(t)
+	first := domain.NewDate(time.Now()).AddDays(-5)
+	for on, e4 := range map[domain.Date]int64{first.AddDays(-30): 440000, first: 450000} {
+		if err := st.SaveRate(t.Context(), "USD", e4, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
+		Date: first.AddDays(-60), Amount: 1_000_00, Currency: "USD", Place: "готівка"}); err != nil {
+		t.Fatal(err)
+	}
+	openWindow(t, st, first, store.Snapshot{})
+	rv := getRivals(t, srv.URL, engine.LevelAll)
+	if rv.OpenUAH.Major() != 45_000 || rv.Row(domain.RivalUSDCash).DiffUAH.Major() != 0 {
+		t.Errorf("на початку %.0f, проти долара %+.0f — чекали 45 000 і 0",
+			rv.OpenUAH.Major(), rv.Row(domain.RivalUSDCash).DiffUAH.Major())
+	}
+}
+
 // Вклад резерву чи цілі на рівні «портфель» не існує: ні в тому, що є, ні в
 // тому, що внесено.
 //

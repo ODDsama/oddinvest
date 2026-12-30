@@ -211,8 +211,9 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	// Відкриття вікна — перший внесок. Окремої сутності йому не треба:
 	// «те, що вже лежало» і «те, що донесли» — це те саме питання «скільки
 	// грошей зайшло в гру до цього дня», і рушій відповідає на нього
-	// однаково.
-	out.OpenUAH = state.Major(levelOn(src, items, level, from.AddDays(-1)), money.UAH)
+	// однаково. Лежало — на вечір напередодні, а курс — першого дня: ним
+	// купують і суперники, тож інший лишив би різницю курсів моїм виграшем.
+	out.OpenUAH = state.Major(levelOn(src, items, level, from.AddDays(-1), from), money.UAH)
 	if out.OpenUAH.Major() == 0 && len(flows) == 0 {
 		// Ані копійки у вікні. Суперники порахувались би — усі в нуль, —
 		// і чотири нулі в таблиці читаються як «усе втрачено», а не як
@@ -233,7 +234,7 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	}
 	actual := make([]float64, len(days))
 	for i, d := range days {
-		actual[i] = levelOn(src, items, level, d)
+		actual[i] = levelOn(src, items, level, d, d)
 	}
 	// Останню точку дає документ: різниця «мої проти суперника» читається з
 	// кінця кривої, і вона мусить сходитись із капіталом у шапці до копійки.
@@ -400,14 +401,14 @@ func (e *Engine) rivalInputs(ctx context.Context, from, today domain.Date) (doma
 	return out, nil
 }
 
-// levelOn — мої гроші рівня на кінець дня, грн-екв. курсом того дня.
+// levelOn — мої гроші рівня на кінець дня on, грн-екв. курсом дня rateOn.
 //
 // З журналів, тими самими позиціями, що й «Машина часу», а не з добових знімків.
 // Знімок каже, що застосунок ЗНАВ того дня, а рух суперники дістають днем, яким
 // його датовано: занесена згодом історія у вчорашніх знімках відсутня, і вся вона
 // читалась би заробітком. А знімок, зроблений серед дня, куплене того дня вже
 // містить — і в суперників воно лягло б двічі.
-func levelOn(src *sources, items []timelineItem, level string, on domain.Date) float64 {
+func levelOn(src *sources, items []timelineItem, level string, on, rateOn domain.Date) float64 {
 	uah := src.day
 	uah.report = money.UAH
 	var sum int64
@@ -416,7 +417,7 @@ func levelOn(src *sources, items []timelineItem, level string, on domain.Date) f
 			continue
 		}
 		for cur, v := range it.hs.value(on) {
-			sum += uah.conv(v, cur, on)
+			sum += uah.conv(v, cur, rateOn)
 		}
 	}
 	return float64(sum) / 100

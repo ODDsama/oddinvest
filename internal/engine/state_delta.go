@@ -67,7 +67,7 @@ func knownTill(src *sources, snaps []store.Snapshot, today domain.Date) ([]store
 	}
 	items, _, err := timelineItems(src, today)
 	// Рухи самого дня знімка до нього додають, тож питання — про вечір напередодні.
-	if err != nil || levelOn(src, items, LevelAll, last.Date.AddDays(-1)) != 0 {
+	if err != nil || levelOn(src, items, LevelAll, last.Date.AddDays(-1), last.Date) != 0 {
 		return nil, err
 	}
 	return snaps, nil
