@@ -549,16 +549,28 @@ func (s *Server) handleDeleteTermDeposit(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	goalOps, err := s.st.ListGoalOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	deps, err := s.st.ListTermDeposits(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.askSource(r,
-		slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.DepositID == id }),
-		slices.DeleteFunc(deps, func(d domain.Deposit) bool { return d.ID == id })); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
+	// Незнайдений вклад відхилить сховище.
+	if i := slices.IndexFunc(deps, func(d domain.Deposit) bool { return d.ID == id }); i >= 0 {
+		cur := deps[i].Currency
+		deps = slices.Delete(deps, i, i+1)
+		err := s.askSource(r, slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.DepositID == id }), deps)
+		if err == nil {
+			err = s.askGoals(r, goalOps, deps, cur)
+		}
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if err := s.st.DeleteTermDeposit(r.Context(), id); err != nil {
 		writeStoreErr(w, err, http.StatusInternalServerError)

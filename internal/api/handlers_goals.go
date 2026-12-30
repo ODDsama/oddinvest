@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -313,6 +314,18 @@ func (s *Server) handleDeleteGoalOp(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	ops, err := s.st.ListGoalOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if i := slices.IndexFunc(ops, func(op store.GoalOp) bool { return op.ID == id }); i >= 0 {
+		cur := ops[i].Currency
+		if err := s.askGoals(r, slices.Delete(ops, i, i+1), nil, cur); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	if err := s.st.DeleteGoalOp(r.Context(), id); err != nil {
 		writeStoreErr(w, err, http.StatusInternalServerError)

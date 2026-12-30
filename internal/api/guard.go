@@ -27,6 +27,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -184,58 +185,50 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	return append(out, takenDoubts(will)...).ask(r)
 }
 
-// askGoal — рух, після якого зібраного в цілі стане менше нуля. Рахується в
-// гривні: ціль у доларах збирають і гривнею, тож по валютах мінус буває законно.
+// askGoal — рух, після якого зібраного в цілі стане менше нуля. op.ID — правка.
 func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
-	rates, err := s.Rates(r.Context())
+	ops, err := s.st.ListGoalOps(r.Context())
 	if err != nil {
 		return err
 	}
-	uah := func(o store.GoalOp) int64 {
-		m, ferr := fx.ToUAH(money.New(o.Amount, o.Currency), rates)
-		if ferr != nil {
-			return 0 // без курсу міряти нема чим — і питати нема про що
-		}
-		return m.Amount()
-	}
-	delta := uah(op)
 	if op.ID != 0 {
-		ops, err := s.st.ListGoalOps(r.Context())
-		if err != nil {
-			return err
-		}
 		i := slices.IndexFunc(ops, func(o store.GoalOp) bool { return o.ID == op.ID })
 		if i < 0 {
 			return fmt.Errorf("рух цілі: %w", store.ErrNotFound)
 		}
-		if ops[i].GoalID == op.GoalID {
-			delta -= uah(ops[i])
-		}
+		ops = slices.Delete(ops, i, i+1)
 	}
-	if delta >= 0 {
-		return nil
-	}
-	doc, err := s.BuildState(r.Context(), time.Now())
+	return s.askGoals(r, append(ops, op), nil, op.Currency)
+}
+
+// askGoals — цілі, де зібраного стане менше нуля, коли рухами будуть ops, а
+// вкладами deps (engine.GoalsCollected). Рахується в гривні: ціль у доларах
+// збирають і гривнею, тож по валютах мінус буває законно. А сума в питанні — у
+// валюті запису cur: «зібрано 220 000 ₴» нічого не каже тому, хто знімає долари.
+func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, deps []domain.Deposit, cur string) error {
+	was, will, err := s.GoalsCollected(r.Context(), ops, deps)
 	if err != nil {
 		return err
 	}
-	// Сума в валюті руху: «зібрано 220 000 ₴» нічого не каже тому, хто знімає
-	// долари.
-	text := func(v int64) string {
-		m := money.New(v, money.UAH)
-		if own, ferr := fx.FromUAH(m, op.Currency, rates); ferr == nil {
+	rates, err := s.Rates(r.Context())
+	if err != nil {
+		return err
+	}
+	text := func(v state.Money) string {
+		m := money.New(v.Minor(), money.UAH)
+		if own, ferr := fx.FromUAH(m, cur, rates); ferr == nil {
 			m = own
 		}
 		return engine.MoneyText(m)
 	}
-	for _, g := range doc.Goals {
+	var out doubts
+	for i, g := range will {
 		// Гривня запасу: зібране складене з рухів, заокруглених поодинці.
-		if have := g.CollectedUAH.Minor(); g.ID == op.GoalID && have+delta < -100 {
-			return doubts{fmt.Sprintf("У цілі «%s» зібрано %s, а після запису стане %s.",
-				g.Name, text(have), text(have+delta))}.ask(r)
+		if have, left := was[i].CollectedUAH, g.CollectedUAH; left.Minor() < -100 && left.Minor() < have.Minor() {
+			out = append(out, fmt.Sprintf("У цілі «%s» зібрано %s, а стане %s.", g.Name, text(have), text(left)))
 		}
 	}
-	return nil
+	return out.ask(r)
 }
 
 // askNav — ЧВОПА, що більш ніж у півтора раза розходиться з обома найближчими за

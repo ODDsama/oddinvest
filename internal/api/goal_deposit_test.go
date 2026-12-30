@@ -163,3 +163,51 @@ func TestGoalDepositIsExclusiveWithReserve(t *testing.T) {
 		t.Errorf("помилка %q не називає причину — саме заради цього перевірка тут, а не в CHECK", got)
 	}
 }
+
+// Гроші цілі, які вже зняли, не видалити мовчки: ні рух, ні погашений вклад. Коли
+// зібраного вистачає, питання немає — і тоді, коли гроші вкладу вже в пролонгації.
+func TestGoalSourceAsksWhenSpent(t *testing.T) {
+	srv, st := testServer(t)
+	guardDirectory(t, st)
+	dep := func(sum, open, until string) string {
+		return `{"bank":"nord","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"` + until + `","goal_id":"1"}`
+	}
+	move := func(goal, on, sum, cur string) string {
+		return `{"goal_id":"` + goal + `","date":"` + on + `","amount":"` + sum + `","currency":"` + cur + `","bank":"nord"}`
+	}
+	for _, c := range []struct {
+		want int
+		text string
+		guardCase
+	}{
+		{201, "", guardCase{"ціль", "POST", "goals", `{"name":"Авто","amount":"50000"}`}},
+		{201, "", guardCase{"друга ціль", "POST", "goals", `{"name":"Ремонт","amount":"50000"}`}},
+		{201, "", guardCase{"погашений вклад", "POST", "term-deposits", dep("10000", "@-100", "@-20")}},
+		{201, "", guardCase{"зняття", "POST", "goal-ops", move("1", "@-10", "-7000", "UAH")}},
+		{409, "зібрано 75,00 $, а стане −25,00 $", guardCase{"зняття понад зібране", "POST", "goal-ops", move("1", "@-9", "-100", "USD")}},
+		{409, "«Авто» зібрано 3 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити погашений вклад", "DELETE", "term-deposits/1", ""}},
+		{201, "", guardCase{"поповнення", "POST", "goal-ops", move("1", "@-9", "9000", "UAH")}},
+		{204, "", guardCase{"вклад, без якого вистачає", "DELETE", "term-deposits/1", ""}},
+		{409, "«Авто» зібрано 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити поповнення", "DELETE", "goal-ops/2", ""}},
+		{409, "«Авто» зібрано 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"поповнення в іншу ціль", "PUT", "goal-ops/2", move("2", "@-9", "9000", "UAH")}},
+		{204, "", guardCase{"видалити зняття", "DELETE", "goal-ops/1", ""}},
+		{204, "", guardCase{"видалити поповнення, коли воно вільне", "DELETE", "goal-ops/2", ""}},
+
+		{201, "", guardCase{"погашений", "POST", "term-deposits", dep("10000", "@-100", "@-60")}},
+		{201, "", guardCase{"пролонгація", "POST", "term-deposits", dep("10000", "@-50", "@200")}},
+		{201, "", guardCase{"зняття потім", "POST", "goal-ops", move("1", "@-5", "-5000", "UAH")}},
+		{204, "", guardCase{"гроші погашеного вже в пролонгації", "DELETE", "term-deposits/1", ""}},
+		{409, "зібрано 5 000,00 ₴, а стане −5 000,00 ₴", guardCase{"сама пролонгація", "DELETE", "term-deposits/2", ""}},
+		{204, "", guardCase{"згода", "DELETE", "term-deposits/2?confirm=1", ""}},
+		// Погашене сьогодні й уже отримане — у пулі, а не ще й у вкладі.
+		{201, "", guardCase{"погашення сьогодні", "POST", "term-deposits", dep("10000", "@-100", "@0")}},
+		{204, "", guardCase{"отримано", "POST", "payments/status", `{"isin":"deposit:1","pay_date":"@0","status":"received"}`}},
+		{409, "зібрано 5 000,00 ₴, а стане −5 000,00 ₴", guardCase{"його ж видалити", "DELETE", "term-deposits/1", ""}},
+		{404, "", guardCase{"чого вже немає", "DELETE", "goal-ops/9", ""}},
+	} {
+		code, text, ask := guardReply(t, srv.URL, c.guardCase)
+		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
