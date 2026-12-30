@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -27,7 +28,8 @@ import (
 // рік стояло 26 рядків і жодного фондового.
 //
 // Порівнюємо МНОЖИНАМИ рядків, а не кількістю: збіг кількості міг би
-// вийти випадково, збіг дат, паперів і сум — ні.
+// вийти випадково, збіг дат, паперів і сум — ні. Суми — за папером і днем:
+// погашення з купоном у вкладці стоять одним рядком, у документі двома.
 func TestCalendarAgreesWithSummary(t *testing.T) {
 	ctx := context.Background()
 	srv, st := testServer(t)
@@ -67,10 +69,10 @@ func TestCalendarAgreesWithSummary(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatalf("розбір зведення: %v", err)
 	}
-	want := map[string]bool{}
+	want := map[string]int64{}
 	funded := 0
 	for _, p := range doc.Calendar {
-		want[fmt.Sprintf("%s|%s|%.2f", p.Date, p.ISIN, p.Amount.Major())] = true
+		want[p.Date+"|"+p.ISIN] += p.Amount.Minor()
 		if domain.IsFundISIN(p.ISIN) {
 			funded++
 		}
@@ -100,9 +102,9 @@ func TestCalendarAgreesWithSummary(t *testing.T) {
 	}
 
 	var missing []string
-	for k := range want {
-		if !got[k] {
-			missing = append(missing, k)
+	for k, minor := range want {
+		if row := fmt.Sprintf("%s|%d.%02d", k, minor/100, minor%100); !got[row] {
+			missing = append(missing, row)
 		}
 	}
 	sort.Strings(missing)
@@ -262,6 +264,82 @@ func TestCalendarRespectsTo(t *testing.T) {
 	// старіший клієнт, який передає порожній параметр, дістав би порожньо.
 	if empty := dates("from=1970-01-01&to="); len(empty) != len(all) {
 		t.Errorf("порожнє to зрізало перелік: %d проти %d", len(empty), len(all))
+	}
+}
+
+// TestCalendarJoinsSameDayPayments — погашення з останнім купоном одного
+// паперу стоїть одним рядком: у банку це одне надходження, і відмітка в них
+// одна. Тіло їде окремо, бо розкладка мусить знати і всю суму, і його.
+func TestCalendarJoinsSameDayPayments(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	const last, other = "UA4000999999", "UA4000999998"
+	coupon := func(isin string, d domain.Date, minor int64) domain.Payment {
+		return domain.Payment{ISIN: isin, PayDate: d, Type: domain.PayCoupon, PerBond: money.New(minor, money.UAH)}
+	}
+	if err := st.ReplaceDirectory(context.Background(), []nbu.Security{
+		{
+			Bond: domain.Bond{ISIN: last, Nominal: money.New(100000, money.UAH), RateBP: 1600, Maturity: today},
+			Payments: []domain.Payment{coupon(last, today, 8000),
+				{ISIN: last, PayDate: today, Type: domain.PayRedemption, PerBond: money.New(100000, money.UAH)}},
+		},
+		// Той самий день в іншого паперу — лише купон: злити їх не можна.
+		{
+			Bond:     domain.Bond{ISIN: other, Nominal: money.New(100000, money.UAH), RateBP: 1000, Maturity: today.AddDays(400)},
+			Payments: []domain.Payment{coupon(other, today, 5000)},
+		},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, isin := range []string{last, other} {
+		if resp, b := do(t, "POST", srv.URL+"/api/lots",
+			fmt.Sprintf(`{"isin":%q,"qty":10,"price_per_bond":"1000.00","buy_date":%q,"channel":"inzhur"}`,
+				isin, string(today.AddDays(-60)))); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("лот: %d %s", resp.StatusCode, b)
+		}
+	}
+
+	calendar := func() map[string]string {
+		t.Helper()
+		_, body := do(t, "GET", srv.URL+"/api/calendar", "")
+		var rows []json.RawMessage
+		if err := json.Unmarshal([]byte(body), &rows); err != nil {
+			t.Fatalf("розбір: %v (%s)", err, body)
+		}
+		got := map[string]string{}
+		for _, r := range rows {
+			var k struct {
+				ISIN string `json:"isin"`
+			}
+			if err := json.Unmarshal(r, &k); err != nil {
+				t.Fatal(err)
+			}
+			if got[k.ISIN] != "" {
+				t.Errorf("%s стоїть двома рядками: %s", k.ISIN, body)
+			}
+			got[k.ISIN] = string(r)
+		}
+		return got
+	}
+	row := func(isin, rest string) string {
+		return fmt.Sprintf(`{"date":%q,"isin":%q,%s}`, string(today), isin, rest)
+	}
+	want := map[string]string{
+		last: row(last, `"type":2,"amount":{"amount":"10800.00","currency":"UAH"},`+
+			`"principal":{"amount":"10000.00","currency":"UAH"}`),
+		other: row(other, `"type":1,"amount":{"amount":"500.00","currency":"UAH"}`),
+	}
+	if got := calendar(); !maps.Equal(got, want) {
+		t.Errorf("календар %v,\nчекали %v", got, want)
+	}
+
+	if resp, b := do(t, "POST", srv.URL+"/api/payments/status",
+		fmt.Sprintf(`{"isin":%q,"pay_date":%q,"status":"received"}`, last, string(today))); resp.StatusCode >= 300 {
+		t.Fatalf("відмітка: %d %s", resp.StatusCode, b)
+	}
+	want[last] = strings.TrimSuffix(want[last], "}") + `,"status":"received"}`
+	if got := calendar(); !maps.Equal(got, want) {
+		t.Errorf("після відмітки %v,\nчекали %v", got, want)
 	}
 }
 

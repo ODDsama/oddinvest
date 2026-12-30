@@ -186,7 +186,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       <h2 class="card-head">
         <span>Виплати</span>
         <span class="seg">${btn("ahead", "попереду")}${btn("past", "архів")}</span></h2>
-      <div class="note">Виплату, датовану сьогодні чи наперед, можна
+      <div class="note">Виплату з сьогоднішньою датою можна
         позначити <b>отриманою</b> — тоді вона рахується, не чекаючи опівночі. Окремої позначки
         «перевкладено» більше немає: чи пішли гроші в діло, застосунок бачить сам із твоїх покупок.</div>
       ${opsGrid({
@@ -198,7 +198,11 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         cell: (c) => esc(String(c.isin).startsWith("deposit:") ? "вклад" : c.isin) },
       { key: "type", label: "Тип", cell: (c) => `<span class="pill ${
         PAY_CLASS[c.type] || ""}">${PAY_TYPES[c.type] || c.type}</span>` },
-      { key: "amount", label: "Сума", num: true, cell: (c) => fmtMoney(c.amount) },
+      // Погашення приходить разом з останнім купоном одним рядком: скільки з
+      // нього тіла, каже сервер. Коли прийшло саме тіло — повторювати нема що.
+      { key: "amount", label: "Сума", num: true, cell: (c) => fmtMoney(c.amount)
+        + (c.principal && c.principal.amount !== c.amount.amount
+          ? `<div class="sub-xs">з них тіло ${fmtMoney(c.principal)}</div>` : "") },
       // Старі бази можуть іще нести «reinvested» (міграція 0017 зводить
       // його до «received», але дамп, зроблений до неї, — ні), тож читаємо
       // обидва як одне: гроші надійшли.
@@ -212,7 +216,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
           ? c.amount : { amount: c.amount, currency: c.currency };
         const attrs = `data-isin="${esc(c.isin)}" data-date="${esc(c.date)}"
           data-amt="${esc(String(m.amount || ""))}" data-cur="${esc(m.currency || "UAH")}"
-          data-type="${esc(c.type || "")}"`;
+          data-principal="${esc(c.principal ? c.principal.amount : "")}"`;
         return c.status
           ? `<button class="sm quiet" ${attrs} data-st="none">Скасувати</button>`
           : `<button class="sm" ${attrs} data-st="received">Отримано</button>`;
@@ -247,7 +251,7 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       // що це повернення власних грошей, а не дохід.
       await openAllocate(ctx, {
         amount: d.amt, currency: d.cur, title: d.isin, source: "portfolio",
-        principal: d.type === "redemption" ? d.amt : 0,
+        principal: d.principal,
       });
       ctx.reload();
     }));

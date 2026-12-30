@@ -180,6 +180,24 @@ func TestArrivedTodayTask(t *testing.T) {
 	}
 }
 
+// Погашення приходить разом з останнім купоном, і відмітка в них одна: у
+// календарі, куди веде задача, це один рядок.
+func TestUnconfirmedCountsRedemptionWithCouponOnce(t *testing.T) {
+	due := domain.Date("2026-08-20")
+	src := &sources{
+		lots: []domain.Lot{{ISIN: "UA0001", Qty: 10, PricePerBond: money.New(1000_00, money.UAH),
+			BuyDate: "2026-01-01", Channel: "nord"}},
+		pays: []domain.Payment{
+			{ISIN: "UA0001", PayDate: due, Type: domain.PayCoupon, PerBond: money.New(80_00, money.UAH)},
+			{ISIN: "UA0001", PayDate: due, Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)},
+		},
+	}
+	got, ok := unconfirmedTask(src, "2026-08-28")
+	if !ok || got.Title != "1 виплата без відмітки" {
+		t.Errorf("задача %q, чекали «1 виплата без відмітки»", got.Title)
+	}
+}
+
 // Прострочена планова витрата — це ДІЯ, і місце їй у черзі рішень. Окремим
 // числом на екрані місяця вона не кричить навмисно: план і так просів.
 func TestOverduePlannedExpenseRaisesTask(t *testing.T) {

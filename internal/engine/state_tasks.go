@@ -980,13 +980,18 @@ func unconfirmedTask(src *sources, today domain.Date) (state.Task, bool) {
 	}
 	cf = append(cf, domain.DepositCashflows(src.termDeposits, from)...)
 	n, last := 0, domain.Date("")
+	seen := map[string]bool{}
 	for _, it := range cf {
 		if it.Date >= today {
 			continue
 		}
-		if src.statuses[it.ISIN+"|"+string(it.Date)] != "" {
+		// Купон із погашенням одного дня — одна відмітка й один рядок
+		// календаря, куди веде задача.
+		key := it.ISIN + "|" + string(it.Date)
+		if src.statuses[key] != "" || seen[key] {
 			continue
 		}
+		seen[key] = true
 		n++
 		last = max(last, it.Date)
 	}
