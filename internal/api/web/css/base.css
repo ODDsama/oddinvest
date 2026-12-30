@@ -1293,10 +1293,10 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
  * будівник не знає, яка колонка головна, тож картка з нього вийшла б
  * стовпчиком підписів, тобто тією ж таблицею, лише вищою. */
 .grid-table > thead > tr > th[data-prio="3"],
-.grid-table > tbody > tr > td[data-prio="3"] { display: none; }
+.grid-table > :is(tbody, tfoot) > tr > td[data-prio="3"] { display: none; }
 @media (min-width: 900px) {
   .grid-table > thead > tr > th[data-prio="3"],
-  .grid-table > tbody > tr > td[data-prio="3"] { display: table-cell; }
+  .grid-table > :is(tbody, tfoot) > tr > td[data-prio="3"] { display: table-cell; }
 }
 
 /* Календар виплат і ноги маршруту на телефоні: «Отримано» останньою колонкою

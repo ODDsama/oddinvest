@@ -122,7 +122,6 @@ const VIEWS = {
   "portfolio/all/period": portfolio.period,
   "portfolio/all/month": portfolio.month,
   "portfolio/all/year": portfolio.year,
-  "portfolio/all/tax": portfolio.tax,
   "portfolio/all/structure": portfolio.structure,
   "portfolio/all/limits": portfolio.limits,
   "portfolio/all/shock": portfolio.shock,

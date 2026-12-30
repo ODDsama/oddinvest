@@ -485,7 +485,6 @@ func (s *Server) handleTax(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out.DefaultYear = lastClosedMonth(domain.NewDate(now)).Year()
 	writeJSON(w, http.StatusOK, out)
 }
 

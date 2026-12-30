@@ -27,7 +27,7 @@ import { wireDisclosures } from "../disclosure.js";
 import { bondBuyFormHTML } from "./bonds.js";
 import { depositFormHTML, depositPrefill } from "./deposits.js";
 import {
-  reserveFormHTML, reserveFields, reserveBody, taxHTML, taxYears, TAX_KEY, importHTML, wireImport,
+  reserveFormHTML, reserveFields, reserveBody, importHTML, wireImport,
   fxWindowHTML,
 } from "./money-cards.js";
 import { setFundOps, wireFundOps, fundStatementHTML, fundOpFormHTML } from "../fund-ops.js";
@@ -163,52 +163,9 @@ export async function household(ctx, main) {
   wireDisclosures(main);
 }
 
-/** Скільки з доходу забрала держава — грошима, а не ставкою.
- *
- *  Переїхала з «Грошей» (вкладку прибрано разом із рахунками, ревізія
- *  2026-10-03): власна сторінка серед «Записів», а не картка в хвості
- *  місяця, бо сюди приходять раз на рік і
- *  цілеспрямовано, з декларацією перед очима. */
-export async function tax(ctx, main) {
-  const chosen = pref(TAX_KEY, taxYears(), "");
-  const x = await ctx.soft("tax" + (chosen ? `?year=${chosen}` : ""), null);
-  // Типовий рік вибором не є (довід — у chosenMonth в period.js).
-  if (x && x.year === x.default_year) setPref(TAX_KEY, "");
-  main.innerHTML = taxHTML(x);
-
-  main.querySelector("[data-tax-year]")?.addEventListener("change", (e) => {
-    setPref(TAX_KEY, e.target.value);
-    ctx.reload();
-  });
-  // Вивантаження — тим самим шляхом, що й бекап у «Налаштуваннях»:
-  // сирий запит через транспорт, далі blob у файл.
-  main.querySelector("[data-tax-csv]")?.addEventListener("click", async (e) => {
-    const y = e.currentTarget.dataset.taxCsv;
-    try {
-      const resp = await ctx.store.raw("export/csv?year=" + y);
-      if (!resp.ok) {
-        // Бекенд відповідає {"error": "…"} — показуємо речення, а не JSON.
-        const txt = await resp.text();
-        let msg = txt.slice(0, 300);
-        try { msg = JSON.parse(txt).error || msg; } catch (_) { /* не JSON */ }
-        throw new Error(msg);
-      }
-      const url = URL.createObjectURL(await resp.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `oddinvest-${y}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      ctx.toast(`Звіт за ${y} завантажено`);
-    } catch (err) { ctx.toast(String(err.message || err), false); }
-  });
-  wireDisclosures(main);
-}
-
 /** Виписка Inzhur: пакетний вхід. Два кроки навмисно — спершу показати,
  *  що буде зроблено, і лише потім писати. Продажі й дивіденди фондів
- *  показані тут-таки: це єдине місце, де вони взагалі заводяться.
- *  Переїхала з «Грошей» разом із податками. */
+ *  показані тут-таки: це єдине місце, де вони взагалі заводяться. */
 export async function statement(ctx, main) {
   setFundOps(await ctx.soft("funds", []));
   main.innerHTML = `

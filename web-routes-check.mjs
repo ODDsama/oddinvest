@@ -126,7 +126,8 @@ for (const l of links) {
 // ---------------------------------------------------------------------
 //
 // Гола вкладка веде у свій перший рядок, сміття — на головну. Таблиці
-// переїздів старих закладок більше немає (довід — у routes.js).
+// переїздів старих закладок більше немає, і виняток із неї один — «Податки»
+// (довід — у routes.js).
 
 const FALLBACK = {
   portfolio: "portfolio/all/positions",
@@ -138,6 +139,7 @@ const FALLBACK = {
   nope: HOME,
   "assets/bonds": HOME,
   "portfolio/nope/x": "portfolio/all/positions",
+  "portfolio/all/tax": "portfolio/all/year",
 };
 for (const [from, want] of Object.entries(FALLBACK)) {
   const got = land(from).addr;

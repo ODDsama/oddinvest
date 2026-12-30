@@ -3,8 +3,8 @@
 //
 // Бібліотека, а не розділ. Вкладки «Гроші» більше немає (ревізія
 // 2026-10-03: рахунків застосунок не веде), а її картки, що лишились
-// потрібними, живуть у «Портфелі» — «Записати нове», «Період», «Податки»,
-// «Виписка», «Валютний шок» — і на сторінці резерву.
+// потрібними, живуть у «Портфелі» — «Записати нове», «Місяць», «Рік»,
+// «Виписка», «Якщо гривня впаде» — і на сторінці резерву.
 //
 // Резерв через це розколотий на три частини (плитки, журнал, форма): він
 // єдиний, чиї числа читають в «Активах», а рухи записують у «Записати».
@@ -12,7 +12,7 @@
 // мені половину себе» читається гірше, ніж три імені.
 
 import {
-  esc, curSym, dayMonth, plural, pct, signedUAH, today, REAL_FX,
+  esc, curSym, dayMonth, monthYear, plural, pct, signedUAH, today, REAL_FX,
   uah2 as fmtUAH, cur2 as fmtCur, money as fmtMoney,
 } from "../format.js";
 import { tile } from "../components.js";
@@ -28,7 +28,6 @@ import { refSelect, refSuggest, refValue, findRef } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { routeFor, seg } from "../routes.js";
 import { spotName } from "../master.js";
-import { disclosure } from "../disclosure.js";
 
 // ---------- РЕЗЕРВ («МАТРАЦ») ----------
 // Гроші, які вкладати не збираються: запропонувати купити за них папір
@@ -834,25 +833,16 @@ export function flowHTML(f) {
   </div>`;
 }
 
-// Скільки з доходу забрала держава — грошима, а не ставкою.
+// Скільки з доходу року забрала держава — грошима, а не ставкою.
 //
 // Асиметрія між інструментами вже зашита в реальну дохідність, але
 // відсотком її не відчуваєш. Вклад під 16% і папір під 16% — це різні
 // гроші, і рядок «податок з'їв стільки-то» каже це пряміше.
-// Рік звітності. Живе в localStorage, як і решта перемикачів періоду:
-// декларацію заповнюють не в той самий день, коли дивляться картку, і
-// повертатись до того самого року щоразу руками — зайва робота. Який рік
-// показати без вибору, вирішує бекенд (api/taxyear.go).
-export const TAX_KEY = "oddinvest.taxYear";
-export const taxYears = () => {
-  const now = new Date().getFullYear();
-  return Array.from({ length: 5 }, (_, i) => now - i);
-};
-
-// taxRowAttrs — рядок НКД належить купонам НАД ним, а не сусідить із
-// ними. Ключ bond_accrued приходить із бекенда саме для цього, тож умова
-// одна на обидві сторінки, де картку малюють (year.js бере її звідси).
-export const taxRowAttrs = (l) => ({ class: l.kind === "bond_accrued" ? "sub-row" : "" });
+//
+// КАРТКА «РОКУ», А НЕ СТОРІНКА (Р9, 2026-12-29). Власна сторінка «Податки»
+// була одним згорнутим рядком на весь екран зі своїм вибором року, а «Рік»
+// поруч малював ту саму таблицю вдруге й без «Разом». Тепер таблиця одна, і
+// рік у неї той, що вибраний угорі: розійтись їм нема на чому.
 
 // gapsHTML — місяці, за які виплата фонду мала бути, а запису немає.
 //
@@ -862,32 +852,25 @@ export const taxRowAttrs = (l) => ({ class: l.kind === "bond_accrued" ? "sub-row
 // мовчання тут читалось би як «доходу не було».
 function gapsHTML(gaps) {
   if (!(gaps || []).length) return "";
-  return `<div class="sub-xs t-warn">Дивіденд мав бути, запису немає: ${
-    gaps.map((g) => `${esc(g.fund)} — ${g.months.map(esc).join(", ")}`).join("; ")
-  }. Заведіть виписку за ці місяці, інакше картка занижує дохід.</div>`;
+  return `<div class="sub-xs t-warn">Дивіденд мав бути, а запису немає: ${
+    gaps.map((g) => `${esc(g.fund)} — ${g.months.map((m) => monthYear(m + "-01")).join(", ")}`).join("; ")
+  }. Завантаж виписку за ці місяці, інакше дохід тут занижений.</div>`;
 }
 
 export function taxHTML(x) {
   if (!x) return "";
-  const sel = x.year;
-  const picker = `<select data-tax-year aria-label="Податковий рік">${taxYears().map((y) =>
-    `<option value="${y}"${y === sel ? " selected" : ""}>${y}</option>`).join("")}</select>`;
   // Податок — ЗАВЖДИ в гривні, хоч би в чому звітував документ: платиться
   // він у гривні за курсом на дату події, і звіт для декларації бекенд у
   // валюту звітності не перекладає (єдиний такий маршрут). Символ тому не
-  // з currency.js, а з власного поля відповіді; старіший бекенд поля не
-  // шле — тоді гривня.
-  const taxCur = x.currency || "UAH";
-  const tax = (v) => fmtCur(v, taxCur);
-  // Порожній рік — не привід ховати картку: «за 2023-й податків не було»
-  // це відповідь, а зникла картка читається як поломка.
+  // з currency.js, а з власного поля відповіді.
+  const tax = (v) => fmtCur(v, x.currency);
   const body = opsGrid({
     cols: [
       { key: "label", label: "Джерело", cell: (l) => esc(l.label) },
       { key: "gross", label: "Нараховано", num: true, cell: (l) => tax(l.gross_uah) },
       { key: "tax", label: "Податок", num: true,
         cell: (l) => (l.tax_uah ? "−" + tax(l.tax_uah) : "—") },
-      { key: "net", label: "Чистими", num: true, cell: (l) => tax(l.net_uah) },
+      { key: "net", label: "Чистими", num: true, prio: 3, cell: (l) => tax(l.net_uah) },
       // Ставку показуємо лише на ДОДАТНОМУ нарахованому. Рядок НКД
       // відʼємний, тобто істинний, і без цієї умови в колонці стояло б
       // «0,0%» — ставка на поверненні власних грошей, тобто не мале
@@ -896,36 +879,55 @@ export function taxHTML(x) {
         cell: (l) => (l.gross_uah > 0 ? pct(l.rate_pct) : "—") },
     ],
     rows: x.by_kind || [],
-    rowAttrs: taxRowAttrs,
-    caption: `Податок на дохід за ${esc(String(sel))}: джерело, нараховано, податок, чистими, ставка`,
+    // Рядок НКД належить купонам НАД ним, а не сусідить із ними. Ключ
+    // bond_accrued приходить із бекенда саме для цього.
+    rowAttrs: (l) => ({ class: l.kind === "bond_accrued" ? "sub-row" : "" }),
+    caption: `Податок за ${x.year}: джерело, нараховано, податок, чистими, ставка`,
     foot: [
       { cell: "Разом" },
       { cell: tax(x.gross_uah), num: true },
-      { cell: "−" + tax(x.tax_uah), num: true },
-      { cell: tax(x.net_uah), num: true },
-      { cell: pct(x.rate_pct), num: true },
+      { cell: x.tax_uah ? "−" + tax(x.tax_uah) : "—", num: true },
+      { cell: tax(x.net_uah), num: true, prio: 3 },
+      { cell: x.gross_uah > 0 ? pct(x.rate_pct) : "—", num: true },
     ],
     // Порожній рік — не привід ховати картку: «за 2023-й податків не було»
     // це відповідь, а зникла картка читається як поломка.
-    empty: "За цей рік оподаткованого доходу не було.",
+    empty: "За цей рік оподатковуваного доходу не було.",
   });
-  return `<div class="card">${disclosure("tax", "Податок на дохід",
-    `<div class="sub card-head">
-       <span>${esc(x.from)} → ${esc(x.to)}</span><span>рік: ${picker}</span></div>
-     ${body}
-     <div class="sub card-head mt-sm">
-       <span>Купон ОВДП звільнений від податку, дивіденд фонду й відсотки вкладу — ні.
-         Ставки не зашиті: у фонду береться фактично утримане з виписки, у вкладу —
-         ставка самого вкладу. З нарахованого віднято накопичений купон, сплачений при купівлі:
-         у брудній ціні вже сидів купон попереднього власника, і його повернення —
-         не дохід. Віднімається на дату того купона, який його повернув.
-         База продажу сертифікатів — прибуток за FIFO, а не виручка; конвертація
-         між фондами продажем не вважається.</span>
-       <button class="sm" data-tax-csv="${sel}">Завантажити CSV</button></div>
-     ${gapsHTML(x.fund_gaps)}
-     ${x.fx_basis ? `<div class="sub-xs">Валютні суми: ${esc(x.fx_basis)}${
-        x.fx_max_lag_days > 1 ? `; найбільше відставання ${x.fx_max_lag_days} ${
-          plural(x.fx_max_lag_days, "день", "дні", "днів")}` : ""}.${
-        x.note ? ` ${esc(x.note)}.` : ""}</div>` : ""}`,
-    pct(x.rate_pct))}</div>`;
+  return `<div class="card">
+    <h2 class="card-head"><span>Податок за рік ${infoBtn("tax")}</span>
+      <button class="sm" data-tax-csv="${x.year}">Завантажити CSV</button></h2>
+    <div class="note">Купони ОВДП податком не обкладаються. У фондів стоїть те, що справді
+      утримали, у вкладів — ставка самого вкладу.</div>
+    ${body}
+    ${gapsHTML(x.fund_gaps)}
+    <div class="sub-xs">Валютні суми: ${esc(x.fx_basis)}${
+  x.fx_max_lag_days > 1 ? `; найбільше відставання ${x.fx_max_lag_days} ${
+    plural(x.fx_max_lag_days, "день", "дні", "днів")}` : ""}.${x.note ? ` ${esc(x.note)}.` : ""}</div>
+  </div>`;
+}
+
+/** Файл для декларації — за той самий рік, що й таблиця. Тим самим шляхом, що
+ *  й бекап у «Налаштуваннях»: сирий запит через транспорт, далі blob у файл. */
+export function wireTax(ctx, main) {
+  main.querySelector("[data-tax-csv]")?.addEventListener("click", async (e) => {
+    const y = e.currentTarget.dataset.taxCsv;
+    try {
+      const resp = await ctx.store.raw("export/csv?year=" + y);
+      if (!resp.ok) {
+        // Бекенд відповідає {"error": "…"} — показуємо речення, а не JSON.
+        const txt = await resp.text();
+        let msg = txt.slice(0, 300);
+        try { msg = JSON.parse(txt).error || msg; } catch (_) { /* не JSON */ }
+        throw new Error(msg);
+      }
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `oddinvest-${y}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      ctx.toast(`Звіт за ${y} завантажено`);
+    } catch (err) { ctx.toast(String(err.message || err), false); }
+  });
 }

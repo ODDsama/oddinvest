@@ -157,12 +157,9 @@ type taxLine struct {
 type taxReport struct {
 	// Year — 0, коли період заданий парою from/to, а не роком. Клієнту
 	// це потрібно, щоб не підписувати довільний відрізок роком.
-	Year int `json:"year,omitempty"`
-	// DefaultYear — рік, який показують без вибору; ставить обробник, бо
-	// правило про вибір періоду живе там (api/taxyear.go).
-	DefaultYear int    `json:"default_year"`
-	From        string `json:"from"`
-	To          string `json:"to"`
+	Year int    `json:"year,omitempty"`
+	From string `json:"from"`
+	To   string `json:"to"`
 	// Currency — завжди гривня, і сказано це явно (schema 3): податок
 	// платиться в гривні за курсом на дату події, і звіт для декларації
 	// у валюту звітності НЕ перекладається — єдиний такий маршрут.

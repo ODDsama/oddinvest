@@ -11,6 +11,9 @@
 //
 // ЗНАК НА ГРАФІКУ. Відʼємний стовпчик без висоти читається як «нічого не було».
 //
+// РІК ПОДАТКУ. Таблиця «Року» й файл для декларації — про ту саму суму, тож і рік
+// у них мусить бути той, що вибраний на сторінці.
+//
 // Файл лежить у корені репозиторію, а не поруч із модулями, з тієї ж
 // причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається в
 // бінарник директивою `//go:embed web`.
@@ -20,6 +23,7 @@ import { setCurrency } from "./internal/api/web/js/currency.js";
 import { ladderTableHTML } from "./internal/api/web/js/views/risk.js";
 import { reserveBody } from "./internal/api/web/js/views/money-cards.js";
 import { markBody } from "./internal/api/web/js/views/debts.js";
+import { year } from "./internal/api/web/js/views/year.js";
 
 setCurrency("USD");
 const text = ladderTableHTML({ summary: { ladder: [
@@ -53,6 +57,23 @@ const [down, up] = [...svgGrouped([{ label: "тра", values: [-5000, 3000] }])
 if (!(down.h > 0) || Math.abs(up.y + up.h - down.y) > 0.2) {
   bad.push(`стовпчик −5000 висотою ${down.h} стоїть на ${down.y}, а +3000 — від ${up.y} до ${up.y + up.h}`);
 }
+
+// «Рік» із податком: вибрано торішній, звітність у доларах, а податок — у гривні.
+const asked = [];
+const page = { innerHTML: "", querySelectorAll: () => [], querySelector: () => null };
+globalThis.localStorage = { getItem: (k) => (k === "oi.year" ? "2025" : null), setItem() {}, removeItem() {} };
+await year({ soft: async (path) => {
+  asked.push(path);
+  return path.startsWith("tax")
+    ? { year: 2025, currency: "UAH", gross_uah: 500, tax_uah: 115, net_uah: 385, rate_pct: 23, fx_basis: "курс НБУ",
+      by_kind: [{ kind: "deposit", label: "Відсотки вкладів", gross_uah: 500, tax_uah: 115, net_uah: 385, rate_pct: 23 }] }
+    : { year: 2025, years: [2026, 2025], default_year: 2026, from: "2025-01-01", to: "2025-12-31", money: {}, decisions: {} };
+} }, page);
+const said = page.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+if (!asked.includes("tax?year=2025") || !page.innerHTML.includes('data-tax-csv="2025"')) {
+  bad.push(`податок: вибрано 2025, а сторінка питала ${asked.join(", ")}`);
+}
+if (!said.includes("Разом 500,00 ₴ −115,00 ₴ 385,00 ₴ 23,0%")) bad.push(`податок: немає гривневого «Разом» — ${said}`);
 
 if (bad.length) console.log(`ЗНАК ЗАГУБЛЕНО:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);

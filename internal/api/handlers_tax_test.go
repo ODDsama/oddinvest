@@ -19,15 +19,14 @@ import (
 )
 
 type taxJSON struct {
-	Year        int     `json:"year"`
-	DefaultYear int     `json:"default_year"`
-	From        string  `json:"from"`
-	To          string  `json:"to"`
-	GrossUAH    float64 `json:"gross_uah"`
-	TaxUAH      float64 `json:"tax_uah"`
-	RatePct     float64 `json:"rate_pct"`
-	Note        string  `json:"note"`
-	ByKind      []struct {
+	Year     int     `json:"year"`
+	From     string  `json:"from"`
+	To       string  `json:"to"`
+	GrossUAH float64 `json:"gross_uah"`
+	TaxUAH   float64 `json:"tax_uah"`
+	RatePct  float64 `json:"rate_pct"`
+	Note     string  `json:"note"`
+	ByKind   []struct {
 		Kind     string  `json:"kind"`
 		GrossUAH float64 `json:"gross_uah"`
 		TaxUAH   float64 `json:"tax_uah"`
@@ -60,8 +59,8 @@ func TestTaxDefaultsToCalendarYear(t *testing.T) {
 	seed(t, st)
 	got := getTax(t, srv.URL, "")
 	year := lastClosedMonth(domain.NewDate(time.Now())).Year()
-	if got.Year != year || got.DefaultYear != year {
-		t.Errorf("рік = %d (типовий %d), очікували %d", got.Year, got.DefaultYear, year)
+	if got.Year != year {
+		t.Errorf("рік = %d, очікували %d", got.Year, year)
 	}
 	// Межі рахуються від того самого року, а не зашиті числом: інакше тест
 	// зеленів би до 31 січня й падав першого лютого.
@@ -138,7 +137,7 @@ func TestDefaultPeriodIsLastClosedMonth(t *testing.T) {
 		if got := string(lastClosedMonth(today))[:7]; got != c.month {
 			t.Errorf("%s: місяць %s, чекали %s", c.now, got, c.month)
 		}
-		// «Податки» й CSV.
+		// Податок і CSV.
 		if y, _, to, err := taxYear(url.Values{}, today.Time()); err != nil || y != c.year ||
 			string(to) != fmt.Sprintf("%d-12-31", c.year) {
 			t.Errorf("%s: податковий рік %d до %s (%v), чекали %d", c.now, y, to, err, c.year)

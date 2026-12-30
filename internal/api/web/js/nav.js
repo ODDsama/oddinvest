@@ -121,7 +121,6 @@ const PANE_SETS = {
     { key: "period", label: "Що змінилось", of: "journal" },
     { key: "month", label: "Місяць", of: "journal" },
     { key: "year", label: "Рік", of: "journal" },
-    { key: "tax", label: "Податки", of: "journal" },
     // Вхід для позиції, якої в списку ще НЕМАЄ. У рейці його немає (`off`):
     // це дія, і веде до неї кнопка «+ Записати» над списком.
     { key: "record", label: "Записати нове", view: "Вручну", off: true },

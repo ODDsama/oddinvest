@@ -9,16 +9,16 @@
 // другий примірник тих самих чисел. Картки «Віхи року» більше немає —
 // віхи пішли разом зі «Шляхом» (ревізія 2026-10-03).
 //
-// Картки «було → стало» й «рішення» — ті самі функції, що на «Підсумку
-// місяця»: обидві сторінки показують ті самі рядки за різні вікна, і
-// друга розмітка розійшлась би підписами.
+// Картки «було → стало» й «рішення» — ті самі функції, що в «Місяці»:
+// обидві сторінки показують ті самі рядки за різні вікна, і друга
+// розмітка розійшлась би підписами.
 
-import { esc, cur2, uah2 as fmtUAH, uah0, signedUAH, pct, monthYear, plural } from "../format.js";
+import { esc, uah2 as fmtUAH, uah0, signedUAH, monthYear, plural } from "../format.js";
 import { infoBtn } from "../info.js";
 import { tile, empty } from "../components.js";
 import { opsGrid } from "../grid.js";
 import { structureHTML, decisionsHTML } from "./period.js";
-import { taxRowAttrs } from "./money-cards.js";
+import { taxHTML, wireTax } from "./money-cards.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
 
 const YEAR_KEY = "oi.year";
@@ -122,39 +122,6 @@ function monthsHTML(y) {
       зайшло менше навіть за це — «ні», якщо більше — «невідомо».</div>` : ""}</div>`;
 }
 
-/** Річний податок — із /api/tax, готовими рядками. */
-function taxHTML(tax) {
-  if (!tax) return "";
-  const rows = tax.by_kind || [];
-  if (!rows.length) {
-    return `<div class="card"><h2>Податок за рік</h2>
-      ${empty("", "Оподатковуваного доходу цього року не було.")}</div>`;
-  }
-  // Податок — ЗАВЖДИ в гривні (/api/tax не перекладається у валюту
-  // звітності: платиться в гривні за курсом на дату події), тож знак — з
-  // tax.currency, а не з валюти звітності. Вікно «Податки» в «Періоді»
-  // робить так само (money-cards.js).
-  const money = (v) => cur2(v, tax.currency || "UAH");
-  return `<div class="card">
-    <h2 class="card-head"><span>Податок за рік</span>
-      <span class="sub-xs">${pct(tax.rate_pct)} з ${money(tax.gross_uah)}</span></h2>
-    ${opsGrid({
-    cols: [
-      { key: "label", label: "Що", cell: (r) => esc(r.label) },
-      { key: "gross", label: "Брутто", num: true, cell: (r) => money(r.gross_uah) },
-      { key: "tax", label: "Податок", num: true, cell: (r) => money(r.tax_uah) },
-      { key: "net", label: "Чистими", num: true, prio: 3, cell: (r) => money(r.net_uah) },
-    ],
-    rows,
-    // Умова відступу — спільна з карткою «Податки»: рядок НКД належить
-    // купонам над ним, і дві сторінки не мають розповідати про це різне.
-    rowAttrs: taxRowAttrs,
-    caption: "Податок за рік по видах доходу: брутто, податок, чистими",
-  })}
-    <div class="sub-xs">${esc(tax.fx_basis || "")}${tax.note ? ` · ${esc(tax.note)}` : ""}</div>
-  </div>`;
-}
-
 export async function year(ctx, main) {
   const chosen = pref(YEAR_KEY, null, "");
   let y = chosen ? await ctx.soft(`year?year=${chosen}`, null) : null;
@@ -178,4 +145,5 @@ export async function year(ctx, main) {
     ${taxHTML(tax)}
     ${decisionsHTML({ decisions: y.decisions }, "Рішення року")}`;
   wirePrefs(main, ctx, YEAR_KEY);
+  wireTax(ctx, main);
 }
