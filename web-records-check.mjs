@@ -116,6 +116,16 @@ if (`${debt.item}/${debt.pane}` !== "debts/journal"
   || !readFileSync("internal/api/web/js/views/debts.js", "utf8").includes(`disclosure("${debt.anchor}"`)) {
   bad.push(`журнал: рух боргу веде на ${debt.item}/${debt.pane}/${debt.anchor}, а такої секції там немає`);
 }
+// НПФ відкривають, щоб записати внесок: він і його журнал — просто на сторінці, а
+// обидві форми ЧВОПА — у розкритті під ними.
+{
+  const [page, fold = ""] = npfDetailHTML(ctx, npf).split("<details");
+  const at = ["data-npfop-form", 'data-res="npf:1"'].map((s) => page.indexOf(s));
+  if (at[0] < 0 || at[1] < at[0]) bad.push("НПФ: першим має стояти внесок, а за ним журнал");
+  for (const form of ["data-npfnav-form", "data-npfnavbulk-form"]) {
+    if (page.includes(form) || !fold.includes(form)) bad.push(`НПФ: ${form} мала бути в розкритті`);
+  }
+}
 if (goneHTML({}, positions, [lots[0]], [], [deposits[0]])) bad.push("«Продані й погашені» є, хоч нічого не продано");
 if (!gone.includes('data-res="sales" data-edit="7"')) bad.push("продаж: лот і нотатку виправити нічим");
 // Правка лота й нотатки шле продаж цілком, тож числа мусять бути ті, що стоять у рядку.

@@ -28,6 +28,7 @@ import { refSelect, refValue, wireRefs } from "./refs.js";
 import { wireCrud } from "./crud.js";
 import { opsGrid, actionsCol } from "./grid.js";
 import { dateCurve } from "./charts.js";
+import { disclosure } from "./disclosure.js";
 import { parseDatedNumbers } from "./paste.js";
 
 // Довідник, журнал і точки ЧВОПА на час одного рендеру. Заповнює той, хто
@@ -194,7 +195,18 @@ export const navFields = (ctx, row = null, placeholder = "") => [
 
 export const navBody = (f) => ({ date: f.date.value, nav: f.nav.value.trim() });
 
-/** Деталі рядка НПФ. row — рядок документа (state.NPFPositionRow). */
+/** Форма внеску в один рахунок: на сторінці рахунку й на «Записати нове». */
+export const npfOpFormHTML = (ctx, acc) => formHTML({
+  fields: npfOpFields(ctx), submit: "Записати внесок",
+  attrs: { "data-npfop-form": acc.id },
+});
+
+/** Деталі рядка НПФ. row — рядок документа (state.NPFPositionRow).
+ *
+ *  Внесок — першим: сюди ведуть задача «внеску за цей місяць ще немає» і
+ *  щомісячна звичка, а ЧВОПА кожен внесок приносить із собою. Окремо її
+ *  оновлюють рідко, тож крива, звірка з обіцянкою й обидві форми ЧВОПА лежать у
+ *  розкритті, а число й дату видно з його заголовка. */
 export function npfDetailHTML(ctx, row) {
   const acc = accByName(row.name);
   if (!acc) {
@@ -203,10 +215,7 @@ export function npfDetailHTML(ctx, row) {
   const due = row.contrib_due
     ? `<div class="sub t-warn">⚠ Цього місяця внеску ще немає (планово ${acc.contrib_day} числа).
        Нагадування гасне саме, щойно внесок зʼявиться в журналі.</div>` : "";
-  return `${due}
-    <div class="sub">ЧВОПА: <b>${(row.nav || 0).toFixed(6)} ${curSym(row.currency)}</b>
-      ${row.nav_date ? `<span class="muted">на ${esc(row.nav_date)}</span>` : ""}</div>
-    ${promiseVsFactHTML(row)}
+  const nav = `${promiseVsFactHTML(row)}
     <div class="mt">${navChartHTML(acc.id)}</div>
     <div class="sub-xs muted">Між оновленнями ЧВОПА вартість заморожена, тож крива —
       схо́динками. Кожен внесок приносить свіжу ЧВОПА з собою; окремого джерела котирувань у НПФ
@@ -220,19 +229,10 @@ export function npfDetailHTML(ctx, row) {
     attrs: { "data-npfnav-form": acc.id },
   })}
 
-    <h4 class="mt">Внести</h4>
-    ${formHTML({
-    fields: npfOpFields(ctx), submit: "Записати внесок",
-    attrs: { "data-npfop-form": acc.id },
-  })}
-
-    <h4 class="mt">Внески</h4>
-    ${opsTableHTML(acc.id, row.currency)}
-
     <h4 class="mt">Вклеїти історію ЧВОПА</h4>
     <div class="sub-xs muted">Опублікована фондом таблиця — по рядку на день:
       <code>2020-01-01 1.500000</code>. Дата й число, розділені пробілом, комою або табуляцією.
-      Саме вона й робить видимим track record, на якому стоїть обіцянка.</div>
+      З неї й видно, чи тримає фонд обіцянку.</div>
     ${formHTML({
     fields: [textarea("points", "Рядки", { ph: `2020-01-01 1.5
 2021-01-01 1.82` })],
@@ -240,6 +240,11 @@ export function npfDetailHTML(ctx, row) {
     attrs: { "data-npfnavbulk-form": acc.id },
   })}
     ${navBulkListHTML(acc.id, row.currency)}`;
+  return `${due}
+    <div class="mt"><h4>Внести</h4>${npfOpFormHTML(ctx, acc)}</div>
+    <div class="mt"><h4>Внески</h4>${opsTableHTML(acc.id, row.currency)}</div>
+    ${disclosure(`npfnav.${acc.id}`, "Ціна одиниці (ЧВОПА) й обіцянка фонду", nav,
+    `${(row.nav || 0).toFixed(6)} ${curSym(row.currency)}${row.nav_date ? ` на ${esc(row.nav_date)}` : ""}`)}`;
 }
 
 /** Заведені руками точки — окремим списком, бо лише їх і можна видалити:
