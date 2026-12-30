@@ -2046,7 +2046,20 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("прихований рядок %q: %w", id, err)
 		}
 	}
+	// Видалений вклад лишає свої позначки по собі. Сюди їм дороги немає: номер,
+	// який вони називають, тут може дістатись іншому вкладу, і живі гроші
+	// читались би отриманими.
+	numbered := map[string]bool{}
+	for _, d := range b.TermDeposits {
+		numbered[domain.Deposit{ID: d.ID}.SyntheticISIN()] = true
+	}
+	for _, a := range b.NPFAccounts {
+		numbered[domain.NPFPlanDest(a.ID)] = true
+	}
 	for _, p := range b.PaymentStatus {
+		if (domain.IsDepositISIN(p.ISIN) || domain.IsNPFISIN(p.ISIN)) && !numbered[p.ISIN] {
+			continue
+		}
 		// Зводимо статус до єдиного, який домен ще пише. Дамп, зроблений до
 		// 0017, несе 'reinvested', і відколи 0044 закрила його в CHECK,
 		// сира вставка валила б ВСЕ відновлення на одному старому рядку.
@@ -2058,11 +2071,9 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			status = domain.StatusReceived
 		}
 		// Вклад дістав новий id — позначка йде за ним (remapRef), інакше гроші з
-		// нього знову читались би вкладом. На цей id у файлі може вже стояти
-		// позначка давно видаленого вкладу; двоє однакових відновлення не валять.
+		// нього знову читались би вкладом.
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO payment_status (portfolio_id,isin,pay_date,status,marked_at) VALUES (?,?,?,?,?)
-			 ON CONFLICT DO NOTHING`,
+			`INSERT INTO payment_status (portfolio_id,isin,pay_date,status,marked_at) VALUES (?,?,?,?,?)`,
 			s.pid, ids.remapRef(p.ISIN), p.PayDate, status, p.MarkedAt); err != nil {
 			return fmt.Errorf("статус виплати %s/%s: %w", p.ISIN, p.PayDate, err)
 		}

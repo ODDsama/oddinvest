@@ -67,8 +67,8 @@ func TestRestoreRemapsTextRefs(t *testing.T) {
 
 // Позначка «Отримано» йде за своїм вкладом: у другому портфелі в нього інший id, і
 // без цього гроші, які банк уже повернув, знову ставали б вкладом, а позначка
-// чіплялась би до сусіднього. Позначка видаленого вкладу на той самий новий id і
-// день відновлення не валить.
+// чіплялась би до сусіднього. Позначка видаленого вкладу не дістається нікому, хоч
+// би чий новий id вона називала.
 func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
 	st, ctx := openTest(t), t.Context()
 	const due = "2026-09-01"
@@ -113,10 +113,11 @@ func TestRestorePaymentMarkFollowsDeposit(t *testing.T) {
 		if deps[1].Bank != "ПРУТ" || len(marks) != 2 || marks[deps[1].SyntheticISIN()+"|"+due] == "" || marks["UA4000227748|"+due] == "" {
 			t.Errorf("%s: позначки %v, вклади %+v", code, marks, deps)
 		}
-		// Наступне відновлення дасть ПРУТ саме цей номер.
+		// Наступне відновлення дасть ці номери nord й ПРУТ.
 		last = deps[1].ID
-		gone := domain.Deposit{ID: last + 2}
-		dump.PaymentStatus = append(dump.PaymentStatus,
-			BackupPayStatus{ISIN: gone.SyntheticISIN(), PayDate: due, Status: domain.StatusReceived})
+		for _, id := range []int64{last + 1, last + 2} {
+			dump.PaymentStatus = append(dump.PaymentStatus,
+				BackupPayStatus{ISIN: domain.Deposit{ID: id}.SyntheticISIN(), PayDate: due, Status: domain.StatusReceived})
+		}
 	}
 }
