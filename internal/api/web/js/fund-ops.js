@@ -5,7 +5,7 @@
 // його звідти — тобто розділ був сховищем даних для сусіднього розділу, і
 // те, який відрендериться першим, вирішувало, що побачить інший.
 
-import { esc, curSym, cur2 as fmtCur, today } from "./format.js";
+import { esc, curSym, cur2 as fmtCur, money as fmtMoney, dayMonth, today } from "./format.js";
 import { FUND_KIND } from "./constants.js";
 import {
   money as moneyField, num as numField, date as dateField,
@@ -62,6 +62,11 @@ const COLS = {
   ],
 };
 
+/** Операція в підписі кнопки й у питанні. Вид — у знахідному відмінку, і
+ *  іншим за називний він буває лише в купівлі. */
+const opName = (o) => `${o.kind === "buy" ? "купівлю" : FUND_KIND[o.kind] || o.kind} ${o.fund} від ${
+  dayMonth(o.date)}, ${fmtMoney(o.amount)}`;
+
 export function fundTable(ctx, kind, empty, filter) {
   const ops = fundOps || [];
   const money = (m) => (m ? fmtCur(m.amount, m.currency) : "—");
@@ -84,9 +89,7 @@ export function fundTable(ctx, kind, empty, filter) {
       { key: "date", label: "Дата", cell: (o) => esc(o.date) },
       { key: "broker", label: "Брокер", prio: 3, cell: (o) => esc(o.broker || "") },
       { key: "note", label: "Нотатка", cls: "muted", prio: 3, cell: (o) => esc(o.note || "") },
-      actionsCol("funds", {
-        label: (o) => `${FUND_KIND[o.kind] || o.kind} ${o.fund} від ${o.date}`,
-      }),
+      actionsCol("funds", { label: opName }),
     ],
     rows,
     caption: `Операції з сертифікатами (${FUND_KIND[kind] || kind}): дата, суми`,
@@ -233,17 +236,14 @@ export function wireFundOps(ctx, main) {
   wireCrud(ctx, main, {
     resource: "funds", form: "#fundOpForm", title: "Запис", rows: fundOps || [],
     fields: fundOpFields, body: fundOpBody,
-    // У питанні називаємо саму операцію, а не її номер: «продаж Inzhur
-    // REIT від 12-05» перевіряється поглядом, «запис #37» — ні.
-    confirm: (o) => {
-      const head = `Видалити ${FUND_KIND[o.kind] || o.kind} ${o.fund} від ${o.date}?`;
+    confirm: (o, question) => {
       // Нога конвертації йде разом із парною (store.DeleteFundOp): питання
       // мусить це назвати, інакше зникла друга нога читалась би як поломка.
       const pair = o.pair_id ? (fundOps || []).find((x) => x.id === o.pair_id) : null;
       const both = pair
         ? ` Це конвертація — разом зникне й ${FUND_KIND[pair.kind] || pair.kind} ${pair.fund}.`
         : "";
-      return head + both + " Позиція й ціна перерахуються.";
+      return question + both + " Позиція й ціна перерахуються.";
     },
     msg: { add: "Операцію записано", edit: "Запис виправлено", del: "Запис видалено" },
   });

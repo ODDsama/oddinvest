@@ -9,6 +9,7 @@
 // тієї ж причини, що й css-tokens-check.mjs: internal/api/web цілком
 // вшивається в бінарник директивою `//go:embed web`.
 
+import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
@@ -82,6 +83,19 @@ const ctxOf = (data = {}, more = {}) => ({
   wireDeposits(ctx, main, deposits);
   same("поповнення вкладу", main.ask('[data-res="topups:3"][data-del="9"]'),
     "Видалити поповнення від 1 лютого, 500,00 ₴? Зняття з резерву зникне теж: гроші повернуться в нього.");
+}
+{
+  const main = new Page(), ctx = ctxOf();
+  setFundOps([
+    { id: 5, fund: "Фонд А", kind: "buy", date: `${YEAR}-04-09`, qty: 6, amount: uah("69.30"), pair_id: 6 },
+    { id: 6, fund: "Фонд Б", kind: "sell", date: `${YEAR}-04-09`, qty: 2, amount: uah("69.30"), pair_id: 5 },
+  ]);
+  main.innerHTML = fundTable(ctx, "buy") + fundTable(ctx, "sell");
+  wireFundOps(ctx, main);
+  same("купівля фонду", main.ask('[data-res="funds"][data-del="5"]'), "Видалити купівлю Фонд А від 9 квітня, 69,30 ₴?"
+    + " Це конвертація — разом зникне й продаж Фонд Б. Позиція й ціна перерахуються.");
+  same("продаж фонду", main.ask('[data-res="funds"][data-del="6"]'), "Видалити продаж Фонд Б від 9 квітня, 69,30 ₴?"
+    + " Це конвертація — разом зникне й купівля Фонд А. Позиція й ціна перерахуються.");
 }
 
 if (bad.length) console.log(`ФОРМА КАЖЕ НЕ ТЕ:\n  ${bad.join("\n  ")}`);
