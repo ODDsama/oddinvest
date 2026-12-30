@@ -714,7 +714,8 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 			exists = exists || couponSeen[key]
 			couponSeen[key] = true
 			if !exists && !dry {
-				if serr := s.st.SetPaymentStatus(ctx, row.Fund, pay.PayDate, domain.StatusReceived); serr != nil {
+				on := time.Date(row.Date.Year(), row.Date.Month(), row.Date.Day(), 12, 0, 0, 0, time.Local)
+				if serr := s.st.MarkReceived(ctx, row.Fund, pay.PayDate, on); serr != nil {
 					writeErr(w, http.StatusInternalServerError, serr)
 					return
 				}

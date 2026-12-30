@@ -1230,11 +1230,17 @@ func (s *Store) SetPaymentStatus(ctx context.Context, isin string, payDate domai
 	if status != "received" {
 		return fmt.Errorf("невалідний статус %q", status)
 	}
+	return s.MarkReceived(ctx, isin, payDate, time.Now())
+}
+
+// MarkReceived — та сама позначка, коли мить надходження відома: виписка називає
+// день, якого брокер зарахував купон, а внести її могли й згодом.
+func (s *Store) MarkReceived(ctx context.Context, isin string, payDate domain.Date, at time.Time) error {
 	// Повторна позначка (кнопка сповіщення після кнопки в застосунку) дня не міняє:
 	// ним датовано самі гроші (PaymentMarkDays).
 	_, err := s.db.ExecContext(ctx, `INSERT INTO payment_status(portfolio_id, isin, pay_date, status, marked_at)
 		VALUES(?,?,?,?,?) ON CONFLICT(portfolio_id, isin, pay_date) DO NOTHING`,
-		s.pid, isin, string(payDate), status, time.Now().UTC().Format(time.RFC3339))
+		s.pid, isin, string(payDate), domain.StatusReceived, at.UTC().Format(time.RFC3339))
 	return err
 }
 

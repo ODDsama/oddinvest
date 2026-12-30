@@ -137,3 +137,39 @@ func TestImportCouponMarksPaymentReceived(t *testing.T) {
 		t.Errorf("купон без виплати в графіку мав піти в пропуски: %+v", lost)
 	}
 }
+
+// Купон зараховано раніше за графік і того ж дня перевкладено, а виписку внесли
+// згодом: гроші лягають днем із виписки. Днем імпорту вони стояли б пізніше за
+// покупку, і «Дохід чекає» показував би їх завжди.
+func TestImportEarlyCouponKeepsStatementDay(t *testing.T) {
+	srv, st := testServer(t)
+	importSince(t, st, "2020-01-01")
+	ctx := context.Background()
+	const isin = "UA4000238976"
+	today := domain.NewDate(time.Now())
+	paid, due := today.AddDays(-2), today.AddDays(3)
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+		Bond:     domain.Bond{ISIN: isin, Nominal: money.New(100000, money.UAH), RateBP: 1568, Maturity: today.AddDays(365), Descr: "тест"},
+		Payments: []domain.Payment{{ISIN: isin, PayDate: due, Type: domain.PayCoupon, PerBond: money.New(7840, money.UAH)}},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 20, Channel: "inzhur", PricePerBond: money.New(100000, money.UAH), BuyDate: today.AddDays(-100)}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := postXLSX(t, srv.URL+"/api/import", [][]string{
+		{"Дата", "Тип операції", "Вид цінного паперу", "Дебет", "Кредит"},
+		{excelSerial(paid), "Нарахування купону", "ОВДП " + isin, "1568", ""},
+		{excelSerial(paid), "Купівля 1 облігацій", "ОВДП " + isin, "", "1010"},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("імпорт: %d %s", resp.StatusCode, body)
+	}
+	days, err := st.PaymentMarkDays(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := days[isin+"|"+string(due)]; got != paid {
+		t.Errorf("гроші датовано %s, а у виписці %s", got, paid)
+	}
+}
