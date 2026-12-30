@@ -123,7 +123,11 @@ func (e *Engine) SwitchRows(ctx context.Context, now time.Time, alt *SwitchAlt) 
 	lots, _ = splitReserveLots(lots)
 	today := domain.NewDate(now)
 	deval := e.Devaluation(ctx)
-	held, err := heldByISIN(lots, sales, bonds, today)
+	arrived, err := e.Arrived(ctx, today)
+	if err != nil {
+		return nil, err
+	}
+	held, err := heldByISIN(lots, sales, bonds, arrived)
 	if err != nil {
 		return nil, err
 	}
@@ -197,15 +201,15 @@ type heldPaper struct {
 // ПАПЕРУ, а не до окремої покупки: продають папір, а який саме лот при
 // цьому зникає — питання обліку, а не рішення.
 //
-// Погашені папери відсіюються тут же: у них немає майбутніх виплат, тож
-// поріг для них не існує, а рядок із причиною «немає виплат» був би
-// шумом на кожен колишній папір портфеля.
+// Погашені папери відсіюються тут же — і ті, чиє погашення прийшло раніше за
+// графік: у них немає майбутніх виплат, тож поріг для них не існує, а рядок із
+// причиною «немає виплат» був би шумом на кожен колишній папір портфеля.
 func heldByISIN(lots []domain.Lot, sales []domain.Sale,
-	bonds map[string]domain.Bond, today domain.Date) (map[string]*heldPaper, error) {
+	bonds map[string]domain.Bond, arrived func(string, domain.Date) bool) (map[string]*heldPaper, error) {
 	out := map[string]*heldPaper{}
 	for _, l := range lots {
 		b, ok := bonds[l.ISIN]
-		if !ok || b.Maturity.Before(today) {
+		if !ok || arrived(l.ISIN, b.Maturity) {
 			continue
 		}
 		q := domain.RemainingQtyNow(l, sales)

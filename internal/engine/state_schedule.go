@@ -83,12 +83,14 @@ func buildSchedule(src *sources, hold domain.Holdings, from, today domain.Date, 
 	if err != nil {
 		return schedule{}, err
 	}
-	ladder := domain.Ladder(src.bonds, src.allLots(), src.sales, today)
+	arrived := domain.Arrived(src.statuses, today)
+	ladder := domain.Ladder(src.bonds, src.allLots(), src.sales, today, arrived)
 
 	// Вклади мають розклад, тож їхні відсотки й повернення тіла входять у
 	// той самий календар і ту саму драбину, що й купони й погашення ОВДП.
 	cashflow = append(cashflow, domain.DepositCashflows(src.termDeposits, from)...)
-	ladder = append(ladder, domain.DepositLadder(src.termDeposits, today)...)
+	ladder = append(ladder, domain.DepositLadder(slices.DeleteFunc(slices.Clone(src.termDeposits),
+		func(d domain.Deposit) bool { return !depositHeld(d, arrived, today) }), today)...)
 
 	// Фонди теж — але ОЦІНКОЮ, і лише коли відомий день виплати.
 	//

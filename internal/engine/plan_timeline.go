@@ -1028,9 +1028,9 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 	var day dayRates
 	if src, serr := e.loadSources(ctx, today); serr == nil {
 		hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices, src.payoutDays(), today,
-			domain.Arrived(src.statuses, today))
+			arrived)
 		if sch, serr := buildSchedule(src, hold, today, today, profileFundMonths); serr == nil {
-			portfolioCF = sch.Cashflow
+			portfolioCF = upcoming(sch.Cashflow, arrived)
 		}
 		// Рух грошей для «Плану проти факту» — те саме означення, що й
 		// «внесено» в документі. Помилка журналу стрічку не валить: план
@@ -1112,7 +1112,7 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 			timelineInstrument{Kind: "bond", Label: p.ISIN, To: string(p.Maturity)})
 	}
 	for _, d := range termDeposits {
-		if !d.Active(today) {
+		if !depositHeld(d, arrived, today) {
 			continue
 		}
 		out.Instruments = append(out.Instruments, timelineInstrument{

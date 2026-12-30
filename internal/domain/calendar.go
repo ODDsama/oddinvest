@@ -99,7 +99,10 @@ type LadderEntry struct {
 }
 
 // Ladder — розподіл номіналу портфеля по роках погашення, окремо по валютах.
-func Ladder(bonds map[string]Bond, lots []Lot, sales []Sale, asOf Date) []LadderEntry {
+//
+// arrived — та сама умова, що в NewHoldings і Positions: погашене й відмічене
+// раніше за графік уже в грошах і попереду не стоїть.
+func Ladder(bonds map[string]Bond, lots []Lot, sales []Sale, asOf Date, arrived func(isin string, d Date) bool) []LadderEntry {
 	type key struct {
 		year int
 		cur  string
@@ -107,7 +110,7 @@ func Ladder(bonds map[string]Bond, lots []Lot, sales []Sale, asOf Date) []Ladder
 	agg := map[key]int64{}
 	for _, l := range lots {
 		b, ok := bonds[l.ISIN]
-		if !ok || b.Maturity.Before(asOf) {
+		if !ok || b.Maturity.Before(asOf) || arrived(l.ISIN, b.Maturity) {
 			continue
 		}
 		q := RemainingQtyNow(l, sales)

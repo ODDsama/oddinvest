@@ -421,3 +421,74 @@ func TestEarlyRedemptionThenLaterSale(t *testing.T) {
 		t.Errorf("того дня прийшло тіла %d і купона %d, чекали 10 000,00 і 800,00", sum.Principal, sum.Income)
 	}
 }
+
+// Папір і вклад погашено, і це відмічено раніше за графік: їхніх грошей попереду
+// вже немає ні в драбині погашень, ні в ліміті «в одному році», ні в «Профілі
+// надходжень». Лишається одне повернення — далекого паперу.
+func TestEarlyRedemptionIsNotAhead(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	due, far := today.AddDays(20), today.AddDays(900)
+	const other = "UA4000888888"
+	soon := reserveLot(today.AddDays(-40))
+	soon.IsReserve, soon.Qty = false, 30
+	// Перший лот — до оновлення довідника: воно лишає графік лише своїх паперів.
+	if _, err := st.AddLot(ctx, soon); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+		Bond: domain.Bond{ISIN: other, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: far},
+		Payments: []domain.Payment{{ISIN: other, PayDate: far, Type: domain.PayCoupon, PerBond: money.New(80_00, money.UAH)},
+			{ISIN: other, PayDate: far, Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)}},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	late := soon
+	late.ISIN, late.Qty = other, 10
+	if _, err := st.AddLot(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	dep := reserveDeposit("ПРУТ", 5_000_00, today.AddDays(-100), due)
+	dep.IsReserve = false
+	id, err := st.AddTermDeposit(ctx, dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(ctx, "limit_year_pct", "50"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddPlanFlow(ctx, planFlow(0, "зарплата", "2026-01-10", 5_000)); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{reserveISIN, domain.Deposit{ID: id}.SyntheticISIN()} {
+		if err := st.SetPaymentStatus(ctx, key, due, domain.StatusReceived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := mustState(t, e)
+	if len(doc.Ladder) != 1 || doc.Ladder[0].Year != far.Year() || doc.Ladder[0].UAH.Minor() != 10_000_00 {
+		t.Errorf("драбина %+v, чекали лише %d на 10 000", doc.Ladder, far.Year())
+	}
+	for _, c := range doc.Concentration {
+		if c.Dimension == "year" && c.Key != strconv.Itoa(far.Year()) {
+			t.Errorf("ліміт року рахує погашене: %+v", c)
+		}
+	}
+	plan, _, err := e.PlanTimeline(ctx, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Profile == nil || len(plan.Profile.Events) > 0 {
+		t.Fatalf("у профілі надходжень %+v, а повернення цього року вже в руках", plan.Profile)
+	}
+	for _, p := range plan.Profile.Points {
+		if !p.Income.IsZero() {
+			t.Errorf("%s профіль обіцяє дохід %v, а він уже прийшов", p.Date, p.Income)
+		}
+	}
+	for _, in := range plan.Instruments {
+		if in.To != string(far) {
+			t.Errorf("на стрічці строк, якого вже немає: %+v", in)
+		}
+	}
+}

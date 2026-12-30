@@ -94,7 +94,7 @@ func TestLadder(t *testing.T) {
 		{ID: 4, ISIN: "OLD", Qty: 9, PricePerBond: uah(99000), BuyDate: "2024-01-01"},
 	}
 	sales := []Sale{{ID: 1, LotID: 1, SaleDate: "2026-05-01", Qty: 2, CleanPerBond: uah(100000), Accrued: uah(0)}}
-	got := Ladder(bonds, lots, sales, "2026-07-15")
+	got := Ladder(bonds, lots, sales, "2026-07-15", Arrived(nil, "2026-07-15"))
 	// 2027/UAH: (5-2)×1000 + 3×1000 = 600000 minor; 2028/USD: 2×1000$
 	if len(got) != 2 {
 		t.Fatalf("очікували 2 рядки драбини, маємо %+v", got)
