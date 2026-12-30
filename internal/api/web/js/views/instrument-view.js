@@ -48,7 +48,7 @@ import {
   positionsTableHTML, loadPositionsData, wirePositionRows, valuedOnHTML,
 } from "./positions.js";
 import { bondBuyFormHTML, bondSaleFormHTML, wireBonds } from "./bonds.js";
-import { depositFormHTML } from "./deposits.js";
+import { depositFormHTML, topupFormHTML, closeFormHTML } from "./deposits.js";
 import { npfDetailHTML } from "../npf.js";
 import {
   reserveTilesHTML, reserveBondsHTML, reserveOffersHTML, wireReserveOffers, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody, reserveDeleteQuestion,
@@ -195,7 +195,7 @@ function nextForPositionHTML(ctx, kind, row) {
   if (kind === "deposit" && row.maturity_date) {
     return `<div class="card"><h2>Коли закінчується</h2>
       ${line(row.maturity_date, esc(PAYOUT_LABEL[row.payout] || ""))}
-      <div class="sub">Поповнення й дострокове закриття — на панелі «Що маю».</div></div>`;
+      <div class="sub">Поповнення й дострокове закриття — на панелі «Записати».</div></div>`;
   }
   if (kind === "fund" && row.next_payout) {
     // Фонд платить того дня в обох випадках — різниця в тому, КУДИ. Мовчати
@@ -256,8 +256,14 @@ function writeHTML(ctx, spec, d) {
       <div class="card"><h3>Продаж на вторинному ринку</h3>${bondSaleFormHTML(ctx, mine)}</div>`;
   }
   if (spec.kind === "deposit") {
-    return `<div class="card"><h3>Відкрити вклад</h3>${depositFormHTML(ctx)}
-      <div class="sub">Поповнення й дострокове закриття — на вкладці «Що маю».</div></div>`;
+    // Спершу — про вклад, на сторінці якого стоїш. Доти тут була лише форма
+    // нового, а поповнення й закриття лежали в «Що маю», де їх не шукали.
+    const t = sourceOf(ctx, d, "deposit", ctx.key);
+    return `${t ? `<div class="card"><h3>Поповнити</h3>${t.replenishable ? topupFormHTML(ctx, t)
+      : `<div class="sub">Поповнень цей вклад не приймає. Якщо банк їх бере, постав
+        галочку «попов.» у «Що маю».</div>`}</div>
+      <div class="card"><h3>Розірвати достроково</h3>${closeFormHTML(ctx, t)}</div>` : ""}
+      <div class="card"><h3>Відкрити новий вклад</h3>${depositFormHTML(ctx)}</div>`;
   }
   if (spec.kind === "npf") {
     // Форма НПФ не своя: внесок мусить цілитись у конкретний рахунок, тож

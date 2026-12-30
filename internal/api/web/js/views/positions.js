@@ -332,7 +332,10 @@ function positionItems(ctx, positions, lots, sales, deposits, kinds = null, only
         title: "Чи приймає цей вклад поповнення — від цього залежить, чи радить його помічник",
         attrs: { "data-repl": d.id },
       }) + rowActions("term-deposits", d.id, { label: depositName(d) }),
-      sortBy: Number(d.principal.amount), detail: depositDetailHTML(d),
+      sortBy: Number(d.principal.amount),
+      // На сторінці самого вкладу форми стоять у «Записати» (instrument-view.js),
+      // а «Що маю» показує записане.
+      detail: only ? topupsHTML(d) || `<div class="sub">Поповнень ще не було.</div>` : depositDetailHTML(d),
     };
   });
 

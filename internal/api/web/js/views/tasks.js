@@ -39,7 +39,7 @@ import { routeFor } from "../routes.js";
 // перевидавав би сутності через те, що у вебі переїхала сторінка.
 const ACTIONS = {
   "record-buy": { to: "buy", label: "Записати покупку" },
-  "top-up-deposit": { to: "topup", label: "Поповнити", pane: "have" },
+  "top-up-deposit": { to: "topup", label: "Поповнити", pane: "record" },
   // Форма нового вкладу, а не рух резерву чи цілі: гроші погашеного вкладу
   // вже пораховані, і рух на ту саму суму подвоїв би їх.
   "open-deposit": { to: "portfolio/all/record/deposit", label: "Відкрити новий вклад" },

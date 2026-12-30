@@ -19,7 +19,7 @@ import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
-import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
+import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
@@ -391,6 +391,22 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const elements = { rate: { value: "44.5" }, currency: { value: cur } };
   const form = new Proxy({ elements }, { get: (t, k) => t[k] || elements[k] || { value: "" } });
   same(`курс лота, валюта «${cur}»`, lotBody(form).rate, want);
+}
+
+// --- сторінка вкладу ---
+// «Записати» — про цей вклад: поповнити, розірвати, і лише тоді новий. «Що маю»
+// показує записане, другої пари тих самих форм там немає.
+{
+  const deposits = [{ id: 3, bank: "nord", principal: uah("5000.00"), balance: uah("5000.00"), rate_pct: 12,
+    replenishable: true, open_date: `${YEAR}-01-10`, maturity_date: `${YEAR + 1}-01-10`, payout: "end" }];
+  const open = async (pane) => {
+    const main = { querySelector: () => null, querySelectorAll: () => [] };
+    await positionPane(ctxOf({}, { item: "deposit:3", key: "3", pane, positions: { positions: [], lots: [], sales: [], deposits } }), main);
+    return ['data-topup-form="3"', 'data-close-form="3"', 'id="termDepForm"'].map((f) => main.innerHTML.indexOf(f));
+  };
+  const [topup, close, fresh] = await open("record");
+  if (topup < 0 || close < topup || fresh < close) bad.push(`вклад, «Записати»: поповнити ${topup}, розірвати ${close}, новий ${fresh}`);
+  same("вклад, форми у «Що маю»", (await open("have")).join(), "-1,-1,-1");
 }
 
 // --- валюта руху цілі ---
