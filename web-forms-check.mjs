@@ -18,6 +18,7 @@ import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
+import { goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
@@ -390,6 +391,13 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const elements = { rate: { value: "44.5" }, currency: { value: cur } };
   const form = new Proxy({ elements }, { get: (t, k) => t[k] || elements[k] || { value: "" } });
   same(`курс лота, валюта «${cur}»`, lotBody(form).rate, want);
+}
+
+// --- валюта руху цілі ---
+// Відкладене на доларову ціль — долари, доки людина не сказала інше.
+for (const currency of ["USD", "UAH"]) {
+  const [move] = goalOpFormHTML(ctxOf(), { id: 1, name: "Мандрівка", currency }, []).split("goalEditForm");
+  same(`рух цілі у ${currency}`, (move.match(/<option value="(\w+)" selected>/) || [])[1], currency);
 }
 
 // --- підписи ---

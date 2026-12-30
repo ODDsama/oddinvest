@@ -242,12 +242,17 @@ export function goalJournalHTML(ops, goalID) {
 
 /** Поля руху під ціллю. goalID приходить з адреси, тож поля вибору цілі
  *  тут немає: сторінка вже КАЖЕ, у яку ціль ідуть гроші, і випадайка
- *  дозволила б промахнутись на екрані, який про це й не питає. */
-export const goalOpFields = (ctx, row = null) => [
+ *  дозволила б промахнутись на екрані, який про це й не питає.
+ *
+ *  g — ціль, під якою стоїть форма: новий рух починає з ЇЇ валюти. Доти там
+ *  завжди стояла гривня, і 500, відкладені на доларову ціль, лягали гривнями. */
+export const goalOpFields = (ctx, row = null, g = null) => [
   moneyField("amount", "Сума (+ відклав / − узяв)", {
     ph: "5000.00", required: true, value: row ? row.amount.amount : "",
   }),
-  refSelect(ctx, { name: "currency", ref: "currency", value: row ? row.amount.currency : "UAH" }),
+  refSelect(ctx, {
+    name: "currency", ref: "currency", value: row ? row.amount.currency : (g && g.currency) || "UAH",
+  }),
   ...placeFields(ctx, row),
   dateField("date", "Дата", row ? { value: row.date } : {}),
   noteField("note", "Нотатка", row ? { value: row.note || "" } : {}),
@@ -300,7 +305,7 @@ export const goalBody = (f) => ({
 /** Форма руху під конкретною ціллю. */
 export function goalOpFormHTML(ctx, g, raw) {
   return `<div class="card"><h2 class="h-row">Рух цілі «${esc(g.name)}» ${infoBtn("goals")}</h2>
-    ${formHTML({ id: "goalOpForm", fields: goalOpFields(ctx), submit: "Записати", cls: "mb" })}
+    ${formHTML({ id: "goalOpForm", fields: goalOpFields(ctx, null, g), submit: "Записати", cls: "mb" })}
     <h2 class="h-row mt-lg">Сама ціль</h2>
     ${formHTML({ id: "goalEditForm", fields: goalFields(ctx, rawOf(raw, g.id)), submit: "Зберегти" })}
     <div class="note">Купив — постав дату в полі «Куплено»: ціль закриється, а журнал під
