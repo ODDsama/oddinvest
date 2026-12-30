@@ -38,7 +38,9 @@
 //
 //  4. До майбутньої дати все лишається як є: ціни рухаються за своєю
 //     дохідністю, курс стоїть. Фонд, що платить, у ціні не росте: його дохід
-//     приходить виплатами й уже стоїть серед надходжень.
+//     приходить виплатами й уже стоїть серед надходжень. А той, що сам
+//     докуповує сертифікати, приносить на рахунок лише решту, зате на дату
+//     сертифікатів у нього більше.
 //
 // Готівки в брокерів тут немає: рахунків застосунок не веде.
 //
@@ -467,7 +469,7 @@ func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow
 	// На дату by усе, що мало прийти до неї, вже прийшло.
 	arrived := func(isin string, d domain.Date) bool { return !d.After(by) || arrivedNow(isin, d) }
 
-	inflows, err := needInflows(src, arrivedNow, today, by)
+	inflows, rebought, err := needInflows(src, arrivedNow, today, by)
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +536,7 @@ func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow
 	}
 	for i := range hold.Funds {
 		f := &hold.Funds[i].FundPosition
-		r := needFund(src, f, today, by)
+		r := needFund(src, f, rebought[domain.FundISINPrefix+f.Fund], today, by)
 		// Закритий до дати фонд віддасть гроші сам, продавати нічого.
 		if fundClosed("", string(r.Until), by) {
 			add(&stages[0], r)
@@ -548,22 +550,23 @@ func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow
 // needInflows — що до дати прийде само: купони, погашення, вклади, дивіденди.
 // Виплати вкладів і паперів резерву тут не стоять: вони лягають у резерв і
 // цілі, і earmarkedCash їх уже порахував.
-func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by domain.Date) ([]*NeedRow, error) {
+//
+// rebought — на скільки фонд до дати докупить власних сертифікатів (мінорні,
+// за ключем календаря): на рахунок ці гроші не прийдуть, але дістати їх можна
+// продажем, разом із рештою фонду.
+func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by domain.Date) (rows []*NeedRow, rebought map[string]int64, err error) {
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps, src.fundPrices,
 		src.payoutDays(), today, arrived)
 	sch, err := buildSchedule(src.withoutReserveBonds(), hold, today, today, MonthOffsetRaw(today, by)+1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	skip := map[string]bool{}
 	for _, d := range src.termDeposits {
 		skip[d.SyntheticISIN()] = d.Earmarked()
 	}
-	for name, f := range src.fundRefs {
-		// Рента, яку фонд перевкладає сам, на рахунок не приходить.
-		skip[domain.FundISINPrefix+name] = f.Kind == store.FundReinvesting
-	}
 	sums := map[string]float64{}
+	rebought = map[string]int64{}
 	for _, cf := range sch.Cashflow {
 		if cf.Date.After(by) || arrived(cf.ISIN, cf.Date) || skip[cf.ISIN] || domain.IsNPFISIN(cf.ISIN) {
 			continue
@@ -577,15 +580,16 @@ func needInflows(src *sources, arrived func(string, domain.Date) bool, today, by
 		case cf.Type == domain.PayRedemption:
 			name = "redemption"
 		}
-		sums[name] += runwayUAH(src.rates, cf.Amount.Amount(), cf.Amount.Currency().Code)
+		got := cf.OnAccount()
+		sums[name] += runwayUAH(src.rates, got.Amount(), got.Currency().Code)
+		rebought[cf.ISIN] += cf.Amount.Amount() - got.Amount()
 	}
-	var out []*NeedRow
 	for _, name := range []string{"coupon", "redemption", "deposit", "dividend"} {
 		if sums[name] >= 0.005 {
-			out = append(out, &NeedRow{Kind: "inflow", Name: name, net: sums[name]})
+			rows = append(rows, &NeedRow{Kind: "inflow", Name: name, net: sums[name]})
 		}
 	}
-	return out, nil
+	return rows, rebought, nil
 }
 
 // needBonds — папери портфеля: рядок на пару «папір × брокер».
@@ -670,12 +674,19 @@ func needBonds(src *sources, m needMarket, hold domain.Holdings,
 //
 // Дохід за рік — та сама ставка, що в календарі виплат (fundPayoutRatePct), і
 // для накопичувального теж: рік його росту мінус податок із цього року.
-func needFund(src *sources, f *domain.FundPosition, today, by domain.Date) NeedRow {
+func needFund(src *sources, f *domain.FundPosition, rebought int64, today, by domain.Date) NeedRow {
 	ref := src.fundRefs[f.Fund]
 	cur := cmp.Or(f.Currency, money.UAH)
 	// Виміряна — за рік до СЬОГОДНІ: до далекої дати нових виплат у журналі ще
 	// немає, і фонд здавався б таким, що не платить.
 	measured, _ := domain.DividendYieldNet(src.fundOps, f, today)
+	if rebought > 0 {
+		// Докуплене коштує рівно свою ціну, тож податку не додає.
+		grown := *f
+		grown.Qty += int64(math.Round(float64(rebought) * 100 / float64(f.LastPrice)))
+		grown.CostBasis += rebought
+		f = &grown
+	}
 	value := runwayUAH(src.rates, f.MarketValue(), cur)
 	cost := runwayUAH(src.rates, f.CostBasis, cur)
 	exitTax, closed := ref.ExitTaxBP, fundClosed("", ref.CloseDate, by)

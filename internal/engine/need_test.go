@@ -482,7 +482,7 @@ func TestNeedFundLaterByHand(t *testing.T) {
 		{"ставки не знаємо", store.Fund{}, 0},
 	} {
 		c.ref.ExitTaxBP = 2300
-		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17", "2026-12-17")
+		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, 0, "2026-12-17", "2026-12-17")
 		near(t, c.name+": на руки", r.net, 1_156.30)
 		near(t, c.name+": втрачено зараз", r.loss, 43.70)
 		near(t, c.name+": втрачено далі", r.later, c.later)
@@ -508,7 +508,7 @@ func TestNeedFundOnDate(t *testing.T) {
 		{"закрився раніше", store.Fund{Kind: store.FundAccumulating, CloseDate: "2027-12-17"}, "2028-12-17", 1_289, 0},
 	} {
 		c.ref.ExpectedYieldBP, c.ref.ExitTaxBP, c.ref.IncomeTaxBP = 1000, 2300, 1000
-		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17", c.by)
+		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, 0, "2026-12-17", c.by)
 		near(t, c.name+": на руки", r.net, c.net)
 		near(t, c.name+": втрачено зараз", r.loss, c.loss)
 	}
@@ -517,8 +517,62 @@ func TestNeedFundOnDate(t *testing.T) {
 	// не нуль, ніби фонд платити перестав.
 	paid := &sources{deval: 5, fundOps: []domain.FundOp{{Date: "2026-12-10", Fund: "Ф",
 		Kind: domain.FundDividend, Amount: 1_200, Currency: money.UAH}}}
-	soon, far := needFund(paid, pos, "2026-12-17", "2026-12-17"), needFund(paid, pos, "2026-12-17", "2028-12-17")
+	soon, far := needFund(paid, pos, 0, "2026-12-17", "2026-12-17"), needFund(paid, pos, 0, "2026-12-17", "2028-12-17")
 	if soon.later <= 0 || far.later != soon.later {
 		t.Errorf("дохід за рік: сьогодні %.2f, на дату через два роки %.2f", soon.later, far.later)
+	}
+}
+
+// Фонд, що сам докуповує сертифікати, порахований руками: 100 шт. по 12 ₴,
+// обіцяє 24 % — рента за три місяці 24,00, 24,48 і 24,96 ₴ (сертифікатів щоразу
+// більше). Це щомісяця два сертифікати, а на рахунок — 0,00, 0,48 і 0,96. За 15 %
+// рента менша: один сертифікат і 3,00, 3,15, 3,30 решти. Без докупівлі на
+// рахунок іде все.
+func TestNeedReinvestingFund(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name     string
+		kind     string
+		yieldBP  int64
+		qty      int64
+		dividend float64
+	}{
+		{"рента на два сертифікати", store.FundReinvesting, 2400, 106, 0.48 + 0.96},
+		{"з рештою на рахунок", store.FundReinvesting, 1500, 103, 3 + 3.15 + 3.30},
+		{"без докупівлі", store.FundDistributing, 2400, 100, 72},
+	} {
+		st := testStore(t)
+		if err := st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AddFundOp(ctx, domain.FundOp{Date: "2026-11-01", Fund: "Фонд", Kind: domain.FundBuy,
+			Qty: 100, Amount: 120_000, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+		funds, err := st.ListFunds(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.RenameFund(ctx, funds[0].ID, store.Fund{Name: "Фонд", Currency: money.UAH, Kind: c.kind,
+			PayoutDay: 10, ExpectedYieldBP: c.yieldBP, ExitTaxBP: 2300}); err != nil {
+			t.Fatal(err)
+		}
+		d, err := New(st, slog.New(slog.DiscardHandler)).Need(ctx, now, NeedQuery{Amount: 0, Currency: money.UAH, By: "2027-03-17"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dividend := 0.0
+		for _, r := range d.Rows {
+			if r.Name == "dividend" {
+				dividend = r.HaveUAH.Major()
+			}
+		}
+		r := needRow(t, d, "fund", "Фонд")
+		near(t, c.name+": на рахунок", dividend, c.dividend)
+		near(t, c.name+": за сертифікати", r.HaveUAH.Major(), float64(c.qty)*12)
+		if r.HaveQty != c.qty {
+			t.Errorf("%s: %d шт., чекали %d", c.name, r.HaveQty, c.qty)
+		}
 	}
 }
