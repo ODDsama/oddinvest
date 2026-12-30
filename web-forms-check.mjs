@@ -283,7 +283,7 @@ class Select {
   get text() { return this.parentElement.hidden ? "поля немає" : this.options[this.selectedIndex].text; }
 }
 {
-  const repaid = (amount) => [{ bank: "Банк А", currency: "UAH", amount }];
+  const repaid = (amount) => [{ bank: "Банк А", currency: "UAH", amount, since: `${YEAR}-03-10` }];
   const ctx = ctxOf({}, { summary: {
     reserve: { repaid: repaid(1234), holdings: [{ bank: "Банк А", currency: "UAH", amount: 2000 },
       { bank: "Банк Б", currency: "UAH", amount: 500 }, { place: "готівка", currency: "USD", amount: 700 }] },
@@ -291,7 +291,7 @@ class Select {
   } });
   const sel = new Select(), fields = { from_reserve: sel };
   sel.innerHTML = '<option value="">нові</option>';
-  for (const name of ["currency", "channel", "rate", "is_reserve"]) fields[name] = { value: "", checked: false };
+  for (const name of ["currency", "channel", "rate", "is_reserve", "buy_date"]) fields[name] = { value: "", checked: false };
   let hint;
   const form = Object.assign(new EventTarget(), fields, { elements: fields, after(el) { hint = el; } });
   /** Змінити поля й прочитати, що стоїть у «Гроші». */
@@ -312,6 +312,11 @@ class Select {
   same("гроші, підказка лота портфеля", hint.textContent, "");
   same("гроші, лот резерву", now({ is_reserve: true }), "спершу 1 234,00 ₴ погашеного тут, решта нові");
   if (!hint.textContent.includes("спершу поповни резерв") || hint.hidden) bad.push("гроші: як записати справді нові, не сказано");
+  // Запис, датований раніше за погашення, його не бере.
+  same("гроші, лот до погашення", now({ buy_date: `${YEAR}-03-09` }), "нові, крім погашеного, що вже лежало тут того дня");
+  same("гроші, підказка до погашення", hint.textContent,
+    "Останнє погашене надійшло сюди 10 березня, пізніше за дату запису: цих грошей він не візьме.");
+  same("гроші, лот у день погашення", now({ buy_date: `${YEAR}-03-10` }), "спершу 1 234,00 ₴ погашеного тут, решта нові");
   same("гроші, лот резерву деінде", now({ channel: "Банк Б" }), "нові");
   if (!hint.hidden) bad.push("гроші: підказка про погашене стоїть там, де його немає");
   now({ channel: "Банк А" });
@@ -338,19 +343,23 @@ class Select {
 }
 {
   // Поля форми вкладу: куди йде запис, каже вона сама.
-  const ctx = ctxOf({}, { summary: { goals: [{ id: 7, repaid: [{ bank: "Банк А", currency: "UAH", amount: 300 }] }] } });
+  const ctx = ctxOf({}, { summary: { goals: [{ id: 7, repaid: [{ bank: "Банк А", currency: "UAH", amount: 300, since: `${YEAR}-03-10` }] }] } });
   const formOf = (values) => {
     const sel = new Select();
     sel.innerHTML = '<option value="">нові</option>';
     const fields = { from_reserve: sel, ...values };
-    return Object.assign(new EventTarget(), fields, { elements: fields, sel, after() {}, querySelector: () => null });
+    return Object.assign(new EventTarget(), fields, { elements: fields, sel, after(el) { this.hint = el; }, querySelector: () => null });
   };
-  const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" } });
-  const topup = formOf({}), page = { "#termDepForm": add, '[data-topup-form="3"]': topup };
+  const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" }, open_date: { value: "" } });
+  const topup = formOf({ date: { value: "" } }), page = { "#termDepForm": add, '[data-topup-form="3"]': topup };
   const deposits = [{ id: 3, bank: "Банк А", goal_id: 7, principal: uah("5000.00") }];
   wireDeposits(ctx, { querySelector: (sel) => page[sel] || null, querySelectorAll: () => [] }, deposits);
   for (const [what, form] of [["новий вклад цілі", add], ["поповнення вкладу цілі", topup]]) {
     same(`гроші, ${what}`, form.sel.text, "спершу 300,00 ₴ погашеного тут, решта нові");
+    (form.open_date || form.date).value = `${YEAR}-03-09`;
+    form.dispatchEvent(new Event("input"));
+    same(`гроші, ${what} до погашення`, form.sel.text, "нові, крім погашеного, що вже лежало тут того дня");
+    if (form.hint.textContent.includes("додай потім")) bad.push(`гроші, ${what} до погашення: радить повернути те, чого запис не взяв`);
   }
 }
 if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спершу візьме гроші погашеного")) {

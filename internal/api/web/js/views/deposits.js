@@ -232,7 +232,7 @@ export function wireDeposits(ctx, main, deposits = []) {
     msg: { add: "Вклад додано", edit: "Вклад виправлено", del: "Вклад видалено" },
   });
   wireReserveCash(ctx, main.querySelector("#termDepForm"), (f) => ({
-    cur: refValue(f, "currency"), bank: refValue(f, "bank"),
+    cur: refValue(f, "currency"), bank: refValue(f, "bank"), date: f.open_date.value,
     to: f.is_reserve.checked ? "reserve" : refValue(f, "goal_id"),
   }));
 
@@ -260,8 +260,8 @@ export function wireDeposits(ctx, main, deposits = []) {
   // вкладу: інакше проводка першого вкладу підв'язала б кнопки всіх.
   (deposits || []).forEach((d) => {
     const form = `[data-topup-form="${d.id}"]`;
-    wireReserveCash(ctx, main.querySelector(form), () => ({
-      cur: d.principal.currency, bank: d.bank || "",
+    wireReserveCash(ctx, main.querySelector(form), (f) => ({
+      cur: d.principal.currency, bank: d.bank || "", date: f.date.value,
       to: d.is_reserve ? "reserve" : String(d.goal_id || ""),
     }));
     wireCrud(ctx, main, {

@@ -73,7 +73,7 @@ export const lotBody = (f) => ({
 export const wireLotCash = (ctx, form) => wireReserveCash(ctx, form, (f) => {
   const cur = refValue(f, "currency");
   return {
-    cur, bank: refValue(f, "channel"), to: f.is_reserve.checked ? "reserve" : "",
+    cur, bank: refValue(f, "channel"), to: f.is_reserve.checked ? "reserve" : "", date: f.buy_date.value,
     rated: !!cur && cur !== "UAH" && !!f.rate.value.trim(),
   };
 });
