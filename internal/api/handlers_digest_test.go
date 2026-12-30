@@ -32,6 +32,8 @@ type digestBody struct {
 		ToDate   string `json:"to_date"`
 		Rows     []struct {
 			Key   string  `json:"key"`
+			Label string  `json:"label"`
+			After float64 `json:"after"`
 			Delta float64 `json:"delta"`
 		} `json:"rows"`
 	} `json:"structure"`
@@ -290,6 +292,51 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 				t.Errorf("%s: пояснення %q, хочемо %q", c.report, cause.Why, c.why)
 			}
 		}
+	}
+}
+
+// TestStructureRowsNameWhatTheyHold — «Накопичені купони й відсотки» і
+// «Вклади (тіло)» у «було → стало» ділять відсотки вкладів не так, як плитки
+// «Накопичений купон» і «Вклади». Різниця мусить бути названа в рядку й
+// дорівнювати рівно цим відсоткам — інакше два екрани сперечаються мовчки.
+func TestStructureRowsNameWhatTheyHold(t *testing.T) {
+	srv, st := testServer(t)
+	richPortfolio(t, srv.URL, st, halfYearAgo())
+	if err := st.SaveSnapshot(t.Context(), store.Snapshot{
+		Date: domain.NewDate(time.Now()).AddDays(-7), NominalUAHEq: 100_000_00}); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Accrued         float64 `json:"accrued_uah"`
+		Deposits        float64 `json:"deposits_uah"`
+		DepositsAccrued float64 `json:"deposits_accrued_uah"`
+	}
+	_, body := do(t, "GET", srv.URL+"/api/summary", "")
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.DepositsAccrued <= 0 {
+		t.Fatalf("фікстура без відсотків вкладу нічого не перевіряє: %+v", doc)
+	}
+	want := map[string]struct {
+		label string
+		after float64
+	}{
+		"accrued":  {"Накопичені купони й відсотки", doc.Accrued + doc.DepositsAccrued},
+		"deposits": {"Вклади (тіло)", doc.Deposits - doc.DepositsAccrued},
+	}
+	for _, r := range getDigest(t, srv.URL+"/api/digest?window=7").Structure.Rows {
+		w, ok := want[r.Key]
+		if !ok {
+			continue
+		}
+		delete(want, r.Key)
+		if r.Label != w.label || math.Abs(r.After-w.after) > 0.011 {
+			t.Errorf("рядок %s: «%s» %.2f, хочемо «%s» %.2f", r.Key, r.Label, r.After, w.label, w.after)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("рядків немає в таблиці: %v", want)
 	}
 }
 

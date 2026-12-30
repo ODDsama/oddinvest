@@ -212,7 +212,7 @@ export function yieldTilesHTML(ctx) {
        <div class="sub-xs">без вкладів і резерву — вони коштують рівно те, що в них</div>`)}
     ${tile(`Номінал (${eq()})`, fmtUAH(s0.nominal_uah_eq))}
     ${s0.deposits_uah > 0 ? tile(`Вклади (${eq()})`, fmtUAH(s0.deposits_uah),
-      `<div class="sub">тіло діючих банківських вкладів</div>`) : ""}
+      `<div class="sub">тіло діючих вкладів разом із нарахованими відсотками</div>`) : ""}
     ${s0.reserve_uah > 0 ? tile(`Резерв (${eq()}) ${infoBtn("reserve")}`, fmtUAH(s0.reserve_uah),
       `<div class="sub">не працює навмисно — саме тому доступний миттєво</div>`) : ""}
     ${tile("Накопичений купон", fmtUAH(s0.accrued_uah || 0),

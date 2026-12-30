@@ -318,6 +318,13 @@ func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string
 	if engine.AccruedKnown(*before) && engine.AccruedKnown(*after) {
 		accB, accA = before.AccruedUAH, after.AccruedUAH
 	}
+	// Імена рядків — за складом колонок знімка, а не за плитками «Структури».
+	// У колонці накопиченого лежать купони РАЗОМ із відсотками вкладів, а у
+	// вкладах — саме тіло (store.SnapshotOf). Під іменами «Накопичений купон»
+	// і «Вклади» обидва рядки сперечалися з плитками, де все навпаки:
+	// різниця та сама, лише з різними знаками. Перекласти відсотки назад у
+	// вклади не можна: минулі знімки поділу не знають, і «було → стало»
+	// показало б вигаданий стрибок.
 	out := &periodStructure{
 		FromDate:     string(before.Date),
 		ToDate:       string(after.Date),
@@ -328,9 +335,9 @@ func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string
 		Rows: []periodRow{
 			row("capital", "Капітал", capB, capA),
 			row("bonds", "ОВДП (номінал)", before.NominalUAHEq, after.NominalUAHEq),
-			row("accrued", "Накопичений купон", accB, accA),
+			row("accrued", "Накопичені купони й відсотки", accB, accA),
 			row("funds", "Фонди", before.FundsUAH, after.FundsUAH),
-			row("deposits", "Вклади", before.DepositsUAH, after.DepositsUAH),
+			row("deposits", "Вклади (тіло)", before.DepositsUAH, after.DepositsUAH),
 			row("npf", "НПФ", before.NPFUAH, after.NPFUAH),
 			row("reserve", "Резерв", before.ReserveUAH, after.ReserveUAH),
 			row("goals", "Цілі накопичення", before.GoalsUAH, after.GoalsUAH),
