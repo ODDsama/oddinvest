@@ -272,6 +272,10 @@ func TestUnpricedPaperIsNotNothing(t *testing.T) {
 	if d := getDigest(t, srv.URL+"/api/digest?window=1"); d.Why != unpricedNote {
 		t.Errorf("«Що змінилось» каже %q", d.Why)
 	}
+	var year yearResp
+	if _, body := do(t, "GET", srv.URL+"/api/year?year="+string(today)[:4], ""); json.Unmarshal([]byte(body), &year) != nil || year.StructureNote != unpricedNote {
+		t.Errorf("«Рік» каже %q", year.StructureNote)
+	}
 	for _, m := range []domain.Date{today.AddMonths(-2), today.AddMonths(2)} {
 		if note := periodOf(t, srv.URL, string(m)[:7]).StructureNote; !strings.Contains(note, "нічого не було") {
 			t.Errorf("%s: %q", m[:7], note)
