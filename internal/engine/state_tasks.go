@@ -998,10 +998,15 @@ func unconfirmedTask(src *sources, today domain.Date) (state.Task, bool) {
 		return state.Task{}, false
 	}
 	cf = append(cf, domain.DepositCashflows(src.termDeposits, from)...)
+	// Відсотки, що прийшли до розірвання вкладу, календар і далі показує без
+	// відмітки (Calendar), тож і тут вони рахуються.
+	for _, d := range src.termDeposits {
+		cf = append(cf, d.PaidBeforeClose()...)
+	}
 	n, last := 0, domain.Date("")
 	seen := map[string]bool{}
 	for _, it := range cf {
-		if it.Date >= today {
+		if it.Date >= today || it.Date < from {
 			continue
 		}
 		// Купон із погашенням одного дня — одна відмітка й один рядок

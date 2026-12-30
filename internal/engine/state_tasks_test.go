@@ -228,6 +228,22 @@ func TestUnconfirmedCountsRedemptionWithCouponOnce(t *testing.T) {
 	}
 }
 
+// Розірвання вкладу не ховає виплат, яких іще не звірено: календар показує їх без
+// відмітки, і задача мусить назвати стільки ж. Старші за вікно календаря — ні.
+func TestUnconfirmedCountsInterestPaidBeforeClose(t *testing.T) {
+	src := &sources{termDeposits: []domain.Deposit{{ID: 7, Bank: "nord", Currency: money.UAH, Principal: 100_000_00, RateBP: 1200,
+		OpenDate: "2026-02-10", MaturityDate: "2027-02-10", Payout: domain.PayoutMonthly}}}
+	before, _ := unconfirmedTask(src, "2026-08-28")
+	src.termDeposits[0].ClosedDate, src.termDeposits[0].ClosedAmount = "2026-08-20", 100_000_00
+	if got, ok := unconfirmedTask(src, "2026-08-28"); !ok || got.Title != "3 виплати без відмітки" || got.Title != before.Title {
+		t.Errorf("після розірвання %q, до нього %q — чекали «3 виплати без відмітки»", got.Title, before.Title)
+	}
+	src.statuses = map[string]string{"deposit:7|2026-08-10": domain.StatusReceived}
+	if got, _ := unconfirmedTask(src, "2026-08-28"); got.Title != "2 виплати без відмітки" {
+		t.Errorf("з відміткою %q, чекали «2 виплати без відмітки»", got.Title)
+	}
+}
+
 // Прострочена планова витрата — це ДІЯ, і місце їй у черзі рішень. Окремим
 // числом на екрані місяця вона не кричить навмисно: план і так просів.
 func TestOverduePlannedExpenseRaisesTask(t *testing.T) {
