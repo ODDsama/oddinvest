@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -622,6 +623,55 @@ func TestRoutePickIsPerLeg(t *testing.T) {
 	}
 	if len(second.Lines) != 1 || second.Lines[0].Ref != "UA0001" || second.Lines[0].Picked {
 		t.Errorf("друга нога: %+v — вибір першої ноги не мав на неї перейти", second.Lines)
+	}
+}
+
+// Порада, чинна сьогодні, до дня надходження може погаснути: папір погасили,
+// строк вкладу вийшов. Маршрут бере її сьогоднішньою, а ноги розписує на рік, тож
+// вирішує день самої ноги. У день погашення гроші вже повертаються — це теж пізно.
+func TestRouteStopsAdvisingWhatMatured(t *testing.T) {
+	short, long := bondSug("UA0001", 1000, money.UAH), bondSug("UA0002", 1000, money.UAH)
+	short.Maturity, long.Maturity = "2026-11-10", "2028-05-10"
+	dep := suggestion{Kind: "deposit", Label: "ПРУТ", Currency: money.UAH, Maturity: "2026-11-10",
+		CostPerBond: ToMoneyJSON(money.New(1000_00, money.UAH)), RealPct: 5}
+	flows := []readyFlow{routeFlow("2026-09-10", 1000, "купон"), routeFlow("2026-11-10", 1000, "купон"),
+		routeFlow("2026-12-10", 1000, "купон")}
+	for name, c := range map[string]struct {
+		kind string
+		sug  []suggestion
+		want []string
+	}{
+		"папір": {"bonds", []suggestion{short, long}, []string{"UA0001", "UA0002", "UA0002"}},
+		"вклад": {"deposits", []suggestion{dep}, []string{"ПРУТ", "", ""}},
+	} {
+		got := buildRoute(allocDoc([]state.RebalanceRow{kindRow(c.kind, 100, 0)}, nil), c.sug,
+			routeInc("nord", money.UAH, flows...), routePlans(0), nil, allocRates, nil, nil, routeToday)
+		if len(got.Legs) != len(flows) {
+			t.Fatalf("%s: ніг %d, чекали %d", name, len(got.Legs), len(flows))
+		}
+		for i, leg := range got.Legs {
+			label := ""
+			if len(leg.Lines) > 0 {
+				label = leg.Lines[0].Label
+			}
+			if label != c.want[i] {
+				t.Errorf("%s, %s: радить %q, чекали %q", name, leg.Date, label, c.want[i])
+			}
+		}
+	}
+}
+
+// Обраний папір, якого до дня ноги вже не буде, — відмова з причиною. Мовчки
+// викинути його означало б ногу без ОВДП і «довідник порожній або без цін».
+func TestRoutePickMaturedBeforeLeg(t *testing.T) {
+	sug := []suggestion{bondSug("UA0001", 1000, money.UAH)}
+	sug[0].Maturity = "2026-09-15"
+	if _, err := routePicks([]string{"2026-09-10|nord|UAH|UA0001"}, sug); err != nil {
+		t.Errorf("до погашення папір обрати можна: %v", err)
+	}
+	_, err := routePicks([]string{"2026-09-20|nord|UAH|UA0001"}, sug)
+	if err == nil || !strings.Contains(err.Error(), "UA0001") || !strings.Contains(err.Error(), "15 вересня") {
+		t.Errorf("після погашення чекали відмову з папером і датою, маємо %v", err)
 	}
 }
 

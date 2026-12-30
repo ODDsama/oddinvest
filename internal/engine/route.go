@@ -778,6 +778,13 @@ func mergeBasis(pot, ev string) string {
 	}
 }
 
+// goneBy — чи дня on за порадою вже нема чого купувати: фонд зачинився, папір
+// погасили, строк вкладу вийшов. У сам день погашення гроші повертаються, а не
+// йдуть туди, тож і він запізній.
+func (s suggestion) goneBy(on domain.Date) bool {
+	return fundClosed(s.buyUntil, s.closeDate, on) || s.Maturity != "" && s.Maturity <= string(on)
+}
+
 // buildRoute — увесь прохід.
 //
 // plans — план доходу по місяцях горизонту (ключ YYYY-MM). Приходить
@@ -886,11 +893,9 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 		// ділити його більше й не треба — нога стала одним потоком. Довід
 		// цілком — при evEligible вище.
 		//
-		// Поради сьогоднішні, а гроші прийдуть потім: фонд до того дня може
-		// вже закритись.
-		open := slices.DeleteFunc(slices.Clone(sug), func(x suggestion) bool {
-			return fundClosed(x.buyUntil, x.closeDate, ev.Date)
-		})
+		// Поради сьогоднішні, а гроші прийдуть потім: до того дня порада може
+		// згаснути (goneBy).
+		open := slices.DeleteFunc(slices.Clone(sug), func(x suggestion) bool { return x.goneBy(ev.Date) })
 		plan := AllocatePlan(carry.doc(carryInUAH), open, rates,
 			ToMoneyJSON(money.New(pot.minor, cur)), potUAH,
 			AllocAllow{
@@ -1119,9 +1124,10 @@ const routePickSep = "|"
 //
 // ISIN перевіряється проти порад тим самим PickSuggestion, що й у
 // POST /api/allocate: перша нога маршруту дорівнює розкладці, і відмова
-// на невідомий папір мусить бути тією самою в обох. Ключ ноги натомість не
-// перевіряється (див. buildRoute): нога могла зникнути з розкладу, і це
-// не привід валити всю сторінку.
+// на невідомий папір мусить бути тією самою в обох. Своя відмова тут одна:
+// папір, якого до дня ноги вже не буде (goneBy), — розкладка про той день не
+// знає. Чи є така нога взагалі, не перевіряється (див. buildRoute): вона могла
+// зникнути з розкладу, і це не привід валити всю сторінку.
 func routePicks(raw []string, sug []suggestion) (map[routeKey]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -1139,8 +1145,15 @@ func routePicks(raw []string, sug []suggestion) (map[routeKey]string, error) {
 		if isin == "" {
 			return nil, BadRequestf("pick: порожній ISIN у %q", v)
 		}
+		date := strings.TrimSpace(parts[0])
+		for _, s := range sug {
+			if s.ISIN == isin && s.goneBy(domain.Date(date)) {
+				return nil, BadRequestf("папір %s погасять %s — до цього надходження його вже не буде",
+					isin, dayMonth(domain.Date(s.Maturity)))
+			}
+		}
 		picks[routeKey{
-			Date: strings.TrimSpace(parts[0]), Broker: strings.TrimSpace(parts[1]),
+			Date: date, Broker: strings.TrimSpace(parts[1]),
 			Currency: cmp.Or(strings.TrimSpace(parts[2]), money.UAH),
 		}] = isin
 	}
