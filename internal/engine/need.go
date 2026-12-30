@@ -396,8 +396,7 @@ func (m needMarket) marks(l domain.Lot, nominal int64) []domain.PriceMark {
 	var own, other []domain.PriceMark
 	for i := range m.quotes {
 		q := &m.quotes[i]
-		if q.ISIN != l.ISIN || q.Currency != cur || !q.Date.After(l.BuyDate) ||
-			math.Abs(float64(q.PriceMinor)/float64(nominal)-1) > quoteSaneBand {
+		if q.ISIN != l.ISIN || q.Currency != cur || !q.Date.After(l.BuyDate) || !QuoteSane(q.PriceMinor, nominal) {
 			continue
 		}
 		mark := domain.PriceMark{Date: q.Date, Minor: q.PriceMinor}

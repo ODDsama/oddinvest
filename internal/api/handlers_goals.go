@@ -197,7 +197,7 @@ func goalOpFromReq(req goalOpReq) (store.GoalOp, error) {
 	}
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = pastDate("дата руху", req.Date); err != nil {
 			return store.GoalOp{}, err
 		}
 	}
@@ -223,6 +223,9 @@ func (s *Server) handleAddGoalOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, err := goalOpFromReq(req)
+	if err == nil {
+		err = s.askGoal(r, op)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -296,6 +299,10 @@ func (s *Server) handleUpdateGoalOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op.ID = id
+	if err := s.askGoal(r, op); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.UpdateGoalOp(r.Context(), op); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return

@@ -235,9 +235,27 @@ func (s *Server) handleSetManualQuote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	date := domain.Date(strings.TrimSpace(req.Date))
-	if date == "" {
-		date = domain.NewDate(time.Now())
+	date := domain.NewDate(time.Now())
+	if d := strings.TrimSpace(req.Date); d != "" {
+		if date, err = pastDate("дата ціни", d); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	// Ціні ОВДП далеко від номіналу розрахунок не вірить (engine.QuoteSane), тож
+	// і «записати попри це» тут не пропонуємо: вона лежала б без діла.
+	if !domain.IsExternal(isin) && !engine.QuoteSane(price.Amount(), b.Nominal.Amount()) {
+		writeErr(w, http.StatusBadRequest, engine.BadRequestf("ціна %s далека від номіналу %s — перевір",
+			engine.MoneyText(price), engine.MoneyText(b.Nominal)))
+		return
+	}
+	rate, err := s.rateDoubts(r.Context(), price.Currency().Code, req.Rate, date)
+	if err == nil {
+		err = append(bondPriceDoubts(b, price), rate...).ask(r)
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
 	// БРУДНА, як і ціни обходу, і сказати це людині мусить форма: число з
 	// додатка брокера — це те, що з тебе спишуть за штуку, разом із НКД.

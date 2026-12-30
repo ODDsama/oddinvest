@@ -55,7 +55,7 @@ func reserveFromReq(req reserveReq) (store.ReserveOp, error) {
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
 		var err error
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = pastDate("дата руху", req.Date); err != nil {
 			return store.ReserveOp{}, err
 		}
 	}
@@ -150,6 +150,10 @@ func (s *Server) handleAddReserveOp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.askReserve(r, op); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	id, err := s.st.AddReserveOp(r.Context(), op)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -186,6 +190,10 @@ func (s *Server) handleUpdateReserveOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op.ID = id
+	if err := s.askReserve(r, op); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.UpdateReserveOp(r.Context(), op); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return

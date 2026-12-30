@@ -156,10 +156,13 @@ export function inlineEdit(ctx, root, {
       if (guard && !guard(values)) return;
       // Позначку «збережено» ставимо ПІСЛЯ перевірок, але ДО запиту: інакше
       // blur, який приходить одразу за Enter, відправив би те саме вдруге.
+      // Не записалось чи людина передумала — знімаємо: введене ще на екрані, і
+      // наступний Enter мусить спробувати знову.
+      const { was } = row.dataset;
       row.dataset.was = key();
-      await apply(ctx, {
+      if (!await apply(ctx, {
         method: "PUT", path: path(row), body: { ...values, ...(extra ? extra(row) : {}) },
-      }, msg);
+      }, msg)) row.dataset.was = was;
     };
     els.forEach((f) => {
       f.addEventListener("blur", commit);

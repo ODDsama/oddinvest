@@ -11,15 +11,34 @@
 // означало б завести конфіг на кожне поле — довше за сам код. Спільне тут
 // інше: що робиться ПІСЛЯ, і саме воно й дублювалось.
 
+/** Один запис. false — людина передумала.
+ *
+ *  Сервер відхиляє те, чого не буває, а про схоже на одруку перепитує
+ *  (api/guard.go): усі питання — одним вікном, і «Записати» шле той самий запит
+ *  із confirm=1. */
+async function send(ctx, { method = "POST", path, body }) {
+  try {
+    await ctx.api(method, path, body);
+  } catch (err) {
+    if (!err.confirm) throw err;
+    if (!await confirmDialog(ctx, err.message, { yes: "Записати", danger: false })) return false;
+    await ctx.api(method, path + (path.includes("?") ? "&" : "?") + "confirm=1", body);
+  }
+  return true;
+}
+
 /** Виконати запит і показати результат. Спільне ядро для форм і кнопок.
  *
  *  Повертає true/false — вийшло чи ні. Двом десяткам наявних викликачів
  *  це байдуже (значення просто ігнорується), а модальній правці — ні:
  *  без нього вона не відрізнить «збережено» від «400 від валідатора» і
- *  або закриється, зʼївши введене, або не закриється ніколи. */
-export async function apply(ctx, { method = "POST", path, body, open = null }, msg, form = null) {
+ *  або закриється, зʼївши введене, або не закриється ніколи.
+ *
+ *  «Скасувати» на питанні сервера — теж false, але мовчки: людина щойно сама
+ *  це вирішила, а введене лишається в полях. */
+export async function apply(ctx, { open = null, ...req }, msg, form = null) {
   try {
-    await ctx.api(method, path, body);
+    if (!await send(ctx, req)) return false;
     if (msg) ctx.toast(msg, true, open);
     ctx.reload();
     return true;
@@ -67,8 +86,8 @@ export function formError(form, text) {
  *  саме не вийшло. */
 export async function applyAll(ctx, reqs, msg, form = null) {
   try {
-    for (const { method = "POST", path, body } of reqs) {
-      await ctx.api(method, path, body);
+    for (const req of reqs) {
+      if (!await send(ctx, req)) return false;
     }
     if (msg) ctx.toast(msg);
     ctx.reload();

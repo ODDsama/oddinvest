@@ -67,17 +67,8 @@ func (s *Server) bondPrice(ctx context.Context, isin, cur, rate, price, extra st
 	if unit, err = toBond(engine.ParseUnitPrice(price, in, isin)); err != nil {
 		return nil, nil, engine.BadRequestf("ціна: %v", err)
 	}
-	// Гривнева ціна без курсу (26,10 «долара» за папір на 1 $) завищила б
-	// капітал у 45 разів, а курс до вже доларової ціни — занизила б. Межі
-	// широкі навмисно: у 2022-му єврооблігації коштували й 17 % номіналу.
-	if b != nil && cur != money.UAH {
-		par := b.Nominal.Amount()
-		if unit.Amount() > 2*par {
-			return nil, nil, engine.BadRequestf("ціна більша за два номінали — якщо вона в гривні, впиши курс брокера")
-		}
-		if unit.Amount() < par/20 {
-			return nil, nil, engine.BadRequestf("ціна менша за 5 %% номіналу — якщо вона вже у %s, курс не потрібен", cur)
-		}
+	if err = bondPriceFits(b, unit); err != nil {
+		return nil, nil, err
 	}
 	if strings.TrimSpace(extra) != "" {
 		if sum, err = toBond(engine.ParseMoney(extra, in)); err != nil {
@@ -85,4 +76,43 @@ func (s *Server) bondPrice(ctx context.Context, isin, cur, rate, price, extra st
 		}
 	}
 	return unit, sum, nil
+}
+
+// bondPriceFits — ціна, якої в паперу не буває. b == nil — номіналу не знаємо.
+//
+// Гривнева ціна без курсу (26,10 «долара» за папір на 1 $) завищила б капітал у
+// 45 разів, а зайвий нуль — удесятеро. Межі широкі навмисно: у 2022-му
+// єврооблігації коштували й 17 % номіналу.
+func bondPriceFits(b *domain.Bond, unit *money.Money) error {
+	if !unit.IsPositive() {
+		return engine.BadRequestf("ціна має бути більшою за нуль")
+	}
+	if b == nil {
+		return nil
+	}
+	par, cur := b.Nominal.Amount(), b.Nominal.Currency().Code
+	high, low := unit.Amount() > 2*par, unit.Amount() < par/20
+	switch {
+	case !high && !low:
+		return nil
+	case cur == money.UAH:
+		return engine.BadRequestf("ціна %s за папір із номіналом %s — перевір нулі",
+			engine.MoneyText(unit), engine.MoneyText(b.Nominal))
+	case high:
+		return engine.BadRequestf("ціна більша за два номінали — якщо вона в гривні, впиши курс брокера")
+	default:
+		return engine.BadRequestf("ціна менша за 5 %% номіналу — якщо вона вже у %s, курс не потрібен", cur)
+	}
+}
+
+// bondPriceDoubts — ОВДП торгуються біля номіналу, тож ціна далі ніж на 30 % від
+// нього — майже завжди одрука. Про ОЗДП не питаємо: для них і 17 % бувало ціною.
+func bondPriceDoubts(b *domain.Bond, unit *money.Money) doubts {
+	if b == nil || domain.IsExternal(b.ISIN) {
+		return nil
+	}
+	if got, par := unit.Amount(), b.Nominal.Amount(); got*10 >= par*7 && got*10 <= par*13 {
+		return nil
+	}
+	return doubts{"Ціна " + engine.MoneyText(unit) + " далека від номіналу " + engine.MoneyText(b.Nominal) + " — перевір."}
 }

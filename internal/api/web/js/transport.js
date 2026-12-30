@@ -32,11 +32,16 @@ async function unwrap(resp) {
   if (!resp.ok) {
     const txt = await resp.text().catch(() => "");
     let msg = `${resp.status}: ${txt.slice(0, 300)}`;
+    let confirm = false;
     try {
       const j = JSON.parse(txt);
       if (j && j.error) msg = resp.status < 500 ? j.error : `${resp.status}: ${j.error}`;
+      confirm = !!(j && j.confirm);
     } catch (_) { /* не JSON — лишаємо як є */ }
     const err = new Error(msg);
+    // Питання, а не відмова: запис можливий, але схожий на одруку
+    // (api/guard.go). Перепитує forms.js.
+    err.confirm = confirm;
     // Статус ще й окремим полем. soft() мусить відрізнити «маршруту ще
     // немає» (404 на старшому бекенді — очікувано) від поломки, а
     // виколупувати число регуляркою з тексту означало б прив'язати цю

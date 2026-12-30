@@ -3,11 +3,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -49,8 +51,16 @@ type lotReq struct {
 // lotFromReq — розбір тіла запиту в лот. Спільний для POST і PUT: інакше
 // дві копії правил (валюта з довідника, комісія, дата) неминуче розійшлись
 // би, і редагування почало б поводитись інакше за створення.
-func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
+//
+// id — який лот правлять, 0 — новий: про те, що не змінилось, правка не
+// перепитує.
+func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, error) {
+	ctx := r.Context()
 	var out domain.Lot
+	isin := strings.ToUpper(strings.TrimSpace(req.ISIN))
+	if isin == "" {
+		return out, errors.New("впиши ISIN паперу")
+	}
 	if req.Qty <= 0 {
 		return out, errors.New("кількість має бути більшою за нуль")
 	}
@@ -58,21 +68,61 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 	if err != nil {
 		return out, err
 	}
+	today := domain.NewDate(time.Now())
 	var since domain.Date
 	if req.IsReserve && req.ReserveSince != "" && req.ReserveSince != req.BuyDate {
 		if since, err = domain.ParseDate(req.ReserveSince); err != nil {
 			return out, err
 		}
-		if since.Before(bd) || since.After(domain.NewDate(time.Now())) {
+		if since.Before(bd) || since.After(today) {
 			return out, errors.New("дата переведення в резерв має бути від дня купівлі до сьогодні")
 		}
 	}
-	price, fee, err := s.bondPrice(r.Context(), req.ISIN, req.Currency, req.Rate, req.Price, req.Fee)
+	price, fee, err := s.bondPrice(ctx, isin, req.Currency, req.Rate, req.Price, req.Fee)
 	if err != nil {
 		return out, err
 	}
-	return domain.Lot{ISIN: req.ISIN, Qty: req.Qty, PricePerBond: price, Fee: fee,
-		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}, nil
+	lot := domain.Lot{ID: id, ISIN: isin, Qty: req.Qty, PricePerBond: price, Fee: fee,
+		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}
+	b, err := s.st.GetBond(ctx, isin)
+	if err != nil {
+		return out, err
+	}
+	ask, err := checkLot(lot, b, today)
+	if err != nil {
+		return out, err
+	}
+	if id != 0 {
+		saved, err := s.lotByID(ctx, id)
+		if err != nil {
+			return out, err
+		}
+		sales, err := s.st.ListSales(ctx)
+		if err != nil {
+			return out, err
+		}
+		// Не даємо зменшити кількість нижче вже проданої — інакше залишок
+		// став би від'ємним, а календар виплат порахувався б на мінус.
+		var sold int64
+		for _, sl := range sales {
+			if sl.LotID == id {
+				sold += sl.Qty
+			}
+		}
+		if lot.Qty < sold {
+			return out, fmt.Errorf("з лота вже продано %d паперів — кількість не може бути меншою", sold)
+		}
+		if b, err = s.st.GetBond(ctx, saved.ISIN); err != nil {
+			return out, err
+		}
+		was, _ := checkLot(saved, b, today) //nolint:errcheck // відмови нова версія лота вже пройшла
+		ask = ask.except(was)
+	}
+	rate, err := s.rateDoubts(ctx, price.Currency().Code, req.Rate, bd)
+	if err != nil {
+		return out, err
+	}
+	return lot, append(ask, rate...).ask(r)
 }
 
 func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +131,7 @@ func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	lot, err := s.lotFromReq(r, req)
+	lot, err := s.lotFromReq(r, req, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -117,28 +167,9 @@ func (s *Server) handleUpdateLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	lot, err := s.lotFromReq(r, req)
+	lot, err := s.lotFromReq(r, req, id)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	lot.ID = id
-	// Не даємо зменшити кількість нижче вже проданої — інакше залишок
-	// став би від'ємним, а календар виплат порахувався б на мінус.
-	sales, err := s.st.ListSales(r.Context())
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	var sold int64
-	for _, sl := range sales {
-		if sl.LotID == id {
-			sold += sl.Qty
-		}
-	}
-	if lot.Qty < sold {
-		writeErr(w, http.StatusBadRequest,
-			fmt.Errorf("з лота вже продано %d паперів — кількість не може бути меншою", sold))
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := s.st.UpdateLot(r.Context(), lot); err != nil {
@@ -146,6 +177,21 @@ func (s *Server) handleUpdateLot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// lotByID — збережений лот: у правці з ним звіряють нову версію, у продажу з
+// нього беруть папір і день купівлі.
+func (s *Server) lotByID(ctx context.Context, id int64) (domain.Lot, error) {
+	lots, err := s.st.ListLots(ctx)
+	if err != nil {
+		return domain.Lot{}, err
+	}
+	for _, l := range lots {
+		if l.ID == id {
+			return l, nil
+		}
+	}
+	return domain.Lot{}, fmt.Errorf("лот: %w", store.ErrNotFound)
 }
 
 func (s *Server) handleDeleteLot(w http.ResponseWriter, r *http.Request) {

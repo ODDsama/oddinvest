@@ -3,7 +3,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 
@@ -29,31 +28,58 @@ type saleReq struct {
 // створення.
 //
 // Метод, бо масштаб ціни залежить від паперу, а папір знає лише лот.
-func (s *Server) saleFromReq(ctx context.Context, req saleReq) (domain.Sale, error) {
+//
+// id — який продаж правлять, 0 — новий: про ціну, що не змінилась, правка не
+// перепитує.
+func (s *Server) saleFromReq(r *http.Request, req saleReq, id int64) (domain.Sale, error) {
+	ctx := r.Context()
 	var out domain.Sale
-	sd, err := domain.ParseDate(req.SaleDate)
+	sd, err := pastDate("дата продажу", req.SaleDate)
 	if err != nil {
 		return out, err
 	}
-	lots, err := s.st.ListLots(ctx)
+	lot, err := s.lotByID(ctx, req.LotID)
 	if err != nil {
 		return out, err
 	}
-	isin := ""
-	for _, l := range lots {
-		if l.ID == req.LotID {
-			isin = l.ISIN
-		}
+	if sd.Before(lot.BuyDate) {
+		return out, engine.BadRequestf("лот куплено %s, а продаж — %s", lot.BuyDate, sd)
 	}
-	clean, accrued, err := s.bondPrice(ctx, isin, req.Currency, req.Rate, req.Clean, req.Accrued)
+	clean, accrued, err := s.bondPrice(ctx, lot.ISIN, req.Currency, req.Rate, req.Clean, req.Accrued)
 	if err != nil {
 		return out, err
 	}
 	if accrued == nil {
 		accrued = money.New(0, clean.Currency().Code)
 	}
-	return domain.Sale{LotID: req.LotID, SaleDate: sd, Qty: req.Qty,
-		CleanPerBond: clean, Accrued: accrued, Note: req.Note}, nil
+	if accrued.IsNegative() {
+		return out, engine.BadRequestf("накопичений купон не буває відʼємним")
+	}
+	b, err := s.st.GetBond(ctx, lot.ISIN)
+	if err != nil {
+		return out, err
+	}
+	if b != nil && sd.After(b.Maturity) {
+		return out, engine.BadRequestf("%s погашено %s, а продаж — %s", lot.ISIN, b.Maturity, sd)
+	}
+	ask := bondPriceDoubts(b, clean)
+	if id != 0 {
+		sales, err := s.st.ListSales(ctx)
+		if err != nil {
+			return out, err
+		}
+		for _, sl := range sales {
+			if sl.ID == id {
+				ask = ask.except(bondPriceDoubts(b, sl.CleanPerBond))
+			}
+		}
+	}
+	rate, err := s.rateDoubts(ctx, clean.Currency().Code, req.Rate, sd)
+	if err != nil {
+		return out, err
+	}
+	return domain.Sale{ID: id, LotID: req.LotID, SaleDate: sd, Qty: req.Qty,
+		CleanPerBond: clean, Accrued: accrued, Note: req.Note}, append(ask, rate...).ask(r)
 }
 
 func (s *Server) handleAddSale(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +88,7 @@ func (s *Server) handleAddSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sale, err := s.saleFromReq(r.Context(), req)
+	sale, err := s.saleFromReq(r, req, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -94,12 +120,11 @@ func (s *Server) handleUpdateSale(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sale, err := s.saleFromReq(r.Context(), req)
+	sale, err := s.saleFromReq(r, req, id)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sale.ID = id
 	if err := s.st.UpdateSale(r.Context(), sale); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return

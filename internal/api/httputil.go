@@ -47,6 +47,12 @@ func writeErr(w http.ResponseWriter, code int, err error) {
 		writeJSON(w, code, map[string]string{"error": "внутрішня помилка сервера — подробиці в журналі (journalctl -u oddinvestd)"})
 		return
 	}
+	// Питання, а не відмова (guard.go): форма впізнає його за confirm.
+	var ask askError
+	if errors.As(err, &ask) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": ask.text, "confirm": true})
+		return
+	}
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 

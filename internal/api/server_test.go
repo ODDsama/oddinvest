@@ -1169,7 +1169,7 @@ func TestTodayCouponCountsOnlyWhenMarked(t *testing.T) {
 	const isin = "UA4000239016"
 	if err := st.ReplaceDirectory(context.Background(), []nbu.Security{{
 		Bond: domain.Bond{ISIN: isin, Nominal: money.New(100000, money.UAH),
-			RateBP: 1500, Maturity: "2028-01-01", Descr: "тестові"},
+			RateBP: 1500, Maturity: today.AddDays(366), Descr: "тестові"},
 		Payments: []domain.Payment{{ISIN: isin, PayDate: today,
 			Type: domain.PayCoupon, PerBond: money.New(7575, money.UAH)}},
 	}}, time.Now()); err != nil {

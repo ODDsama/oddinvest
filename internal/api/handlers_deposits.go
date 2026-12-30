@@ -7,6 +7,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,9 +81,16 @@ func termDepositFromReq(req termDepositReq) (domain.Deposit, error) {
 	if err != nil {
 		return out, fmt.Errorf("ставка: %w", err)
 	}
+	if rate < 0 {
+		return out, errors.New("ставка не буває відʼємною")
+	}
 	open, err := domain.ParseDate(req.OpenDate)
 	if err != nil {
 		return out, fmt.Errorf("дата відкриття: %w", err)
+	}
+	today := domain.NewDate(time.Now())
+	if err := notFuture("дата відкриття", open, today); err != nil {
+		return out, err
 	}
 	mat, err := domain.ParseDate(req.MaturityDate)
 	if err != nil {
@@ -106,6 +114,9 @@ func termDepositFromReq(req termDepositReq) (domain.Deposit, error) {
 	if strings.TrimSpace(req.TaxPct) != "" {
 		if tax, err = parsePercentBP(req.TaxPct); err != nil {
 			return out, fmt.Errorf("податок: %w", err)
+		}
+		if tax < 0 || tax > 10000 {
+			return out, errors.New("податок має бути від 0 до 100 %")
 		}
 	}
 	out = domain.Deposit{
@@ -136,13 +147,35 @@ func termDepositFromReq(req termDepositReq) (domain.Deposit, error) {
 		if err != nil {
 			return out, fmt.Errorf("дата розірвання: %w", err)
 		}
+		if err := notFuture("дата розірвання", cd, today); err != nil {
+			return out, err
+		}
+		if cd.Before(open) || cd.After(mat) {
+			return out, fmt.Errorf("розірвання %s поза строком вкладу: %s — %s", cd, open, mat)
+		}
 		ca, err := domain.ParseDecimalToMinor(req.ClosedAmount, cur)
 		if err != nil {
 			return out, fmt.Errorf("сума розірвання: %w", err)
 		}
+		if ca <= 0 {
+			return out, errors.New("сума розірвання має бути більшою за нуль")
+		}
 		out.ClosedDate, out.ClosedAmount = cd, ca
 	}
 	return out, nil
+}
+
+func (s *Server) depositByID(ctx context.Context, id int64) (domain.Deposit, error) {
+	deps, err := s.st.ListTermDeposits(ctx)
+	if err != nil {
+		return domain.Deposit{}, err
+	}
+	for _, d := range deps {
+		if d.ID == id {
+			return d, nil
+		}
+	}
+	return domain.Deposit{}, fmt.Errorf("вклад: %w", store.ErrNotFound)
 }
 
 func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
@@ -254,9 +287,8 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 
 // topupFromReq — розбір поповнення разом із вкладом, до якого воно йде.
 //
-// Спільний для запису й для /check, як lotFromReq для лота: валюта, банк
-// і правило «сума > 0» мусять означати те саме в обох, інакше перевірка
-// відповідала б про одну операцію, а записувалась інша.
+// Спільний для створення й правки, як lotFromReq для лота: валюта, дата в межах
+// строку вкладу й сума мусять означати те саме в обох.
 //
 // Статус повертається окремо, бо гілки тут різні за природою: невідомий
 // вклад — 404, а невалідна сума — 400, і зводити їх до одного коду
@@ -270,22 +302,18 @@ func (s *Server) topupFromReq(r *http.Request, depID int64) (domain.DepositTopup
 		return domain.DepositTopup{}, domain.Deposit{}, http.StatusBadRequest, err
 	}
 	// Валюта поповнення = валюта вкладу; тягнемо вклад, щоб її знати.
-	deps, err := s.st.ListTermDeposits(r.Context())
+	dep, err := s.depositByID(r.Context(), depID)
+	if errors.Is(err, store.ErrNotFound) {
+		return domain.DepositTopup{}, dep, http.StatusNotFound, err
+	}
 	if err != nil {
-		return domain.DepositTopup{}, domain.Deposit{}, http.StatusInternalServerError, err
+		return domain.DepositTopup{}, dep, http.StatusInternalServerError, err
 	}
-	var dep domain.Deposit
-	for _, d := range deps {
-		if d.ID == depID {
-			dep = d
-		}
-	}
-	if dep.Currency == "" {
-		return domain.DepositTopup{}, domain.Deposit{}, http.StatusNotFound,
-			errors.New("вклад не знайдено")
-	}
-	d, err := domain.ParseDate(req.Date)
+	d, err := pastDate("дата поповнення", req.Date)
 	if err != nil {
+		return domain.DepositTopup{}, dep, http.StatusBadRequest, err
+	}
+	if err := topupFits(dep, d); err != nil {
 		return domain.DepositTopup{}, dep, http.StatusBadRequest, err
 	}
 	amt, err := domain.ParseDecimalToMinor(req.Amount, dep.Currency)
@@ -325,15 +353,6 @@ func (s *Server) handleAddDepositTopup(w http.ResponseWriter, r *http.Request) {
 // Тіло те саме, що й у POST, і розбирає його той самий topupFromReq: банк і
 // валюту він бере з самого вкладу, тож правка не може перевести поповнення
 // в іншу валюту навіть помилково.
-//
-// Перевірки нестачі грошей тут немає навмисно, і це не пропуск. /check
-// відповідає на питання «чи вистачить, якщо зараз ЗНЯТИ стільки»; правка ж
-// заміняє вже зняту суму іншою, і чесна перевірка мусила б рахувати
-// різницю. Рахувати її на клієнті означало б завести другу копію
-// арифметики (state/capital.go про те, чим це двічі скінчилось), а на
-// сервері — новий вид перевірки заради випадку «виправив 1000 на 100000».
-// Замість вигаданої напівперевірки лишається чесний мінус на рахунку, який
-// видно в «Грошах» тим самим рядком, що й завжди.
 func (s *Server) handleUpdateDepositTopup(w http.ResponseWriter, r *http.Request) {
 	depID, err := pathID(r)
 	if err != nil {
@@ -379,6 +398,9 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := termDepositFromReq(req)
+	if err == nil {
+		err = depositDoubts(d).ask(r)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -414,6 +436,23 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	d.ID = id
+	saved, err := s.depositByID(r.Context(), id)
+	if err != nil {
+		writeStoreErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	// Правка дат не мусить лишити поповнення поза вкладом: нового такого
+	// створити не можна.
+	for _, t := range saved.Topups {
+		if err := topupFits(d, t.Date); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	if err := depositDoubts(d).except(depositDoubts(saved)).ask(r); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.UpdateTermDeposit(r.Context(), d); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return

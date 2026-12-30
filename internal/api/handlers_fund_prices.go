@@ -66,6 +66,12 @@ func (s *Server) handleAddFundPrices(w http.ResponseWriter, r *http.Request) {
 		price, err := domain.ParseDecimalToScale(p.Price, fundPriceScaleDigits)
 		if err != nil {
 			err = fmt.Errorf("ціна: %w", err)
+		}
+		var on domain.Date
+		if err == nil {
+			on, err = pastDate("дата ціни", p.Date)
+		}
+		if err != nil {
 			// Номер рядка — лише пачці: у формі однієї ціни рядків немає.
 			if len(req.Points) > 1 {
 				err = fmt.Errorf("рядок %d: %w", i+1, err)
@@ -73,9 +79,7 @@ func (s *Server) handleAddFundPrices(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		pts = append(pts, domain.FundPrice{
-			FundID: req.FundID, Date: domain.Date(p.Date), Price: price,
-		})
+		pts = append(pts, domain.FundPrice{FundID: req.FundID, Date: on, Price: price})
 	}
 	n, err := s.st.AddFundPricePoints(r.Context(), req.FundID, pts)
 	if err != nil {
@@ -109,9 +113,12 @@ func (s *Server) handleUpdateFundPrice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("ціна: %w", err))
 		return
 	}
-	if err := s.st.UpdateFundPricePoint(r.Context(), domain.FundPrice{
-		ID: id, Date: domain.Date(req.Date), Price: price,
-	}); err != nil {
+	on, err := pastDate("дата ціни", req.Date)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.st.UpdateFundPricePoint(r.Context(), domain.FundPrice{ID: id, Date: on, Price: price}); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}

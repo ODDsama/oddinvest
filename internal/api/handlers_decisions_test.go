@@ -136,7 +136,7 @@ func TestDecisionSkippedWhenNotSuggested(t *testing.T) {
 	// currency доводиться назвати явно: паперу немає в довіднику, і
 	// вивести валюту нема звідки. Це і є той самий випадок «купив те,
 	// чого помічник не пропонував», який тут і перевіряється.
-	if resp, body := do(t, "POST", srv.URL+"/api/lots",
+	if resp, body := do(t, "POST", srv.URL+"/api/lots?confirm=1",
 		`{"isin":"UA4000239040","qty":1,"price_per_bond":"995.00","currency":"UAH","buy_date":"2026-07-01","channel":"Дія"}`,
 	); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("додавання лота: %d %s", resp.StatusCode, body)
@@ -246,7 +246,7 @@ func TestDecisionRecordedOnReserveFill(t *testing.T) {
 func TestDecisionNotRecordedOnReserveWithdrawal(t *testing.T) {
 	srv, st := testServer(t)
 	switchSeed(t, st)
-	if resp, body := do(t, "POST", srv.URL+"/api/reserve",
+	if resp, body := do(t, "POST", srv.URL+"/api/reserve?confirm=1",
 		`{"date":"2026-07-01","amount":"-5000.00","currency":"UAH","place":"готівка"}`,
 	); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("зняття з резерву: %d %s", resp.StatusCode, body)

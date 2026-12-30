@@ -34,7 +34,7 @@ func fundOpFromReq(req fundOpReq) (domain.FundOp, error) {
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
 		var err error
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = pastDate("дата операції", req.Date); err != nil {
 			return out, err
 		}
 	}

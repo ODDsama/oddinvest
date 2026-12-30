@@ -65,6 +65,11 @@ const QuoteFreshDays = 5
 // дорожчим і тихо зникає з усіх порад, бо на нього «не вистачає».
 const quoteSaneBand = 0.5
 
+// QuoteSane — чи вірить розрахунок такій ціні ОВДП (quoteSaneBand).
+func QuoteSane(price, nominal int64) bool {
+	return math.Abs(float64(price)/float64(nominal)-1) <= quoteSaneBand
+}
+
 // quoteFresh — чи є ця ціна ціною НА ДАТУ on.
 //
 // Одне означення на двох читачів, і це не охайність, а виправлення. Доти
@@ -138,11 +143,8 @@ func marketCost(b domain.Bond, on domain.Date, q *store.Quote) (*money.Money, bo
 	if !quoteFresh(q, on) {
 		return nil, false
 	}
-	if nom := b.Nominal.Amount(); nom > 0 {
-		ratio := float64(q.PriceMinor) / float64(nom)
-		if math.Abs(ratio-1) > quoteSaneBand {
-			return nil, false
-		}
+	if nom := b.Nominal.Amount(); nom > 0 && !QuoteSane(q.PriceMinor, nom) {
+		return nil, false
 	}
 	return money.New(q.PriceMinor, code), true
 }

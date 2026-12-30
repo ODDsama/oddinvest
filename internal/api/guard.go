@@ -1,0 +1,304 @@
+// Перевірка введеного — одна для створення й правки, з двома відповідями.
+//
+// ВІДХИЛИТИ (400) — чого не буває: рух із завтрашньою датою, продаж до
+// купівлі, відʼємна комісія. Такий запис мовчки псував капітал і дохідність.
+//
+// ПЕРЕПИТАТИ (409 з confirm:true) — що буває, але частіше є одрукою: папір,
+// якого ще немає в довіднику, ставка 155 %. Форма ставить питання (forms.js), і
+// згода приходить тим самим запитом із ?confirm=1.
+//
+// У сховищі цих перевірок немає навмисно: через нього пише й відновлення, а
+// копія мусить лягти такою, якою її зняли, навіть із давньою помилкою.
+
+package api
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/fx"
+	"github.com/ODDsama/oddinvest/internal/store"
+)
+
+// askError — питання до людини, а не відмова: writeErr додає до нього
+// confirm:true. Поле, а не код, бо 409 означає ще й «такий запис уже є»
+// (store.ErrConflict), де перепитувати нема про що.
+type askError struct{ text string }
+
+func (e askError) Error() string { return e.text }
+
+// doubts — питання до одного запису, усі разом: форма ставить їх одним вікном,
+// а не ланцюжком.
+type doubts []string
+
+// except — без питань, які так само стосувались би вже збереженого запису:
+// правка нотатки давнього лота не мусить перепитувати про його ціну.
+func (d doubts) except(saved doubts) doubts {
+	return slices.DeleteFunc(d, func(q string) bool { return slices.Contains(saved, q) })
+}
+
+// ask — питання помилкою, доки людина не відповіла «записати».
+func (d doubts) ask(r *http.Request) error {
+	if len(d) == 0 || r.URL.Query().Get("confirm") == "1" {
+		return nil
+	}
+	return askError{strings.Join(d, "\n")}
+}
+
+// notFuture — запис про те, що вже сталось. Завтрашній рух ліг би в капітал
+// сьогодні, а завтрашня ціна перебивала б кожну справжню, доки її не знайдуть.
+// what — «дата …», тобто жіночий рід.
+func notFuture(what string, d, today domain.Date) error {
+	if d.After(today) {
+		return engine.BadRequestf("%s ще не настала: %s", what, d)
+	}
+	return nil
+}
+
+// pastDate — дата із запиту, не пізніша за сьогодні.
+func pastDate(what, s string) (domain.Date, error) {
+	d, err := domain.ParseDate(s)
+	if err != nil {
+		return d, err
+	}
+	return d, notFuture(what, d, domain.NewDate(time.Now()))
+}
+
+// checkLot — чи такий лот буває, і що в ньому схоже на одруку. b — папір із
+// довідника НБУ, nil — там його немає. Без запиту й без сховища: імпорт виписки
+// мусить тримати те саме правило, що й форма.
+func checkLot(l domain.Lot, b *domain.Bond, today domain.Date) (doubts, error) {
+	if err := notFuture("дата купівлі", l.BuyDate, today); err != nil {
+		return nil, err
+	}
+	if l.Fee != nil && l.Fee.IsNegative() {
+		return nil, engine.BadRequestf("комісія не буває відʼємною")
+	}
+	if err := bondPriceFits(b, l.PricePerBond); err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return doubts{l.ISIN + " немає в довіднику НБУ — перевір цифри. Якщо папір щойно розміщений, онови довідник: до того його вартість і виплати невідомі."}, nil
+	}
+	if !l.BuyDate.Before(b.Maturity) {
+		return nil, engine.BadRequestf("%s погашено %s, а купівля — %s", l.ISIN, b.Maturity, l.BuyDate)
+	}
+	return bondPriceDoubts(b, l.PricePerBond), nil
+}
+
+// rateDoubts — курс брокера далі ніж на 15 % від курсу НБУ на день угоди.
+// Саме того дня: сьогоднішній питав би про кожну купівлю минулих років.
+func (s *Server) rateDoubts(ctx context.Context, cur, rate string, on domain.Date) (doubts, error) {
+	if strings.TrimSpace(rate) == "" {
+		return nil, nil
+	}
+	got, err := domain.ParseDecimalToScale(rate, rateScale)
+	if err != nil {
+		return nil, err
+	}
+	nbu, err := s.st.RatePointOnOrBefore(ctx, cur, on)
+	if err != nil {
+		return nil, err
+	}
+	if nbu.RateE4 == 0 || (got*100 <= nbu.RateE4*115 && got*100 >= nbu.RateE4*85) {
+		return nil, nil
+	}
+	return doubts{fmt.Sprintf("Курс %s далекий від курсу НБУ %s на %s — перевір.",
+		decText(got, rateScale), decText(nbu.RateE4, rateScale), nbu.Date)}, nil
+}
+
+// depositDoubts — ставка, якої банки не дають: 15,5 без коми стає 155.
+func depositDoubts(d domain.Deposit) doubts {
+	if d.RateBP <= 4000 {
+		return nil
+	}
+	return doubts{fmt.Sprintf("Ставка %s %% річних — перевір, чи не загубилась кома.", decText(d.RateBP, 2))}
+}
+
+// topupFits — поповнення живе лише всередині вкладу: покладене до відкриття чи
+// після погашення не заробляє нічого й ніколи не повертається.
+func topupFits(d domain.Deposit, on domain.Date) error {
+	end, what := d.MaturityDate, "погашення"
+	if d.ClosedDate != "" {
+		end, what = d.ClosedDate, "розірвання"
+	}
+	if on.Before(d.OpenDate) || on.After(end) {
+		return engine.BadRequestf("поповнення від %s поза строком вкладу: відкриття %s, %s %s", on, d.OpenDate, what, end)
+	}
+	return nil
+}
+
+// askReserve — рух, після якого готівки резерву стане менше нуля.
+//
+// Готівка — зі стану, а не сумою рухів: у резерві лежать і гроші погашених
+// вкладів та паперів. op.ID — правка: тоді важить лише різниця з записаним.
+func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
+	delta := map[string]int64{op.Currency: op.Amount}
+	if op.ID != 0 {
+		ops, err := s.st.ListReserveOps(r.Context())
+		if err != nil {
+			return err
+		}
+		for _, o := range ops {
+			if o.ID == op.ID {
+				delta[o.Currency] -= o.Amount
+			}
+		}
+	}
+	for cur, v := range delta {
+		if v >= 0 {
+			delete(delta, cur)
+		}
+	}
+	if len(delta) == 0 {
+		return nil
+	}
+	doc, err := s.BuildState(r.Context(), time.Now())
+	if err != nil {
+		return err
+	}
+	have := map[string]int64{}
+	if doc.Reserve != nil {
+		for _, h := range doc.Reserve.Holdings {
+			have[h.Currency] += h.Amount.Minor()
+		}
+	}
+	var out doubts
+	for cur, v := range delta {
+		if have[cur]+v < 0 {
+			out = append(out, fmt.Sprintf("Готівки в резерві %s, а після запису стане %s.",
+				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(have[cur]+v, cur))))
+		}
+	}
+	return out.ask(r)
+}
+
+// askGoal — рух, після якого зібраного в цілі стане менше нуля. Рахується в
+// гривні: ціль у доларах збирають і гривнею, тож по валютах мінус буває законно.
+func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
+	rates, err := s.Rates(r.Context())
+	if err != nil {
+		return err
+	}
+	uah := func(o store.GoalOp) int64 {
+		m, ferr := fx.ToUAH(money.New(o.Amount, o.Currency), rates)
+		if ferr != nil {
+			return 0 // без курсу міряти нема чим — і питати нема про що
+		}
+		return m.Amount()
+	}
+	delta := uah(op)
+	if op.ID != 0 {
+		ops, err := s.st.ListGoalOps(r.Context())
+		if err != nil {
+			return err
+		}
+		for _, o := range ops {
+			if o.ID == op.ID && o.GoalID == op.GoalID {
+				delta -= uah(o)
+			}
+		}
+	}
+	if delta >= 0 {
+		return nil
+	}
+	doc, err := s.BuildState(r.Context(), time.Now())
+	if err != nil {
+		return err
+	}
+	// Сума в валюті руху: «зібрано 220 000 ₴» нічого не каже тому, хто знімає
+	// долари.
+	text := func(v int64) string {
+		m := money.New(v, money.UAH)
+		if own, ferr := fx.FromUAH(m, op.Currency, rates); ferr == nil {
+			m = own
+		}
+		return engine.MoneyText(m)
+	}
+	for _, g := range doc.Goals {
+		// Гривня запасу: зібране складене з рухів, заокруглених поодинці.
+		if have := g.CollectedUAH.Minor(); g.ID == op.GoalID && have+delta < -100 {
+			return doubts{fmt.Sprintf("У цілі «%s» зібрано %s, а після запису стане %s.",
+				g.Name, text(have), text(have+delta))}.ask(r)
+		}
+	}
+	return nil
+}
+
+// askNav — ЧВОПА, що більш ніж у півтора раза розходиться з найближчою за датою
+// відомою: так виглядають переплутані сума й одиниці або зайвий нуль. Питання
+// одне на всю вклеєну історію — перше.
+//
+// Відоме — усе записане, разом із тим, що саме правлять: незмінне число
+// збігається саме із собою, і правка нотатки ні про що не питає.
+func (s *Server) askNav(r *http.Request, npfID int64, check string, fresh ...domain.NPFNav) error {
+	var all []domain.NPFNav
+	accounts, err := s.st.ListNPFAccounts(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, a := range accounts {
+		if a.ID == npfID {
+			all = append(all, domain.NPFNav{Date: a.NavDate, Nav: a.Nav})
+		}
+	}
+	pts, err := s.st.ListNPFNav(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, p := range pts {
+		if p.NPFID == npfID {
+			all = append(all, p)
+		}
+	}
+	ops, err := s.st.ListNPFOps(r.Context())
+	if err != nil {
+		return err
+	}
+	for _, o := range ops {
+		if o.NPFID == npfID {
+			all = append(all, domain.NPFNav{Date: o.Date, Nav: o.NavE6()})
+		}
+	}
+	return navDoubts(fresh, all, check).ask(r)
+}
+
+func navDoubts(fresh, known []domain.NPFNav, check string) doubts {
+	all := append(slices.Clone(known), fresh...)
+	days := make([]int64, len(all)) // історію вклеюють тисячами рядків
+	for i, p := range all {
+		days[i] = p.Date.Time().Unix() / 86400
+	}
+	far := func(a, b int64) bool { return a*2 > b*3 || a*3 < b*2 }
+	for i, p := range fresh {
+		var near domain.NPFNav
+		best := int64(math.MaxInt64)
+		for j, k := range all {
+			gap := max(days[j]-days[len(known)+i], days[len(known)+i]-days[j])
+			if j == len(known)+i || k.Nav <= 0 || gap > best || (gap == best && far(p.Nav, k.Nav)) {
+				continue
+			}
+			near, best = k, gap
+		}
+		if near.Nav > 0 && p.Nav > 0 && far(p.Nav, near.Nav) {
+			return doubts{fmt.Sprintf("ЧВОПА %s на %s далека від %s на %s — перевір %s.",
+				decText(p.Nav, npfScaleDigits), p.Date, decText(near.Nav, npfScaleDigits), near.Date, check)}
+		}
+	}
+	return nil
+}
+
+// decText — число з цілого масштабу так, як його пишуть: «44,1», а не 441000.
+func decText(v int64, scale int) string {
+	return strings.Replace(strconv.FormatFloat(float64(v)/math.Pow10(scale), 'f', -1, 64), ".", ",", 1)
+}

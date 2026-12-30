@@ -29,7 +29,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 
 	money "github.com/Rhymond/go-money"
@@ -82,6 +81,11 @@ func npfAccountFromReq(req npfAccountReq) (domain.NPFAccount, error) {
 		var err error
 		if nav, err = domain.ParseDecimalToScale(req.Nav, npfScaleDigits); err != nil {
 			return out, fmt.Errorf("ЧВОПА: %w", err)
+		}
+	}
+	if req.NavDate != "" {
+		if _, err := pastDate("дата ЧВОПА", req.NavDate); err != nil {
+			return out, err
 		}
 	}
 	exp, err := pctToBP(req.ExpectedYieldPct)
@@ -199,6 +203,10 @@ func (s *Server) handleUpdateNPFAccount(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+	if err := s.askNav(r, id, "число", domain.NPFNav{Date: acc.NavDate, Nav: acc.Nav}); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.UpdateNPFAccount(r.Context(), acc); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
@@ -247,7 +255,15 @@ func (s *Server) handleSetNPFNav(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("ЧВОПА: %w", err))
 		return
 	}
-	if err := s.st.SetNPFNav(r.Context(), id, nav, domain.Date(req.Date)); err != nil {
+	on, err := pastDate("дата ЧВОПА", req.Date)
+	if err == nil {
+		err = s.askNav(r, id, "число", domain.NPFNav{Date: on, Nav: nav})
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.st.SetNPFNav(r.Context(), id, nav, on); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
@@ -270,7 +286,7 @@ func npfOpFromReq(req npfOpReq, cur string) (domain.NPFOp, error) {
 	d := domain.NewDate(time.Now())
 	if req.Date != "" {
 		var err error
-		if d, err = domain.ParseDate(req.Date); err != nil {
+		if d, err = pastDate("дата внеску", req.Date); err != nil {
 			return out, err
 		}
 	}
@@ -363,6 +379,9 @@ func (s *Server) handleAddNPFOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, err := npfOpFromReq(req, cur)
+	if err == nil {
+		err = s.askNav(r, op.NPFID, "суму й одиниці", domain.NPFNav{Date: op.Date, Nav: op.NavE6()})
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -403,6 +422,9 @@ func (s *Server) handleUpdateNPFOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op, err := npfOpFromReq(req, cur)
+	if err == nil {
+		err = s.askNav(r, op.NPFID, "суму й одиниці", domain.NPFNav{Date: op.Date, Nav: op.NavE6()})
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -472,14 +494,19 @@ func (s *Server) handleAddNPFNav(w http.ResponseWriter, r *http.Request) {
 	pts := make([]domain.NPFNav, 0, len(req.Points))
 	for i, p := range req.Points {
 		nav, err := domain.ParseDecimalToScale(p.Nav, npfScaleDigits)
+		var on domain.Date
+		if err == nil {
+			on, err = pastDate("дата ЧВОПА", p.Date)
+		}
 		if err != nil {
-			writeErr(w, http.StatusBadRequest,
-				errors.New("рядок "+strconv.Itoa(i+1)+": "+err.Error()))
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("рядок %d: %w", i+1, err))
 			return
 		}
-		pts = append(pts, domain.NPFNav{
-			NPFID: req.NPFID, Date: domain.Date(p.Date), Nav: nav,
-		})
+		pts = append(pts, domain.NPFNav{NPFID: req.NPFID, Date: on, Nav: nav})
+	}
+	if err := s.askNav(r, req.NPFID, "число", pts...); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
 	}
 	n, err := s.st.AddNPFNavPoints(r.Context(), req.NPFID, pts)
 	if err != nil {
@@ -514,9 +541,26 @@ func (s *Server) handleUpdateNPFNav(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("ЧВОПА: %w", err))
 		return
 	}
-	if err := s.st.UpdateNPFNavPoint(r.Context(), domain.NPFNav{
-		ID: id, Date: domain.Date(req.Date), Nav: nav,
-	}); err != nil {
+	on, err := pastDate("дата ЧВОПА", req.Date)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	pts, err := s.st.ListNPFNav(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, p := range pts {
+		if p.ID != id {
+			continue
+		}
+		if err := s.askNav(r, p.NPFID, "число", domain.NPFNav{Date: on, Nav: nav}); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+	if err := s.st.UpdateNPFNavPoint(r.Context(), domain.NPFNav{ID: id, Date: on, Nav: nav}); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}

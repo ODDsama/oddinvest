@@ -2079,6 +2079,8 @@ button.map-open { background: none; border: none; padding: 0; color: var(--oi-te
   max-width: var(--oi-measure);
 }
 .infopop p:last-child { margin-bottom: 0; }
+/* Кілька питань сервера про один запис — кожне з нового рядка (forms.js). */
+#confirmPopText { white-space: pre-line; }
 .infopop .x {
   float: right;
   background: none;

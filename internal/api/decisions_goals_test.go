@@ -64,7 +64,7 @@ func TestDecisionNotRecordedOnGoalWithdrawal(t *testing.T) {
 	); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("ціль: %d %s", resp.StatusCode, body)
 	}
-	if resp, body := do(t, "POST", srv.URL+"/api/goal-ops",
+	if resp, body := do(t, "POST", srv.URL+"/api/goal-ops?confirm=1",
 		`{"goal_id":"1","date":"2026-07-01","amount":"-5000.00","currency":"UAH"}`,
 	); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("зняття з цілі: %d %s", resp.StatusCode, body)
