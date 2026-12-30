@@ -769,4 +769,17 @@ func TestPaymentMarkKeepsFirstDay(t *testing.T) {
 	}
 	mark()
 	want("після скасування", today)
+
+	// День — за годинником сервера, хоч мить у базі й в UTC: пів на першу ночі
+	// належить уже новому дню.
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+	time.Local = time.FixedZone("", 2*3600)
+	if err := s.ClearPaymentStatus(ctx, isin, due); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkReceived(ctx, isin, due, time.Date(2030, 12, 24, 0, 30, 0, 0, time.Local)); err != nil {
+		t.Fatal(err)
+	}
+	want("одразу після півночі", "2030-12-24")
 }

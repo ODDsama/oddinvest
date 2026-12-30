@@ -614,6 +614,54 @@ func TestReturnedToReserveDoesNotWait(t *testing.T) {
 	}
 }
 
+// Погашене вернулось у резерв ПАПЕРОМ: купівля в резерв забирає саме ці гроші, а
+// купона, який чекає, не з'їдає. А папір портфеля, переведений у резерв, грошей туди
+// не приніс: погашене далі чекає.
+func TestReservePaperAfterRedemption(t *testing.T) {
+	ctx := context.Background()
+	for name, moved := range map[string]bool{"куплено в резерв": false, "переведено наявний": true} {
+		t.Run(name, func(t *testing.T) {
+			st, e, today := reserveBondStore(t)
+			if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-200), Amount: 30_000_00, Currency: money.UAH, Bank: "nord"}); err != nil {
+				t.Fatal(err)
+			}
+			dep := reserveDeposit("ПРУТ", 10_000_00, today.AddDays(-150), today.AddDays(-15))
+			dep.IsReserve = false
+			if _, err := st.AddTermDepositFrom(ctx, dep, fromSpot(dep.OpenDate, dep.Principal, "nord", "")); err != nil {
+				t.Fatal(err)
+			}
+			own, bought := reserveLot(today.AddDays(-30)), reserveLot(today.AddDays(-5))
+			own.IsReserve = false // його купон 800 прийшов десять днів тому
+			cost, err := domain.LotCost(bought)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lots, want := []domain.Lot{own, bought}, 10_800_00-cost.Amount()
+			if moved {
+				own.IsReserve, own.ReserveSince = true, bought.BuyDate
+				lots, want = []domain.Lot{own}, 10_800_00
+			}
+			for _, l := range lots {
+				if _, err := st.AddLot(ctx, l); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := mustState(t, e).UninvestedUAH.Minor(); got != want {
+				t.Errorf("дохід чекає %d, чекали %d", got, want)
+			}
+			log, err := e.CashEvents(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range SummarizeCash(log, today.AddDays(-20), today).Rows {
+				if r.Principal && (r.Returned == 0) != moved {
+					t.Errorf("у русі грошей із погашеного вернулось %d", r.Returned)
+				}
+			}
+		})
+	}
+}
+
 // Доки гроші погашеного ніде не записано, виходом вони не є; перша ж покупка після
 // погашення, хоч би в якій валюті, каже, що вони пішли в діло, — на свою суму.
 func TestUnplacedWaitsForThePurchase(t *testing.T) {

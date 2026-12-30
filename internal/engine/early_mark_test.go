@@ -77,3 +77,56 @@ func TestEarlyMarkKeepsItsDay(t *testing.T) {
 		}
 	}
 }
+
+// Те саме для паперу, що є і в портфелі, і в резерві: погашення з останнім купоном
+// відмічено чотири дні тому, задовго до графіка, і того ж дня перевкладено.
+func TestEarlyMarkOfPaperKeepsItsDay(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	paid, due := today.AddDays(-4), today.AddDays(20)
+	reserve := reserveLot(today.AddDays(-5))
+	own := reserve
+	own.IsReserve = false
+	for _, l := range []domain.Lot{own, reserve} {
+		if _, err := st.AddLot(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.MarkReceived(ctx, reserveISIN, due, time.Now().AddDate(0, 0, -4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: paid, Fund: "Тест", Kind: domain.FundBuy, Qty: 5, Amount: 10_800_00, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddTermDeposit(ctx, reserveDeposit("nord", 10_800_00, paid, today.AddDays(200))); err != nil {
+		t.Fatal(err)
+	}
+	log, err := e.CashEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := SummarizeCash(log, paid, paid); sum.Principal != 10_000_00 || sum.Income != 800_00 {
+		t.Errorf("рух грошей за день позначки: тіло %d, купон %d; чекали 10 000,00 і 800,00", sum.Principal, sum.Income)
+	}
+	for _, days := range []int{0, 1, 20, 21} {
+		now := time.Now().AddDate(0, 0, days)
+		doc, err := e.BuildState(ctx, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if idle, kept := doc.UninvestedUAH.Minor(), doc.ReserveUAH.Minor(); idle != 0 || kept != 10_800_00 {
+			t.Errorf("через %d дн.: чекає %d, у резерві %d; чекали 0 і 10 800,00", days, idle, kept)
+		}
+		src, err := e.loadSources(ctx, domain.NewDate(now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := historyOf(src, "bond:"+reserveISIN, domain.NewDate(now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := h.value(paid)[money.UAH]; v != 0 || h.moves[0].day != paid {
+			t.Errorf("через %d дн.: в історії паперу на день позначки ще %d, рухи %+v", days, v, h.moves)
+		}
+	}
+}
