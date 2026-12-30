@@ -688,6 +688,8 @@ export function wireImport(ctx, main) {
         res.before_from ? ` за ${dayMonth(res.before_from)} → ${dayMonth(res.before_to)}` : ""
       } не розглядались: водяний знак стоїть на ${dayMonth(res.since)}.
         Посунь дату нижче, якщо потрібна давніша історія.</div>` : ""}
+      ${(res.new_funds || []).map((f) =>
+    `<div class="sub-xs t-warn mb-sm">Фонду «${esc(f)}» у довіднику ${dry ? "немає — буде створено" : "не було — створено"}</div>`).join("")}
       ${rows}
       ${skipped ? `<div class="rule-top tight">
         <div class="muted fine mb-xs">пропущено:</div>${skipped}</div>` : ""}

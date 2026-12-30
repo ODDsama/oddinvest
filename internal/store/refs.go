@@ -260,6 +260,9 @@ type Fund struct {
 	// YieldSimpleYears — за скільки років обіцянка задана ПРОСТОЮ
 	// середньорічною. 0 = обіцянка складна, як усі ставки застосунку.
 	YieldSimpleYears int64 `json:"yield_simple_years"`
+	// ImportName — як фонд зветься у виписці, коли тут його перейменували
+	// (0083); порожньо — так само. Пише його лише RenameFund, читає імпорт.
+	ImportName string `json:"-"`
 }
 
 // Вид фонду. Розподільний лишається порожнім рядком навмисно: усі наявні
@@ -339,7 +342,7 @@ func (s *Store) ListFunds(ctx context.Context) ([]Fund, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name, currency,
 		expected_yield_bp, expected_yield_currency, payout_day,
 		kind, close_date, buy_until, income_tax_bp, yield_simple_years,
-		exit_tax_bp
+		exit_tax_bp, import_name
 		FROM funds ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -351,7 +354,7 @@ func (s *Store) ListFunds(ctx context.Context) ([]Fund, error) {
 		if err := rows.Scan(&f.ID, &f.Name, &f.Currency,
 			&f.ExpectedYieldBP, &f.ExpectedYieldCur, &f.PayoutDay,
 			&f.Kind, &f.CloseDate, &f.BuyUntil, &f.IncomeTaxBP,
-			&f.YieldSimpleYears, &f.ExitTaxBP); err != nil {
+			&f.YieldSimpleYears, &f.ExitTaxBP, &f.ImportName); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -362,6 +365,11 @@ func (s *Store) ListFunds(ctx context.Context) ([]Fund, error) {
 // RenameFund — виправлення назви більше не розщеплює позицію: операції
 // тримаються за id. Досі друкарська помилка в назві мовчки створювала
 // другий фонд, і помічалось це вже за фактом.
+//
+// Виписка id не знає, тож назву, під якою вона вела фонд, лишає в import_name
+// перше ж перейменування (далі назви вже свої). І лише фондові, який виписка
+// справді вела: інакше назва, вписана руками помилково й виправлена, тягла б до
+// себе чужі рядки.
 func (s *Store) RenameFund(ctx context.Context, id int64, f Fund) error {
 	name := strings.TrimSpace(f.Name)
 	if name == "" {
@@ -401,9 +409,14 @@ func (s *Store) RenameFund(ctx context.Context, id int64, f Fund) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE funds SET name=?, currency=?,
 		expected_yield_bp=?, expected_yield_currency=?, payout_day=?,
 		kind=?, close_date=?, buy_until=?, income_tax_bp=?, yield_simple_years=?,
-		exit_tax_bp=? WHERE id=?`,
+		exit_tax_bp=?,
+		import_name=CASE WHEN import_name='' AND name<>? AND EXISTS (
+			SELECT 1 FROM fund_ops o JOIN brokers b ON b.id=o.broker_id
+			WHERE o.fund_id=funds.id AND b.entry=?) THEN name ELSE import_name END
+		WHERE id=?`,
 		name, cur, f.ExpectedYieldBP, strings.TrimSpace(f.ExpectedYieldCur), f.PayoutDay,
-		kind, closeDate, buyUntil, f.IncomeTaxBP, f.YieldSimpleYears, f.ExitTaxBP, id)
+		kind, closeDate, buyUntil, f.IncomeTaxBP, f.YieldSimpleYears, f.ExitTaxBP,
+		name, BrokerEntryStatement, id)
 	if err != nil {
 		return err
 	}

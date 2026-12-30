@@ -239,6 +239,9 @@ type BackupFund struct {
 	IncomeTaxBP      int64  `json:"income_tax_bp,omitempty"`
 	YieldSimpleYears int64  `json:"yield_simple_years,omitempty"`
 	ExitTaxBP        int64  `json:"exit_tax_bp,omitempty"`
+	// ImportName — назва фонду у виписці (0083). Без неї перший же імпорт
+	// після відновлення завів би перейменованому фондові двійника.
+	ImportName string `json:"import_name,omitempty"`
 }
 
 // BackupNPFAccount — пенсійний рахунок. Ключ — ID, а не назва, попри
@@ -1145,13 +1148,13 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 	// Порядок за назвою, як у ListFunds/ListBrokers: дамп того самого стану
 	// має бути тим самим файлом.
 	if err := s.scan(ctx, `SELECT name,currency,expected_yield_bp,expected_yield_currency,payout_day,
-		kind,close_date,buy_until,income_tax_bp,yield_simple_years,exit_tax_bp
+		kind,close_date,buy_until,income_tax_bp,yield_simple_years,exit_tax_bp,import_name
 		FROM funds ORDER BY name COLLATE NOCASE`,
 		func(scan func(...any) error) error {
 			var r BackupFund
 			if err := scan(&r.Name, &r.Currency, &r.ExpectedYieldBP, &r.ExpectedYieldCur, &r.PayoutDay,
 				&r.Kind, &r.CloseDate, &r.BuyUntil, &r.IncomeTaxBP, &r.YieldSimpleYears,
-				&r.ExitTaxBP); err != nil {
+				&r.ExitTaxBP, &r.ImportName); err != nil {
 				return err
 			}
 			b.Funds = append(b.Funds, r)
@@ -1559,13 +1562,16 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 		if err != nil {
 			return fmt.Errorf("фонд %q: %w", f.Name, err)
 		}
+		// Порожня назва з виписки наявної не стирає: каталог спільний, і
+		// копія, знята до 0083, забула б її в сусіднього портфеля.
 		if _, err := tx.ExecContext(ctx, `UPDATE funds SET expected_yield_bp=?,
 			expected_yield_currency=?, payout_day=?, kind=?, close_date=?,
-			buy_until=?, income_tax_bp=?, yield_simple_years=?, exit_tax_bp=?
+			buy_until=?, income_tax_bp=?, yield_simple_years=?, exit_tax_bp=?,
+			import_name=COALESCE(NULLIF(?,''), import_name)
 			WHERE id=?`,
 			f.ExpectedYieldBP, strings.TrimSpace(f.ExpectedYieldCur), f.PayoutDay,
 			kind, closeDate, buyUntil, f.IncomeTaxBP,
-			f.YieldSimpleYears, f.ExitTaxBP, id); err != nil {
+			f.YieldSimpleYears, f.ExitTaxBP, f.ImportName, id); err != nil {
 			return fmt.Errorf("фонд %q: %w", f.Name, err)
 		}
 	}

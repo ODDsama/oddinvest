@@ -388,6 +388,7 @@ func TestBackupRoundTripKeepsFundCatalog(t *testing.T) {
 	// Обіцянка в ЧУЖІЙ валюті: сертифікат гривневий, обіцянка доларова —
 	// саме та пара, через яку валюту обіцянки й винесли в окреме поле.
 	want := funds[0]
+	want.Name = "REIT" // назву з виписки лишає саме перейменування
 	want.Currency = money.UAH
 	want.ExpectedYieldBP = 950
 	want.ExpectedYieldCur = money.USD
@@ -402,9 +403,13 @@ func TestBackupRoundTripKeepsFundCatalog(t *testing.T) {
 	want.IncomeTaxBP = 1400
 	want.ExitTaxBP = 2300
 	want.YieldSimpleYears = 3
+	if err := src.MarkStatementBroker(ctx, "inzhur"); err != nil {
+		t.Fatal(err)
+	}
 	if err := src.RenameFund(ctx, want.ID, want); err != nil {
 		t.Fatal(err)
 	}
+	want.ImportName = "Inzhur REIT"
 	// Нульове поле тест «зберегти» не може: нуль після відновлення і є те,
 	// що ми ловимо. Тож нова колонка довідника валить перевірку доти, доки
 	// їй не припишуть тут помітного значення.

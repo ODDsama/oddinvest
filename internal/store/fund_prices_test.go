@@ -136,6 +136,75 @@ func TestRenameFundKeepsPrices(t *testing.T) {
 	}
 }
 
+// Назву з виписки перейменування лишає лише фондові, який виписка вела, і лише
+// першу: далі назви вже свої. Копія, знята до цієї колонки, її не стирає.
+func TestRenameFundKeepsStatementName(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	statementName := func(id int64) string {
+		t.Helper()
+		funds, err := s.ListFunds(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range funds {
+			if f.ID == id {
+				return f.ImportName
+			}
+		}
+		t.Fatalf("фонду %d немає", id)
+		return ""
+	}
+	id := seedFund(t, s, "Фонд Альфа")
+	rename := func(name string) {
+		t.Helper()
+		if err := s.RenameFund(ctx, id, Fund{Name: name, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buyAt := func(broker, fund string) {
+		t.Helper()
+		if _, err := s.AddFundOp(ctx, domain.FundOp{Date: "2026-07-01", Fund: fund, Kind: domain.FundBuy,
+			Qty: 1, Amount: 1000, Currency: money.UAH, Broker: broker}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buyAt("ICU", "Фонд Альфа")
+	rename("Альфа")
+	if got := statementName(id); got != "" {
+		t.Errorf("виписка цього фонду не вела, а назву записано: %q", got)
+	}
+	buyAt("inzhur", "Альфа")
+	if err := s.MarkStatementBroker(ctx, "inzhur"); err != nil {
+		t.Fatal(err)
+	}
+	rename("Альфа") // правка сусіднього поля назви не міняє
+	if got := statementName(id); got != "" {
+		t.Errorf("назва та сама, а записано %q", got)
+	}
+	rename("А")
+	rename("А2")
+	if got := statementName(id); got != "Альфа" {
+		t.Errorf("назва з виписки %q, чекали «Альфа»", got)
+	}
+
+	// Позначка ціни лишає фонд у каталозі й під час відновлення.
+	if _, err := s.AddFundPricePoints(ctx, id, []domain.FundPrice{{Date: "2026-07-10", Price: 100_000}}); err != nil {
+		t.Fatal(err)
+	}
+	dump, err := s.ExportAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dump.Funds[0].ImportName = ""
+	if err := s.ImportAll(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	if got := statementName(id); got != "Альфа" {
+		t.Errorf("давня копія стерла назву з виписки: %q", got)
+	}
+}
+
 // Видалення фонду з позначками відмовляє СВОЇМИ словами. Без цієї
 // перевірки воно падало б сирою помилкою FK — тобто казало б те саме,
 // тільки незрозуміло. Каскаду тут немає навмисно: фонд можна прибрати з

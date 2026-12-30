@@ -10,7 +10,6 @@ package api
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/imports"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -147,6 +147,46 @@ func (s *Server) statementLot(ctx context.Context, row imports.Row, broker strin
 	return lot, ask, "", nil
 }
 
+// statementBroker — під ким пише виписка: брокер, якого довідник позначив
+// «фонди: виписка», коли такий один.
+//
+// За самою назвою імпорт після перейменування «inzhur» заводив поруч другого
+// брокера, без джерела цін, і позиції розпадались між двома. Позначених
+// кілька — тоді розсудити може лише назва.
+func (s *Server) statementBroker(ctx context.Context) (string, error) {
+	list, err := s.st.ListBrokers(ctx)
+	if err != nil {
+		return "", err
+	}
+	var marked []string
+	for _, b := range list {
+		if b.Entry == store.BrokerEntryStatement {
+			marked = append(marked, b.Name)
+		}
+	}
+	if len(marked) == 1 {
+		return marked[0], nil
+	}
+	return inzhurProfile, nil
+}
+
+// directoryFund — як фонд із виписки зветься в довіднику; порожньо — його там
+// немає. Назва, яку лишило перейменування, важить більше за збіг із чинною:
+// вона каже, який саме фонд вела виписка.
+func directoryFund(list []store.Fund, name string) string {
+	name = strings.TrimSpace(name)
+	found := ""
+	for _, f := range list {
+		switch {
+		case name != "" && f.ImportName == name:
+			return f.Name
+		case f.Name == name || (found == "" && strings.EqualFold(f.Name, name)):
+			found = f.Name
+		}
+	}
+	return found
+}
+
 // twins — дедуплікація ЛІЧИЛЬНИКОМ, а не множиною ключів.
 //
 // Множина робила з двох СПРАВДІ однакових рядків файлу один запис:
@@ -247,7 +287,7 @@ func (s *Server) handleImportSince(w http.ResponseWriter, r *http.Request) {
 }
 
 // inzhurProfile — назва розбору. Іменем, а не літералом: воно й ключ
-// водяного знака, і брокер за замовчуванням.
+// водяного знака, і брокер, якого заводить перша виписка.
 const inzhurProfile = "inzhur"
 
 // importStatement — розбір виписки й усе, що йде далі: перегляд,
@@ -263,7 +303,6 @@ const inzhurProfile = "inzhur"
 // без неї другий імпорт подвоїв би позицію.
 func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	dry := r.URL.Query().Get("dry") == "1"
-	broker := cmp.Or(strings.TrimSpace(r.URL.Query().Get("broker")), inzhurProfile)
 	file, _, err := r.FormFile("file")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("очікували файл у полі file: %w", err))
@@ -282,6 +321,25 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	broker, err := s.statementBroker(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Фонди виписки — одразу назвами довідника: за ними далі йдуть і
+	// дедуплікація, і позиція для конвертації, і позначка ціни.
+	funds, err := s.st.ListFunds(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	inDirectory := map[string]bool{}
+	for i, row := range res.Rows {
+		if name := directoryFund(funds, row.Fund); name != "" {
+			res.Rows[i].Fund = name
+			inDirectory[name] = true
+		}
+	}
 	// Помилку тут ковтати не можна: порожній набір означав би «нічого не
 	// бачив раніше», і вся виписка лягла б дублями поверх наявного.
 	lots, err := s.st.ListLots(ctx)
@@ -455,8 +513,11 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 		// Since — від якої дати враховуємо, Before — скільки рядків
 		// відсіяно як старіші. Списком їх не віддаємо: у файлі їх сотні,
 		// і перегляд перетворився б на портянку.
-		Since  string `json:"since,omitempty"`
-		Before int    `json:"before,omitempty"`
+		Since string `json:"since,omitempty"`
+		// NewFunds — фонди, яких у довіднику немає і яких імпорт заведе. Окремо
+		// від рядків, бо це частіше знак не новинки, а іншої назви того самого.
+		NewFunds []string `json:"new_funds,omitempty"`
+		Before   int      `json:"before,omitempty"`
 		// BeforeFrom/BeforeTo — за який період відсіяне. Самої кількості
 		// мало: «117 рядків не розглядались» читається як службова дрібниця
 		// й пропускається очима. Саме так два з половиною роки дивідендів
@@ -549,6 +610,10 @@ func (s *Server) importStatement(w http.ResponseWriter, r *http.Request) {
 				exists = fundSeen.seen(key)
 			}
 			if !exists {
+				if !inDirectory[op.Fund] {
+					inDirectory[op.Fund] = true
+					out.NewFunds = append(out.NewFunds, op.Fund)
+				}
 				pairSeen[pairKey(op)] = true
 				applied = append(applied, op)
 				if !dry {
