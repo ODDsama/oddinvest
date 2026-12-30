@@ -291,7 +291,7 @@ func TestOverduePlannedExpenseRaisesTask(t *testing.T) {
 			DueDate: "2026-12-01", PaidFrom: domain.PaidFromCard},
 	}}
 
-	got, ok := overduePlannedTask(moneyText{}, src, today)
+	got, ok := overduePlannedTask(moneyTextOf(nil), src, today)
 	if !ok {
 		t.Fatal("двох прострочених витрат мало вистачити на задачу")
 	}
@@ -324,7 +324,7 @@ func TestOverduePlannedExpenseRaisesTask(t *testing.T) {
 	for i := range src.planExpenses {
 		src.planExpenses[i].PaidDate = "2026-09-05"
 	}
-	if _, ok := overduePlannedTask(moneyText{}, src, today); ok {
+	if _, ok := overduePlannedTask(moneyTextOf(nil), src, today); ok {
 		t.Error("після позначок «сплачено» задача лишилась")
 	}
 }
@@ -347,8 +347,8 @@ func TestCardDueTaskTellsTheTruth(t *testing.T) {
 		no    []string
 	}{
 		{"у день дати", mark(-18_400_00, 18_400_00, 0), nil, "2026-12-30", sevNow,
-			[]string{"Внести на «ПРУТ»", "до 2026-12-30", "відсотків не буде взагалі"},
-			[]string{"минуло"}},
+			[]string{"Внести на «ПРУТ»", "до 30 грудня", "відсотків не буде взагалі"},
+			[]string{"минуло", "2026-12-30", "Мінімум"}},
 		{"наступного дня", mark(-18_400_00, 18_400_00, 0), nil, "2026-12-31", sevNow,
 			[]string{"30 грудня минуло, а платежу на 18 400,00 ₴ не записано",
 				"запиши платіж", "внеси сьогодні"},
@@ -407,41 +407,72 @@ func TestCardDueTaskTellsTheTruth(t *testing.T) {
 	}
 }
 
-// «Бракує до безпечного нуля» при мінусі: витрачати нема чого, тож
-// застереження «витратиш ці гроші» там — неправда, а «0,00 обіцяно виписці»
-// — порожнє число.
-func TestCardOverspendTextInMinus(t *testing.T) {
-	src := &sources{debts: []domain.Debt{
-		{ID: 1, Name: "nord", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30},
-		{ID: 2, Name: "Пилосос", Kind: domain.DebtInstallment, Currency: money.UAH, CardID: 1,
-			Principal: 9_000_00, PaymentsTotal: 9, FirstPaymentDate: "2026-09-05"},
-	}}
-	overspend := func(balance, due int64, today domain.Date) string {
-		src.debtMarks = []domain.DebtMark{{DebtID: 1, Date: "2026-12-10", Balance: balance, StatementDue: due}}
-		for _, task := range cardTasks(src, &state.Doc{}, today) {
-			if task.ID == "card-overspend-nord" {
-				return strings.ReplaceAll(task.Why, "\u00a0", " ")
+// Про одну картку — стільки задач, скільки різних дій. Платіж і перевитрата
+// кажуть про ті самі гроші, тож окремою перевитрата стоїть, доки до дати далеко:
+// витрачати не можна вже сьогодні, а вносити ще ні. Своїх грошей на картці
+// немає — берегти нема чого. Стара звірка мовчить поруч із простроченням: воно й
+// так кличе звірити.
+func TestCardTasksCallToDifferentActions(t *testing.T) {
+	vacuum := domain.Debt{ID: 2, Name: "Пилосос", Kind: domain.DebtInstallment, Currency: money.UAH, CardID: 1,
+		Principal: 9_000_00, PaymentsTotal: 9, FirstPaymentDate: "2026-09-28"}
+	for _, c := range []struct {
+		name         string
+		balance, due int64
+		parts        bool // є розстрочка з картки, 1 000 на місяць
+		mark, today  domain.Date
+		want         []string // ID без назви картки
+		text, no     []string
+	}{
+		{"мінус, до дати далеко", -5_400_00, 5_400_00, false, "2026-12-10", "2026-12-12",
+			[]string{"card-due"}, []string{"5 400,00 ₴ до 30 грудня"}, []string{"вже є"}},
+		{"мінус із частинами", -5_400_00, 5_400_00, true, "2026-12-20", "2026-12-27",
+			[]string{"card-due"}, []string{"1 000,00 ₴ спишеться частинами", "вносити не треба"}, nil},
+		{"мінус, прострочено, звірка стара", -5_400_00, 5_400_00, true, "2026-12-10", "2026-12-31",
+			[]string{"card-due"}, []string{"30 грудня минуло", "До 30 січня ще 1 000,00 ₴ спишеться"},
+			[]string{"вчасно"}},
+		{"плюс, менший за виписку, до дати далеко", 2_000_00, 4_873_00, false, "2026-12-10", "2026-12-12",
+			[]string{"card-due", "card-overspend"}, []string{"Внести на «nord» — 2 873,00 ₴", "Витратиш ці гроші"},
+			[]string{"не витрачай їх"}},
+		{"плюс, менший за виписку, платити завтра", 2_000_00, 4_873_00, false, "2026-12-20", "2026-12-29",
+			[]string{"card-due"}, []string{"2 873,00 ₴ до 30 грудня", "вже є 2 000,00 ₴", "не витрачай їх"}, nil},
+		// Своїх досить на всю виписку: вносити нічого, але частинам бракує.
+		{"плюс, більший за виписку", 5_500_00, 4_873_00, true, "2026-12-20", "2026-12-27",
+			[]string{"card-overspend"}, []string{"бракує 373,00 ₴", "частинами розстрочок до 30 грудня", "Витратиш ці гроші"},
+			[]string{"0,00 ₴ до"}},
+		{"плюса досить на все", 9_000_00, 4_873_00, true, "2026-12-20", "2026-12-27", nil, nil, nil},
+		{"мінус без виписки", -5_400_00, 0, true, "2026-12-20", "2026-12-31",
+			[]string{"card-overspend"}, []string{"Своїх грошей на картці немає", "1 000,00 ₴ частинами розстрочок", "наступну виписку"},
+			[]string{"Витратиш", "за випискою"}},
+		{"стара звірка без прострочення", -5_400_00, 5_400_00, false, "2026-12-01", "2026-12-29",
+			[]string{"card-due", "card-mark-stale"}, nil, nil},
+	} {
+		src := &sources{
+			debts:     []domain.Debt{{ID: 1, Name: "nord", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30}},
+			debtMarks: []domain.DebtMark{{DebtID: 1, Date: c.mark, Balance: c.balance, StatementDue: c.due}},
+		}
+		if c.parts {
+			src.debts = append(src.debts, vacuum)
+		}
+		var ids []string
+		text := ""
+		for _, task := range cardTasks(src, &state.Doc{}, c.today) {
+			ids = append(ids, strings.TrimSuffix(task.ID, "-nord"))
+			text += task.Title + " " + task.Why + "\n"
+		}
+		if !slices.Equal(ids, c.want) {
+			t.Errorf("%s: задачі %v, чекали %v\n%s", c.name, ids, c.want, text)
+		}
+		text = strings.ReplaceAll(text, "\u00a0", " ")
+		for _, want := range c.text {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: немає %q у %q", c.name, want, text)
 			}
 		}
-		t.Fatalf("задачі про нестачу немає: баланс %d, виписка %d", balance, due)
-		return ""
-	}
-
-	got := overspend(-5_400_00, 0, "2026-12-31")
-	if strings.Contains(got, "Витратиш") || strings.Contains(got, "за випискою") ||
-		!strings.Contains(got, "Своїх грошей на картці немає") ||
-		!strings.Contains(got, "1 000,00 ₴ частинами розстрочок") {
-		t.Errorf("мінус без виписки: %q", got)
-	}
-	// Прострочена виписка: частини спишуться до НАСТУПНОЇ дати, а «вчасно»
-	// вже запізно радити.
-	got = overspend(-5_400_00, 5_400_00, "2026-12-31")
-	if !strings.Contains(got, "до 2027-01-30") || strings.Contains(got, "вчасно") {
-		t.Errorf("мінус із простроченою випискою: %q", got)
-	}
-	// У плюсі застереження лишається: саме заради нього задача й існує.
-	if got = overspend(2_000_00, 4_873_00, "2026-12-29"); !strings.Contains(got, "Витратиш ці гроші") {
-		t.Errorf("плюс, менший за виписку: %q", got)
+		for _, no := range c.no {
+			if strings.Contains(text, no) {
+				t.Errorf("%s: зайве %q у %q", c.name, no, text)
+			}
+		}
 	}
 }
 
@@ -455,7 +486,7 @@ func TestOverduePlannedTaskSkipsSumOnMixedCurrency(t *testing.T) {
 		{Name: "Хостинг", Amount: 120_00, Currency: money.USD,
 			DueDate: "2026-08-20", PaidFrom: domain.PaidFromCard},
 	}}
-	got, ok := overduePlannedTask(moneyText{}, src, today)
+	got, ok := overduePlannedTask(moneyTextOf(nil), src, today)
 	if !ok {
 		t.Fatal("задачі немає")
 	}
