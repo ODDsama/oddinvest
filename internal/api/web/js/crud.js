@@ -153,13 +153,21 @@ export function inlineEdit(ctx, root, {
     const commit = async () => {
       if (key() === row.dataset.was) return;
       const values = {};
-      els.forEach((f) => {
-        // Числові поля йдуть числом: порожнє = 0, тобто «не задано».
-        // Відсотки лишаються рядком — так порожнє відрізняється від нуля.
-        values[f.dataset.field] = f.dataset.num
-          ? Number(f.value.trim()) || 0
-          : f.value.trim();
-      });
+      for (const f of els) {
+        const v = f.value.trim();
+        // data-num — лічильники (штуки, роки, число місяця): вони йдуть
+        // числом, порожнє = 0, тобто «не задано». Те, що цілим числом не є,
+        // далі не йде: «10,5» для Number() — не число, і поле ставало нулем
+        // під зеленим «Збережено». badInput — те саме для type="number", де
+        // нерозбірливе приходить порожнім рядком.
+        // Відсотки й суми лишаються рядком: кому розбирає бекенд, і
+        // порожнє там відрізняється від нуля.
+        if (f.dataset.num && (f.validity.badInput || !/^(-?\d+)?$/.test(v))) {
+          ctx.toast("Не збережено: тут потрібне ціле число", false);
+          return;
+        }
+        values[f.dataset.field] = f.dataset.num ? Number(v) : v;
+      }
       if (guard && !guard(values)) return;
       // Позначку «збережено» ставимо ПІСЛЯ перевірок, але ДО запиту: інакше
       // blur, який приходить одразу за Enter, відправив би те саме вдруге.
