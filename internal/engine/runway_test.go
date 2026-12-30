@@ -11,6 +11,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -236,6 +237,42 @@ func TestRunwayWithBondsSold(t *testing.T) {
 		t.Fatalf("папери коштують %.2f — тест нічого не перевіряє", sum)
 	}
 	near(t, "якщо продати", doc.BondsUAH.Major(), sum)
+}
+
+// Папери продають останніми, після всієї черги. 30 шт. погасяться в березні й дадуть
+// 31 500 ₴ разом із купоном, а продані в січні — близько 30 000. Резерву на січень і
+// лютий вистачає, тож 50 000 + 31 500 — це чотири місяці по 20 300; якби спершу
+// продавали папери, четвертому забракло б.
+func TestRunwaySellsBondsLast(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	const isin = "UA4000000003"
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{{
+		Bond: domain.Bond{ISIN: isin, Nominal: money.New(100_000, money.UAH), RateBP: 1000, Maturity: "2027-03-17"},
+		Payments: []domain.Payment{
+			{ISIN: isin, PayDate: "2026-09-17", Type: domain.PayCoupon, PerBond: money.New(5_000, money.UAH)},
+			{ISIN: isin, PayDate: "2027-03-17", Type: domain.PayCoupon, PerBond: money.New(5_000, money.UAH)},
+			{ISIN: isin, PayDate: "2027-03-17", Type: domain.PayRedemption, PerBond: money.New(100_000, money.UAH)},
+		}}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(st.SaveRate(ctx, money.USD, 400_000, "2026-12-17"), st.SetSetting(ctx, "monthly_expenses", "20300")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: "2026-11-01", Amount: 5_000_000, Currency: money.UAH}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: isin, Qty: 30, PricePerBond: money.New(100_000, money.UAH), BuyDate: "2026-11-01"}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := New(st, slog.New(slog.DiscardHandler)).Runway(ctx, now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Months != 4 || doc.BondsMonths != 4 {
+		t.Errorf("вистачить на %d, з продажем облігацій на %d — чекали 4 і 4", doc.Months, doc.BondsMonths)
+	}
 }
 
 // Фонд, що сам докуповує сертифікати, порахований руками: 100 шт. по 12 ₴,
