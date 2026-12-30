@@ -1599,15 +1599,7 @@ export function strategyCardHTML(ctx, current) {
 // кожною означало б вісім найдорожчих шляхів бекенда на відкриття
 // сторінки. Питання «що це означатиме в гривнях» ставлять до ОДНОГО набору
 // — того, який зважились застосувати.
-async function fetchPolicyPreview(ctx, settings) {
-  const resp = await ctx.store.raw("policy/preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ settings }),
-  });
-  if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
-  return resp.json();
-}
+const fetchPolicyPreview = (ctx, settings) => ctx.store.ask("policy/preview", { settings });
 
 // --- порівняння: усі набори поруч, на портфелі, який є сьогодні ---
 //

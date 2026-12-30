@@ -77,6 +77,9 @@ export function createStore(transport, report = () => {}) {
     post: mutate("post"),
     put: mutate("put"),
     del: mutate("del"),
+    /** Запитання, а не запис: POST, який нічого не міняє (розкладка суми,
+     *  превʼю політики). Кеш лишається — скидати його нема за що. */
+    ask: (path, body) => transport.post(path, body),
     raw: (path, opts) => transport.raw(path, opts),
   };
 }

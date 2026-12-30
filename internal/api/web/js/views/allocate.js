@@ -245,18 +245,12 @@ export async function openAllocate(ctx, opts) {
   } = opts;
   let res;
   try {
-    const resp = await ctx.store.raw("allocate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: String(amount), currency, source,
-        principal: principal ? String(principal) : "",
-        source_ref: sourceRef || "",
-        pick_isin: pick || "",
-      }),
+    res = await ctx.store.ask("allocate", {
+      amount: String(amount), currency, source,
+      principal: principal ? String(principal) : "",
+      source_ref: sourceRef || "",
+      pick_isin: pick || "",
     });
-    if (!resp.ok) throw new Error(`${resp.status}: ${(await resp.text()).slice(0, 200)}`);
-    res = await resp.json();
   } catch (err) {
     ctx.toast(err.message || String(err), false);
     return false;
