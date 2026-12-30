@@ -435,10 +435,22 @@ func RequiredMonthlySleeves(sleeves []Sleeve, devalPct, goal float64, months int
 		}
 		return out
 	}
-	lo, hi := 0.0, goal // внесок goal/міс завідомо перевищує ціль
+	reaches := func(total float64) bool {
+		return ProjectSleeves(withContrib(total), devalPct, months).TodayUAH >= goal
+	}
+	// Цілої мети щомісяця досить завжди, крім дедлайну за місяць: внесок устигає
+	// знецінитись, і з порожнього портфеля треба трохи більше за саму мету. Без цього
+	// «скільки треба» давало 99,6 % мети й дату після дедлайну.
+	lo, hi := 0.0, goal
+	for k := 1.0; k <= 8; k *= 2 {
+		if reaches(goal * k) {
+			hi = goal * k
+			break
+		}
+	}
 	for i := 0; i < 60; i++ {
 		mid := (lo + hi) / 2
-		if ProjectSleeves(withContrib(mid), devalPct, months).TodayUAH < goal {
+		if !reaches(mid) {
 			lo = mid
 		} else {
 			hi = mid

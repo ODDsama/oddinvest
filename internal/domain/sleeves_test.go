@@ -148,6 +148,21 @@ func TestRequiredMonthlySleevesHitsGoal(t *testing.T) {
 	approx(t, "підібраний внесок виводить на ціль", got, goal, goal*0.001)
 }
 
+// Дедлайн за місяць і порожній портфель: внесок знецінюється, доки дійде до дедлайну,
+// тож треба трохи більше за саму мету. І планові витрати, що щомісяця беруть із
+// портфеля більше, ніж уся мета, теж доводиться перекрити.
+func TestRequiredMonthlySleevesBeyondGoal(t *testing.T) {
+	drain := uahSleeve(0, 0, 0, 1)
+	drain.ContribByMonth = []float64{-150_000}
+	for name, s := range map[string]Sleeve{"місяць до дедлайну": uahSleeve(0, 0, 0, 1), "плановий мінус": drain} {
+		need := RequiredMonthlySleeves([]Sleeve{s}, 5, 100_000, 1)
+		s.ContribUAH = need
+		approx(t, name, ProjectSleeves([]Sleeve{s}, 5, 1).TodayUAH, 100_000, 0.01)
+	}
+	// Недосяжне лишається самою метою, а не подвоюється без кінця.
+	approx(t, "рукавів немає", RequiredMonthlySleeves(nil, 5, 100_000, 1), 100_000, 0.01)
+}
+
 // ContribByMonth — окремий шар поверх ContribUAH, а не заміна: нульовий
 // (nil) вектор має лишати contribAt рівно таким, як був до фази «План».
 func TestContribByMonthIsAdditiveLayer(t *testing.T) {
