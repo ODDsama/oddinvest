@@ -358,6 +358,53 @@ func TestGoalTakeEverythingDoesNotAsk(t *testing.T) {
 	}
 }
 
+// Погашений вклад цілі перевклали в інший банк: гроші лежать у старому, і новий вклад їх
+// не бере. Питаємо, доки їх не зняли, — а про дрібний залишок ні.
+func TestGoalDepositMovedToOtherBankAsks(t *testing.T) {
+	dep := func(bank, sum, open, goal string) string {
+		return `{"bank":"` + bank + `","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"@200","goal_id":"` + goal + `"}`
+	}
+	const lying = "Погашене цілі «Човен» і далі лежить готівкою (Гамма): 951,00 ₴. Якщо це ті самі гроші"
+	for _, c := range []struct {
+		taken string // що вже зняли з Гамми
+		want  int
+		text  string
+		guardCase
+	}{
+		{"", 409, lying, guardCase{"інший банк", "POST", "term-deposits", dep("Бета", "951", "@0", "1")}},
+		{"", 409, lying, guardCase{"інший банк, разом із новими", "POST", "term-deposits", dep("Бета", "4000", "@0", "1")}},
+		{"", 201, "", guardCase{"згода", "POST", "term-deposits?confirm=1", dep("Бета", "951", "@0", "1")}},
+		{"", 201, "", guardCase{"той самий банк", "POST", "term-deposits", dep("гамма", "951", "@0", "1")}},
+		{"", 201, "", guardCase{"той самий банк і нові гроші", "POST", "term-deposits", dep("Гамма", "5000", "@0", "1")}},
+		{"", 201, "", guardCase{"відкритий до погашення", "POST", "term-deposits", dep("Бета", "951", "@-30", "1")}},
+		{"", 201, "", guardCase{"інша ціль", "POST", "term-deposits", dep("Бета", "951", "@0", "2")}},
+		{"", 201, "", guardCase{"значно більший", "POST", "term-deposits", dep("Бета", "9000", "@0", "1")}},
+		{"", 409, lying, guardCase{"поповнення", "POST", "term-deposits/2/topups", `{"date":"@0","amount":"951"}`}},
+		{"-951", 201, "", guardCase{"спершу зняли", "POST", "term-deposits", dep("Бета", "951", "@0", "1")}},
+		{"-900", 201, "", guardCase{"лишок", "POST", "term-deposits", dep("Бета", "900", "@0", "1")}},
+	} {
+		srv, st := testServer(t)
+		guardDirectory(t, st)
+		have := [][2]string{
+			{"goals", `{"name":"Човен","amount":"20000"}`}, {"goals", `{"name":"Авто","amount":"20000"}`},
+			{"term-deposits", `{"bank":"Гамма","principal":"951","rate_pct":"0","open_date":"@-100","maturity_date":"@-5","goal_id":"1"}`},
+			{"term-deposits", dep("Бета", "100", "@-60", "1")},
+		}
+		if c.taken != "" {
+			have = append(have, [2]string{"goal-ops", `{"goal_id":"1","date":"@0","amount":"` + c.taken + `","bank":"Гамма"}`})
+		}
+		for _, r := range have {
+			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code != http.StatusCreated {
+				t.Fatalf("%s: %d %s", r[0], code, text)
+			}
+		}
+		code, text, ask := guardReply(t, srv.URL, c.guardCase)
+		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
+
 // Погашення відмітили раніше за графік, гроші зняли, а потім позначку прибирають:
 // вклад знов живий, і знятого «не було звідки» взяти. Доки гроші на місці, питання
 // немає.

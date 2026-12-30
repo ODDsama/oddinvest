@@ -155,6 +155,8 @@ type GoalHeld struct {
 	ID   int64
 	Name string
 	Cash map[ReserveSpot]SpotCash
+	// Repaid — погашене, що ще лежить в установах (earmarkPools.repaid).
+	Repaid []state.RepaidCash
 }
 
 // held — готівка резерву (перша) й кожної цілі.
@@ -162,7 +164,7 @@ func (src *sources) held(today domain.Date) ([]GoalHeld, error) {
 	pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
 	out := []GoalHeld{{Cash: src.spotCash(pools, 0)}}
 	for _, g := range src.goals {
-		out = append(out, GoalHeld{ID: g.ID, Name: g.Name, Cash: src.spotCash(pools, g.ID)})
+		out = append(out, GoalHeld{ID: g.ID, Name: g.Name, Cash: src.spotCash(pools, g.ID), Repaid: pools.repaid(g.ID)})
 	}
 	return out, err
 }

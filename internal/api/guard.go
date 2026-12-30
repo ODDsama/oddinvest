@@ -254,6 +254,7 @@ func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []doma
 			short = totalDoubts(inOneCurrency(was[i].Cash, false, cur, rates), inOneCurrency(g.Cash, false, cur, rates), cashOf(g.Name))
 		}
 		out = append(append(out, short...), takenDoubts(g.Cash, g.Name)...)
+		out = append(out, movedDoubts(was[i], deps)...)
 	}
 	return out, nil
 }
@@ -290,6 +291,47 @@ func inOneCurrency(cash map[engine.ReserveSpot]engine.SpotCash, places bool, cur
 // попереднього і зняттям цих грошей, «бере» їх собі.
 func (s *Server) depositGoalDoubts(ctx context.Context, deps []domain.Deposit, cur string) (doubts, error) {
 	return s.goalDoubts(ctx, nil, deps, false, cur)
+}
+
+// movedDoubts — новий вклад цілі g чи поповнення, коли її погашене лежить в іншій
+// установі. Там воно й лишиться: погашене дістає лише вклад у тій самій
+// (engine/earmark_pool.go), — і перекладені в новий банк гроші порахувались би двічі.
+// Резерв це місце вибирає в полі «Гроші», а в цілі такого поля немає, тож питаємо.
+//
+// Менше пʼятої частини того, чого не взято тут, — не джерело вкладу, а залишок: тіло
+// переклали, зняли рухом, а відсотки лишили. Про такий не питаємо.
+func movedDoubts(g engine.GoalHeld, deps []domain.Deposit) doubts {
+	for _, d := range deps {
+		if d.GoalID != g.ID {
+			continue
+		}
+		cost, on := int64(0), d.OpenDate
+		if d.ID == newRecord {
+			cost = d.Principal
+		}
+		for _, t := range d.Topups {
+			if t.ID == newRecord {
+				cost, on = t.Amount, t.Date
+			}
+		}
+		var lying int64
+		var out doubts
+		for _, r := range g.Repaid {
+			switch {
+			case r.Currency != d.Currency || domain.Date(r.Since).After(on):
+			case r.Bank == d.Bank:
+				cost -= r.Amount.Minor()
+			default:
+				lying += r.Amount.Minor()
+				out = append(out, fmt.Sprintf("Погашене цілі «%s» і далі лежить готівкою (%s): %s. Якщо це ті самі гроші, після запису зніми їх звідти рухом цілі, інакше вони порахуються двічі.",
+					g.Name, spotName(r.Bank, ""), engine.MoneyText(money.New(r.Amount.Minor(), r.Currency))))
+			}
+		}
+		if cost > 0 && lying*5 >= cost {
+			return out
+		}
+	}
+	return nil
 }
 
 // askNav — ЧВОПА, що більш ніж у півтора раза розходиться з обома найближчими за

@@ -754,7 +754,8 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			// Папір пул теж бере, але лише в резерв: у цілей паперів немає.
 			orBond, elsewhere := " чи купи там папір у резерв", " Для іншої установи вибери їх у полі «Гроші»."
 			if k.goal != 0 {
-				whose, orBond, elsewhere = "цілі «"+goalName[k.goal]+"»", "", ""
+				whose, orBond = "цілі «"+goalName[k.goal]+"»", ""
+				elsewhere = " Відкриєш в іншій — після запису зніми ці гроші з цілі тут, інакше вони порахуються двічі."
 				id = fmt.Sprintf("earmark-matured:goal-%d:%s:%s", k.goal, k.bank, k.cur)
 				ref = fmt.Sprintf("goal:%d:%s:%s", k.goal, k.cur, k.bank)
 			}
