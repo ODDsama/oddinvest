@@ -21,6 +21,8 @@
 package engine
 
 import (
+	"slices"
+
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -140,6 +142,15 @@ func (l CashLog) Ends(from, to domain.Date, now *state.Doc) (was, is Stand, ok b
 		return was, StandOf(l.today, now), true
 	}
 	return was, standOn(l.src, l.items, to, to), true
+}
+
+// Unpriced — чому кінців немає, хоч гроші рухались: куплено лише папір, якого ще немає
+// в довіднику НБУ. Ні номіналу, ні виплат його застосунок не знає, тож у капіталі його
+// не видно, — але сказати «ще нічого не було» поруч із «Куплено 10 000 ₴» неправда.
+func (l CashLog) Unpriced(from, to domain.Date) bool {
+	_, _, ok := l.Ends(from, to, nil)
+	return !ok && !from.After(l.today) &&
+		slices.ContainsFunc(l.Events, func(e FlowEvent) bool { return !e.Date.After(to) })
 }
 
 // buildCapitalDelta — рух капіталу за 30 днів. nil — записів у портфелі ще немає.

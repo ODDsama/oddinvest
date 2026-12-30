@@ -173,6 +173,9 @@ type periodResp struct {
 	Decisions     periodDecisions  `json:"decisions"`
 }
 
+// unpricedNote — замість «ще нічого не було» (engine.CashLog.Unpriced).
+const unpricedNote = "вартість поки невідома: купленого паперу ще немає в довіднику НБУ"
+
 // idleInputs — надходження доходу й покупки проміжку для «доходу без діла»: одне
 // правило на «Місяць» і «Рік».
 //
@@ -259,6 +262,9 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 		out.Structure = periodStructureOf(was, is)
 	} else {
 		out.StructureNote = "у цьому місяці в портфелі ще нічого не було"
+		if log.Unpriced(from, to) {
+			out.StructureNote = unpricedNote
+		}
 	}
 	out.Need, out.NeedNote = periodNeedOf(log.MeasureByMonth(snaps), month, sum)
 

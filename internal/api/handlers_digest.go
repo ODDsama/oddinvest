@@ -95,6 +95,9 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	was, is, ok := log.Ends(first, today, doc)
 	if !ok {
 		out.Why = "у портфелі ще нічого немає, тож порівнювати нема чого"
+		if log.Unpriced(first, today) {
+			out.Why = unpricedNote
+		}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}

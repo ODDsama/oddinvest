@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -251,6 +252,30 @@ func TestPeriodBeforeFirstRecord(t *testing.T) {
 	}
 	if july.Money.ContribUAH.Major() != 10_000 {
 		t.Errorf("гроші липня: %+v", july.Money)
+	}
+}
+
+// Папір, якого ще немає в довіднику НБУ, у капіталі не стоїть, бо його вартість
+// невідома, — але куплений він справді, і «ще нічого не було» поруч із «Куплено
+// 10 000 ₴» було б неправдою. До купівлі ж не було справді нічого.
+func TestUnpricedPaperIsNotNothing(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	if _, err := st.AddLot(t.Context(), domain.Lot{ISIN: "UA4000999991", Qty: 10,
+		PricePerBond: money.New(1000_00, money.UAH), BuyDate: today}); err != nil {
+		t.Fatal(err)
+	}
+	got := periodOf(t, srv.URL, string(today)[:7])
+	if got.Money.PurchaseUAH.Major() != 10_000 || got.StructureNote != unpricedNote {
+		t.Errorf("куплено %v, а про вартість сказано %q", got.Money.PurchaseUAH, got.StructureNote)
+	}
+	if d := getDigest(t, srv.URL+"/api/digest?window=1"); d.Why != unpricedNote {
+		t.Errorf("«Що змінилось» каже %q", d.Why)
+	}
+	for _, m := range []domain.Date{today.AddMonths(-2), today.AddMonths(2)} {
+		if note := periodOf(t, srv.URL, string(m)[:7]).StructureNote; !strings.Contains(note, "нічого не було") {
+			t.Errorf("%s: %q", m[:7], note)
+		}
 	}
 }
 
