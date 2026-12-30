@@ -98,7 +98,10 @@ const afterDeval = (basis) => [basis, currency() === BOOK ? "" : "після з�
 
 /** Подробиці під таблицею позицій: склад дохідності по видах, розріз по
  *  валютах і два числа про самі папери. Порожньо, коли розкладати нема чого.
- */
+ *
+ *  ПЛИТОК «ВКЛАДИ», «РЕЗЕРВ» І «ФОНДИ» ТУТ НЕМАЄ: кожна друкувала вдруге
+ *  рядок, що стоїть поруч — у складі дохідності або в самій таблиці
+ *  позицій. */
 export function yieldDetailsHTML(ctx) {
   const s = ctx.summary || {};
   const body = yieldMixHTML(s) + currencyTilesHTML(s);
@@ -133,11 +136,14 @@ export function yieldDetailsHTML(ctx) {
  *  state/capital.go. */
 function yieldMixHTML(s) {
   const real = s.kind_yield_real_pct || {}, nom = s.kind_yield_pct || {};
+  // Звідки взялось число виду. Обіцяне й виміряне сусідні рядки інакше не
+  // розрізняють.
+  const note = { bonds: ["до погашення"], funds: [s.funds_yield_basis, splitNote(s.funds_yield_split)] };
   const rows = [];
   for (const k of ["bonds", "funds", "deposits", "npf"]) {
     const money = kindMoneyUAH(s, k) || 0;
     if (!money) continue;
-    rows.push({ id: k, name: KIND_GROUP[k], money, real: real[k], nominal: nom[k] });
+    rows.push({ id: k, name: KIND_GROUP[k], money, real: real[k], nominal: nom[k], note: note[k] });
   }
   // Те, що поза числом, — окремими рядками й останніми: спершу те, що
   // працює, потім ціна спокою.
@@ -172,7 +178,7 @@ function yieldMixHTML(s) {
       { key: "yield", label: "Дохідність", num: true,
         cell: (r) => (r.idle || r.real == null
           ? `<span class="muted">—</span>`
-          : yieldPair(r.real, r.nominal)) },
+          : yieldPair(r.real, r.nominal, (r.note || [])[0]) + ((r.note || [])[1] || "")) },
     ],
     rows,
     caption: "Склад дохідності: вид, гроші, частка капіталу, дохідність",
@@ -185,14 +191,14 @@ function yieldMixHTML(s) {
       ${realPct(sp.promised_real_pct)}: дохідність паперу до погашення й ставка вкладу відомі наперед.</div>` : ""}</div>`;
 }
 
-/** Рядок «зароблено X з N ₴ · обіцяно Y з M ₴» у плитці фондів.
+/** Рядок «зароблено X з N ₴ · обіцяно Y з M ₴» під дохідністю фондів.
  *
  *  Слова навмисно прості. Підпис «різні основи» поруч правильний і
  *  незрозумілий саме тому, що написаний мовою моделі: власник питав «чому
  *  тут так мало», дивлячись на 5.1%, і відповіді на екрані не було. Тепер
  *  видно, що 1.7% з тих грошей зароблено, а 14.2% лише обіцяно.
  *
- *  Відсотки тут РЕАЛЬНІ — ті самі, що дрібне число плитки, а не
+ *  Відсотки тут РЕАЛЬНІ — ті самі, що дрібне число над рядком, а не
  *  номінальне головне. Порожньо, коли розкладати нема чого: бекенд віддає
  *  split лише за наявності обох половин. */
 function splitNote(sp) {
@@ -207,7 +213,7 @@ function splitNote(sp) {
  *  ВАЛЮТНІ ПЛИТКИ ХОВАЮТЬСЯ, КОЛИ ВАЛЮТА ОДНА: тоді зведене число й валютне —
  *  ОДНЕ Й ТЕ САМЕ, бо згортати нема чого. Спіймано вживу на гривневому
  *  портфелі, де «Результат 63,28 ₴» і «Результат ₴ 63,28 ₴» стояли поруч двома
- *  плитками. Коли
+ *  плитками; «ОВДП ₴» так само повторювала б рядок ОВДП таблиці вище. Коли
  *  зведеного немає (курсу на дату якогось руху не знайшлось), валютний
  *  результат лишається: краще розріз, ніж порожньо. */
 function currencyTilesHTML(s) {
@@ -215,12 +221,8 @@ function currencyTilesHTML(s) {
   const xr = s.xirr || {}, rz = s.realized || {};
   const curs = Object.keys(py), done = Object.keys(rz);
   const tiles = [
-    ...curs.map((c) => tile(`ОВДП ${curSym(c)}`, pct(py[c]),
-      yieldNote(pyReal[c], py[c], c === BOOK
-        ? afterDeval("до погашення, від сплаченої ціни") : "до погашення, від сплаченої ціни"))),
-    s.funds_yield_pct > 0 && tile("Фонди", pct(s.funds_yield_pct),
-      `${yieldNote(s.funds_yield_real_pct, s.funds_yield_pct, afterDeval(s.funds_yield_basis))}
-       ${splitNote(s.funds_yield_split)}`),
+    ...(curs.length > 1 ? curs : []).map((c) => tile(`ОВДП ${curSym(c)}`, pct(py[c]),
+      yieldNote(pyReal[c], py[c], c === BOOK ? afterDeval("") : ""))),
     ...(!s.total_return || done.length > 1 ? done : []).map((c) => {
       const r = rz[c];
       return xr[c] != null
@@ -233,10 +235,6 @@ function currencyTilesHTML(s) {
              ${r.min_days} днів у середньому — зараз ${r.money_days}</div>`);
     }),
     s.nominal_uah_eq > 0 && tile("Номінал паперів", fmtUAH(s.nominal_uah_eq)),
-    s.deposits_uah > 0 && tile("Вклади", fmtUAH(s.deposits_uah),
-      `<div class="sub">тіло діючих вкладів разом із нарахованими відсотками</div>`),
-    s.reserve_uah > 0 && tile(`Резерв ${infoBtn("reserve")}`, fmtUAH(s.reserve_uah),
-      `<div class="sub">не працює навмисно — саме тому доступний миттєво</div>`),
     s.accrued_uah > 0 && tile("Накопичений купон", fmtUAH(s.accrued_uah),
       `<div class="sub-xs">зароблено, ще не виплачено</div>`),
   ].filter(Boolean);

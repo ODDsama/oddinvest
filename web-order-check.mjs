@@ -3,9 +3,10 @@
 //
 // «Позиції» починались із дванадцяти плиток, і таблиця стояла на третьому екрані
 // телефона. Порядок карток — це порядок рядків у шаблоні, жодна інша перевірка
-// його не бачить, і повернутись назад він може однією правкою.
+// його не бачить, і повернутись назад він може однією правкою. Поруч — друге, що псується так само тихо: те саме число двічі
+// на одній сторінці.
 //
-// Дані вигадані. Файл
+// Дані вигадані, і всі суми різні навмисно: повтор тоді — справді повтор. Файл
 // лежить у корені репозиторію, а не поруч із модулями, з тієї ж причини, що й
 // css-tokens-check.mjs: internal/api/web цілком вшивається в бінарник
 // директивою `//go:embed web`.
@@ -22,6 +23,12 @@ function inOrder(what, html, marks) {
   if (at.some((x, i) => x < 0 || (i && x < at[i - 1]))) {
     bad.push(`${what}: порядок ${marks.map((m, i) => `${m} ${at[i]}`).join(" · ")}`);
   }
+}
+/** Суми й відсотки, надруковані на сторінці двічі. */
+function once(what, text) {
+  const all = text.match(/\d[\d ]*(,\d+)?(?= ?[₴$€%])/g) || [];
+  const twice = [...new Set(all.filter((x, i) => all.indexOf(x) !== i))];
+  if (twice.length) bad.push(`${what}: те саме число двічі — ${twice.join("; ")}`);
 }
 const has = (what, text, want) => { if (!text.includes(want)) bad.push(`${what}: немає «${want}»`); };
 
@@ -64,7 +71,9 @@ if (tiles(page.slice(0, table(page))) !== 3) bad.push(`«Позиції»: на�
 if (!/<details class="disclosure" data-fold="yield-more">/.test(page)) bad.push("«Позиції»: подробиці про дохідність розгорнуті");
 // Таблиця позицій — свої числа, тож лишаємо те, що довкола неї.
 const around = textOf(page.slice(0, table(page)) + page.slice(page.indexOf('data-fold="yield-more"')));
+once("«Позиції»", around);
 has("«Позиції»", around, "з них 4 200,00 ₴ у фондах");
+has("склад дохідності", around, "дивіденди + зміна ціни");
 
 // Дві валюти — тоді розріз по них уже не повтор.
 const two = textOf(await positionsPage({ ...summary, portfolio_yield: { UAH: 16.7, USD: 4.4 }, portfolio_yield_real: { UAH: 10.2, USD: 4.4 },
