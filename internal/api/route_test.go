@@ -90,6 +90,66 @@ func TestRouteEndpointSeesScheduledCoupon(t *testing.T) {
 	}
 }
 
+// Фонд, у який через півтора місяця вже не зайти, маршрут купує лише доти: поради
+// він бере сьогоднішні, а ноги розписує на рік.
+func TestRouteStopsBuyingClosedFund(t *testing.T) {
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	edge := string(today.AddDays(45))
+	for name, set := range map[string]func(*store.Fund){
+		"вікно купівлі": func(f *store.Fund) { f.BuyUntil = edge },
+		"закриття":      func(f *store.Fund) { f.CloseDate = edge },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, st := testServer(t)
+			seed(t, st)
+			if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today.AddDays(-30), Fund: "MilTech",
+				Kind: domain.FundBuy, Qty: 5, Amount: 500_000, Currency: money.UAH, Broker: "inzhur"}); err != nil {
+				t.Fatal(err)
+			}
+			funds, err := st.ListFunds(ctx)
+			if err != nil || len(funds) != 1 {
+				t.Fatalf("довідник фондів: %v %+v", err, funds)
+			}
+			f := funds[0]
+			f.Kind, f.ExpectedYieldBP, f.ExpectedYieldCur = store.FundAccumulating, 2500, money.UAH
+			set(&f)
+			if err := st.RenameFund(ctx, f.ID, f); err != nil {
+				t.Fatal(err)
+			}
+			for path, body := range map[string]string{
+				"PUT /api/settings":    `{"target_funds_pct":"100"}`,
+				"POST /api/plan/flows": `{"name":"Зарплата","kind":"income","amount":"5000","currency":"UAH","cadence":"month","from_date":"` + string(today) + `","invest_pct":"100"}`,
+			} {
+				method, url, _ := strings.Cut(path, " ")
+				if resp, out := do(t, method, srv.URL+url, body); resp.StatusCode >= 300 {
+					t.Fatalf("%s: %d %s", path, resp.StatusCode, out)
+				}
+			}
+			_, body := do(t, "GET", srv.URL+"/api/route", "")
+			var got engine.RouteDoc
+			if err := json.Unmarshal([]byte(body), &got); err != nil {
+				t.Fatalf("маршрут не розбирається: %v — %s", err, body)
+			}
+			before, after := 0, 0
+			for _, leg := range got.Legs {
+				for _, l := range leg.Lines {
+					switch {
+					case l.Kind != "fund":
+					case leg.Date <= edge:
+						before++
+					default:
+						after++
+					}
+				}
+			}
+			if before == 0 || after != 0 {
+				t.Errorf("купівель до %s — %d, після — %d; чекали хоч одну й жодної: %s", edge, before, after, body)
+			}
+		})
+	}
+}
+
 // У валюті звітності нога перекладається ЦІЛКОМ — разом із розкладкою,
 // вкладеною в неї без імені (allocPlan).
 //

@@ -138,6 +138,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -878,7 +879,13 @@ func buildRoute(doc *state.Doc, sug []suggestion, inc incomeAhead,
 		// («ця зарплата не в пенсійний») ділиться не краще за грошовий, а
 		// ділити його більше й не треба — нога стала одним потоком. Довід
 		// цілком — при evEligible вище.
-		plan := AllocatePlan(carry.doc(carryInUAH), sug, rates,
+		//
+		// Поради сьогоднішні, а гроші прийдуть потім: фонд до того дня може
+		// вже закритись.
+		open := slices.DeleteFunc(slices.Clone(sug), func(x suggestion) bool {
+			return fundClosed(x.buyUntil, x.closeDate, ev.Date)
+		})
+		plan := AllocatePlan(carry.doc(carryInUAH), open, rates,
 			ToMoneyJSON(money.New(pot.minor, cur)), potUAH,
 			AllocAllow{
 				ReserveUAH: float64(pot.eligible) / 100 * rate,

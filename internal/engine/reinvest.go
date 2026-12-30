@@ -101,6 +101,9 @@ type suggestion struct {
 	// depositRef — «deposit:<id>» вкладу, який радять поповнити. Порожньо в
 	// поради відкрити НОВИЙ: вид у них один, а дії різні.
 	depositRef string
+	// buyUntil, closeDate — фонд: коли зачиняється вікно купівлі й коли
+	// закриється він сам (fundClosed).
+	buyUntil, closeDate string
 	// stale — папір без розміщення за відоме вікно. Це твердження про
 	// НАШУ ВПЕВНЕНІСТЬ, а не про якість паперу: ціна в цьому рядку
 	// рахується як «номінал + НКД», тобто за первинним розміщенням, і
@@ -456,6 +459,12 @@ func lessSuggestion(a, b suggestion, rank string) bool {
 	return a.ISIN < b.ISIN
 }
 
+// fundClosed — чи дня on у фонд уже не зайти. Закритий сам — так само, хоч би
+// вікно купівлі й не вказали: дати вводять руками й кожну окремо.
+func fundClosed(buyUntil, closeDate string, on domain.Date) bool {
+	return buyUntil != "" && buyUntil < string(on) || closeDate != "" && closeDate <= string(on)
+}
+
 // ReinvestSuggestions — ранжовані поради за готовим документом стану.
 //
 // Документ приймається АРГУМЕНТОМ, а не будується всередині: тут його вже
@@ -772,12 +781,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		// Inzhur MilTech приймає гроші до 31.12.2026 і після цього не
 		// приймає нікого; порада купити його в 2027-му — це порада
 		// зробити неможливе.
-		if f.BuyUntil != "" && f.BuyUntil < string(today) {
-			continue
-		}
-		// Закритий фонд — так само, хоч би вікно купівлі й не вказали: дати
-		// вводять руками й кожну окремо.
-		if f.CloseDate != "" && f.CloseDate <= string(today) {
+		if fundClosed(f.BuyUntil, f.CloseDate, today) {
 			continue
 		}
 		// Обіцянка йде в порівняння НЕТТО, як і ставка вкладу поруч.
@@ -843,6 +847,8 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 			YieldBasis: basis,
 			RateParts:  rc.Breakdown(gross/100, nominal/100, yc, basis),
 			Reason:     strings.Join(parts, "; "),
+			buyUntil:   f.BuyUntil,
+			closeDate:  f.CloseDate,
 			def:        target[c] - cur[c],
 			kindDef:    kindDef["funds"],
 			overLimit:  note != "",
