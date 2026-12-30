@@ -277,6 +277,69 @@ func TestTodayUsesNewestRateEverywhere(t *testing.T) {
 	same("податкова база — курс дня події", tax.GrossUAH, 4_200)
 }
 
+// Гривневий і доларовий фонди поруч. Суми рядків фонду — завжди грн-екв., але
+// позначені були валютою сертифіката: спільна собівартість складала «гривню з
+// доларом» і валила документ, а в доларовій звітності гривнева сума доларового
+// фонду показувалась доларами без перерахунку.
+func TestFundsInTwoCurrencies(t *testing.T) {
+	srv, st := testServer(t)
+	ctx := context.Background()
+	today := domain.NewDate(time.Now())
+	ago := today.AddDays(-60)
+	for _, on := range []domain.Date{ago, today} {
+		if err := st.SaveRate(ctx, "USD", 400000, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fundOp(t, st, ago, domain.FundBuy, 10_000_00)
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: ago, Fund: "Долар",
+		Kind: domain.FundBuy, Qty: 100, Amount: 500_00, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today, Fund: "Долар",
+		Kind: domain.FundDividend, Amount: 20_00, Tax: 2_00, Currency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	for report, rate := range map[string]float64{"UAH": 1, "USD": 40} {
+		if err := st.SetSetting(ctx, engine.ReportCurrencyKey, report); err != nil {
+			t.Fatal(err)
+		}
+		_, body := do(t, "GET", srv.URL+"/api/summary", "")
+		var doc struct {
+			Funds     float64 `json:"funds_uah"`
+			FundsCost float64 `json:"funds_cost_uah"`
+			Rows      []struct {
+				Fund        string  `json:"fund"`
+				CostBasis   float64 `json:"cost_basis"`
+				MarketValue float64 `json:"market_value"`
+				Dividends   float64 `json:"dividends_net"`
+				Tax         float64 `json:"dividends_tax"`
+			} `json:"funds"`
+		}
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatalf("%s: %v: %s", report, err, body)
+		}
+		if want := 30_000 / rate; math.Abs(doc.FundsCost-want) > 0.01 || math.Abs(doc.Funds-want) > 0.01 {
+			t.Errorf("%s: фонди %.2f, собівартість %.2f, а не %.2f", report, doc.Funds, doc.FundsCost, want)
+		}
+		for _, r := range doc.Rows {
+			want, paid, tax := 10_000/rate, 0.0, 0.0
+			if r.Fund == "Долар" {
+				want, paid, tax = 20_000/rate, 720/rate, 80/rate
+			}
+			if math.Abs(r.Dividends-paid) > 0.01 || math.Abs(r.Tax-tax) > 0.01 {
+				t.Errorf("%s, %s: дивідендів %.2f, податку %.2f, а не %.2f і %.2f", report, r.Fund, r.Dividends, r.Tax, paid, tax)
+			}
+			if math.Abs(r.CostBasis-want) > 0.01 || math.Abs(r.MarketValue-want) > 0.01 {
+				t.Errorf("%s, %s: %.2f / %.2f, а не %.2f", report, r.Fund, r.CostBasis, r.MarketValue, want)
+			}
+		}
+		if len(doc.Rows) != 2 {
+			t.Errorf("%s: рядків фондів %d, а не 2", report, len(doc.Rows))
+		}
+	}
+}
+
 // Попросили долар, а курсу ще немає: гривня і примітка, а не 500 і не нулі.
 func TestSummaryFallsBackWithoutRate(t *testing.T) {
 	srv, st := testServer(t)
