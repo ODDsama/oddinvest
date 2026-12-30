@@ -31,7 +31,7 @@ import { tile } from "../components.js";
 import { onSubmit } from "../forms.js";
 import { infoBtn } from "../info.js";
 import { opsGrid } from "../grid.js";
-import { strategyCardHTML, wireStrategy, RANKS, RESERVE_FROM } from "./strategy.js";
+import { strategyStateHTML, strategySetsHTML, wireStrategy, RANKS, RESERVE_FROM } from "./strategy.js";
 import { sensitivityHTML } from "./forecast.js";
 import { milestonesEditHTML, wireMilestones } from "./capital-milestones.js";
 import { wireDisclosures } from "../disclosure.js";
@@ -426,18 +426,23 @@ function rateAssumptionsCard(s) {
   </div>`;
 }
 
-/** Стратегія: набір, мета капіталу з проміжними цілями, частки й межі — усе, що каже, яким
- *  має бути портфель. */
+/** Стратегія: мета капіталу з проміжними цілями, частки й межі — усе, що каже, яким
+ *  має бути портфель. Який набір стоїть, сказано одним рядком угорі, а самі
+ *  набори з анкетою згорнуті внизу (довід — при strategySetsHTML). */
 export async function strategy(ctx, main) {
   const [s, milestones] = await Promise.all([
     ctx.api("GET", "settings"), ctx.api("GET", "capital-milestones"),
   ]);
-  main.innerHTML = `${strategyCardHTML(ctx, s)}${goalCard(s)}${milestonesEditHTML(ctx, milestones)}${sharesCard(s)}${limitsCard(s)}`;
+  // Нуль — теж не частка: «тільки в доларі» ставить ціль євро нулем.
+  const fresh = !SPEC.shares.some(({ key }) => s[key] && Number(s[key]) !== 0);
+  main.innerHTML = `${strategyStateHTML(ctx, s, fresh)}${goalCard(s)}${milestonesEditHTML(ctx, milestones)}${
+    sharesCard(s)}${limitsCard(s)}${strategySetsHTML(ctx, s, fresh)}`;
   wireStrategy(ctx, main, s);
   onSubmit(ctx, main.querySelector("#goalForm"), settingsPut(SPEC.goal));
   wireMilestones(ctx, main, milestones);
   onSubmit(ctx, main.querySelector("#sharesForm"), settingsPut(SPEC.shares));
   onSubmit(ctx, main.querySelector("#limitsForm"), settingsPut(SPEC.limits));
+  wireDisclosures(main);
 }
 
 /** З чого складається ціль резерву — числами з документа стану.

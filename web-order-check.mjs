@@ -1,9 +1,10 @@
 // Чи стоїть на сторінці першим те, заради чого її відкрили. Тільки для CI й
 // `make ui`.
 //
-// «Позиції» починались із дванадцяти плиток, і таблиця стояла на третьому екрані
-// телефона. Порядок карток — це порядок рядків у шаблоні, жодна інша перевірка
-// його не бачить, і повернутись назад він може однією правкою. Поруч — друге, що псується так само тихо: те саме число двічі
+// «Позиції» починались із дванадцяти плиток, а «Стратегія» — з анкети: таблиця
+// й частки були на третьому екрані телефона. Порядок карток — це порядок рядків
+// у шаблоні, жодна інша перевірка його не бачить, і повернутись назад він може
+// однією правкою. Поруч — друге, що псується так само тихо: те саме число двічі
 // на одній сторінці.
 //
 // Дані вигадані, і всі суми різні навмисно: повтор тоді — справді повтор. Файл
@@ -11,6 +12,7 @@
 // css-tokens-check.mjs: internal/api/web цілком вшивається в бінарник
 // директивою `//go:embed web`.
 
+import { strategy } from "./internal/api/web/js/views/policy-view.js";
 import { positions } from "./internal/api/web/js/views/portfolio-view.js";
 
 const bad = [];
@@ -31,6 +33,7 @@ function once(what, text) {
   if (twice.length) bad.push(`${what}: те саме число двічі — ${twice.join("; ")}`);
 }
 const has = (what, text, want) => { if (!text.includes(want)) bad.push(`${what}: немає «${want}»`); };
+const not = (what, text, no) => { if (text.includes(no)) bad.push(`${what}: є «${no}»`); };
 
 // --- «Позиції» ---
 
@@ -83,6 +86,49 @@ for (const want of ["ОВДП ₴ 16,7%", "ОВДП $ 4,4%", "XIRR ₴ i 12,35%"
 // Порожній портфель: над «Тут ще порожньо» стояв ряд нулів.
 const none = await positionsPage({ capital_uah: 0, invested_uah: 0, nominal_uah_eq: 0, accrued_uah: 0 }, { positions: [], lots: [], sales: [], deposits: [] });
 if (tiles(none) || none.includes("yield-more")) bad.push("«Позиції» без жодного запису показують нулі");
+
+// --- «Стратегія» ---
+
+async function strategyPage(settings, s = {}) {
+  const main = fakeMain();
+  await strategy({ summary: s, api: async (_, path) => (path === "settings" ? settings : []) }, main);
+  return main.innerHTML;
+}
+// Рівно набір «Спершу резерв» із невеликою часткою НПФ.
+const CUSHION = {
+  usd_target_share_pct: "20", eur_target_share_pct: "", target_bonds_pct: "85", target_funds_pct: "10",
+  target_deposits_pct: "", target_npf_pct: "5", limit_isin_pct: "25", limit_broker_pct: "50", limit_year_pct: "40",
+  reserve_target_months: "6", reserve_fill_share_pct: "40", reserve_liquid_months: "", reserve_max_term_months: "",
+  reserve_fill_from: "any", reinvest_rank: "plan",
+};
+const state = {
+  usd_share_pct: 38.6, eur_share_pct: 5.8, npf: [],
+  funds: [{ fund: "Фонд А", qty: 5, market_value: 100 }, { fund: "Фонд Б", qty: 0, close_date: "2029-07-26" }],
+  concentration: [
+    { dimension: "year", key: "2027", share_pct: 48.02, limit_pct: 40, over_uah: 339 },
+    { dimension: "isin", key: "UA4000000001", label: "Середньострокові", share_pct: 31.4, limit_pct: 25, over_uah: 90 },
+    { dimension: "isin", key: "fund:Фонд А", label: "Фонд А", share_pct: 27.5, limit_pct: 25, over_uah: 20 },
+    { dimension: "broker", key: "nord", share_pct: 44.4, limit_pct: 50 }],
+};
+const full = await strategyPage(CUSHION, state);
+inOrder("«Стратегія»", full, ["Зараз стоїть", 'id="goalForm"', 'id="milestoneForm"', 'id="sharesForm"', 'id="limitsForm"',
+  "Підібрати готовий набір", "data-answer=", "data-compare", "data-preset="]);
+if (!/<details class="disclosure" data-fold="strategy-sets">/.test(full)) bad.push("«Стратегія»: анкета розгорнута, хоч частки задано");
+const said = textOf(full);
+has("рядок стану", said, "Зараз стоїть «Спершу резерв» з невеликою часткою НПФ");
+has("рядок стану", said, "Питання про замок до 50 років лишилось без відповіді");
+// Порожній портфель приходить саме по набір: секція відкрита, і памʼять про неї
+// окрема — інакше застосований набір лишив би її розгорнутою.
+const fresh = await strategyPage({ usd_target_share_pct: "", eur_target_share_pct: "0" });
+if (!/<details class="disclosure" data-fold="strategy-first" open>/.test(fresh)) bad.push("«Стратегія» без часток: анкета згорнута");
+has("без часток", textOf(fresh), "Часток ще не задано");
+// Набір, узятий під збір резерву, сам каже, що своє зробив.
+const over = { ...CUSHION, target_bonds_pct: "90", target_npf_pct: "" };
+const spent = textOf(await strategyPage(over, { reserve: { uah: 9100, target_uah: 9000 } }));
+has("резерв зібрано", spent, "Набір «Спершу резерв» своє відпрацював Резерв зібрано: 9 100,00 ₴ при цілі 9 000,00 ₴.");
+not("резерв зібрано", spent, "Зараз стоїть");
+has("набір стоїть", textOf(await strategyPage(over)), "Зараз стоїть «Спершу резерв» Усі пʼятнадцять налаштувань такі, як у наборі.");
+has("свої числа", textOf(await strategyPage({ ...CUSHION, target_funds_pct: "11" })), "Налаштування свої — з готовим набором не збігаються");
 
 if (bad.length) console.log(`ПОРЯДОК НА СТОРІНКАХ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
