@@ -15,6 +15,7 @@ import {
 } from "../fields.js";
 import { refSelect } from "../refs.js";
 import { opsGrid } from "../grid.js";
+import { disclosure } from "../disclosure.js";
 import { contribTriad, needLine } from "../contrib.js";
 
 // ---------- дії: список ----------
@@ -64,6 +65,10 @@ export function planActionsListHTML(actions) {
 // Дві форми, а не одна з перемикачем: set_shares і lock не мають
 // спільного поля, крім дати, і об'єднана форма лише ховала б, які поля
 // стосуються якого типу.
+//
+// Обидві згорнуті: рішень на дату буває кілька на рік, а одинадцять порожніх
+// полів унизу «Що заходить» стояли щоразу, коли сюди приходять відмітити
+// зарплату.
 
 // Підказка під полем частки: скільки її В КАПІТАЛІ зараз і яка ціль.
 // Доти частка заводилась наосліп — сторінка знала обидва числа й мовчала.
@@ -94,10 +99,10 @@ function sharesFields(ctx, values = null) {
 }
 
 export function planSetSharesFormHTML(ctx) {
-  return formHTML({
+  return disclosure("planShares", "Змінити валютні частки з дати", formHTML({
     id: "planSetSharesForm", submit: "Змінити частки",
     fields: [sharesFields(ctx)],
-  });
+  }));
 }
 
 function lockFields(values = null) {
@@ -122,10 +127,10 @@ function lockFields(values = null) {
 // правки їй нема з чого рахуватись (стрічка туди не передається), а
 // порожній рядок під полями читався б як «даних немає».
 export function planLockFormHTML() {
-  return formHTML({
+  return disclosure("planLock", "Замкнути суму під ставку", formHTML({
     id: "planLockForm", submit: "Замкнути", fields: [lockFields()],
     extra: `<div class="sub-xs" data-lockhint></div>`,
-  });
+  }));
 }
 
 // ---------- капітал на дату ----------
