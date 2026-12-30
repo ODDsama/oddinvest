@@ -258,7 +258,7 @@ function writeHTML(ctx, spec, d) {
   }
   if (spec.kind === "deposit") {
     return `<div class="card"><h3>Відкрити вклад</h3>${depositFormHTML(ctx)}
-      <div class="sub">Поповнення й дострокове закриття — у розкритті позиції на кроці 2.</div></div>`;
+      <div class="sub">Поповнення й дострокове закриття — у розкритті вкладу на вкладці «Що маю».</div></div>`;
   }
   if (spec.kind === "npf") {
     // Форма НПФ не своя: внесок мусить цілитись у конкретний рахунок, тож

@@ -115,7 +115,7 @@ function promiseVsFactHTML(row) {
   if (!row.nav_return_pct) {
     return `<div class="sub">Обіцяно фондом: <b>${promise}</b>.
       Виміряти ще нема по чому — потрібні дві точки ЧВОПА щонайменше за пів року.
-      Доти в дохідності стоїть саме обіцянка, і <code>yield_basis</code> це називає.</div>`;
+      Доти в дохідності стоїть саме обіцянка.</div>`;
   }
   const diff = row.expected_pct ? row.nav_return_pct - row.expected_pct : 0;
   const tone = diff >= 0 ? "t-ok" : "t-danger";
