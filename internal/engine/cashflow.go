@@ -24,9 +24,13 @@ import (
 type FlowEvent struct {
 	Date domain.Date
 	Kind string // income | purchase | moved | outside
-	// Amount — мінорні одиниці валюти звітності курсом дня Date (dayRates).
-	Amount int64
-	Label  string
+	// Amount — мінорні одиниці валюти звітності курсом дня Date (dayRates);
+	// Native — той самий рух у своїй валюті. Друге читає «Курс» дайджесту:
+	// скільки внесене подорожчало відтоді.
+	Amount   int64
+	Native   int64
+	Currency string
+	Label    string
 	// Principal — цей «дохід» є поверненням ТІЛА: погашення ОВДП або
 	// тіло вкладу. Для звіту це той самий рух, що й купон, але заробітком
 	// воно не є: гроші повернулись, а не прибули.
@@ -76,7 +80,8 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	}
 	var out []FlowEvent
 	add := func(ev FlowEvent, minor int64, cur string) {
-		if ev.Amount = src.day.conv(minor, cur, ev.Date); ev.Amount != 0 {
+		ev.Amount, ev.Native, ev.Currency = src.day.conv(minor, cur, ev.Date), minor, cur
+		if ev.Amount != 0 {
 			out = append(out, ev)
 		}
 	}

@@ -201,6 +201,19 @@ func (d dayRates) rate(cur string, on domain.Date) float64 {
 	return b.quotes[0].V
 }
 
+// knows — чи є курс на цей день справді, а не лише пізніший (див. rate).
+func (d dayRates) knows(cur string, on domain.Date) bool {
+	if cur == money.UAH {
+		return true
+	}
+	b := d.books[cur]
+	if b == nil {
+		return false
+	}
+	_, ok := b.At(on)
+	return ok
+}
+
 // conv — мінорні одиниці валюти cur у валюту звітності курсом дня.
 func (d dayRates) conv(minor int64, cur string, on domain.Date) int64 {
 	report := d.currency()

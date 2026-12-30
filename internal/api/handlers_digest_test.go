@@ -233,36 +233,51 @@ func TestDigestMatchesCapitalDelta30(t *testing.T) {
 	}
 }
 
-// TestDigestFXIsTheWholeChange — за тиждень не сталось нічого, крім курсу:
-// уся зміна мусить стояти в «Курсі», а «Решта» — нулем, у якій би валюті не
-// звітували. Долар до гривні дорожчає, євро дешевшає — тож у кожній валюті
-// звітності рухаються інші дві, і одна з них своїм боком. Сертифікат у
+// TestDigestFXIsTheWholeChange — за тиждень рухався лише курс: уся зміна,
+// крім внесеного, мусить стояти в «Курсі», а «Решта» — нулем, у якій би
+// валюті не звітували. Долар до гривні дорожчає, євро дешевшає — тож у кожній
+// валюті звітності рухаються інші дві, і одна з них своїм боком. Сертифікат у
 // портфелі навмисно: він теж гривневий залишок.
+//
+// Гроші всередині тижня — в усіх трьох валютах, за проміжним курсом: на них
+// курсові належить лише рух від дня внеску, а не від початку.
 func TestDigestFXIsTheWholeChange(t *testing.T) {
 	srv, st := testServer(t)
 	today := domain.NewDate(time.Now())
-	from, before := today.AddDays(-7), today.AddDays(-60)
-	for cur, amount := range map[string]int64{"UAH": 100_000_00, "USD": 1_000_00, "EUR": 500_00} {
-		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{
-			Date: before, Amount: amount, Currency: cur, Place: "готівка"}); err != nil {
+	from, mid, before := today.AddDays(-7), today.AddDays(-4), today.AddDays(-60)
+	for _, op := range []store.ReserveOp{
+		{Date: before, Amount: 110_000_00, Currency: "UAH"},
+		{Date: before, Amount: 1_000_00, Currency: "USD"},
+		{Date: before, Amount: 500_00, Currency: "EUR"},
+		{Date: mid, Amount: 200_00, Currency: "USD"},
+		{Date: mid, Amount: 100_00, Currency: "EUR"},
+	} {
+		op.Place = "готівка"
+		if _, err := st.AddReserveOp(t.Context(), op); err != nil {
 			t.Fatal(err)
 		}
 	}
 	fundOp(t, st, before, domain.FundBuy, 25_000_00)
+	// Куплене — теж, і тією самою ціною, щоб не переоцінити старе.
+	if _, err := st.AddFundOp(t.Context(), domain.FundOp{Date: mid, Fund: "Тест",
+		Kind: domain.FundBuy, Qty: 2, Amount: 5_000_00, Currency: "UAH"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range []struct {
 		cur string
 		on  domain.Date
 		e4  int64
 	}{
-		{"USD", from, 430000}, {"USD", today, 455000},
-		{"EUR", from, 500000}, {"EUR", today, 490000},
+		{"USD", from, 400000}, {"USD", mid, 410000}, {"USD", today, 420000},
+		{"EUR", from, 500000}, {"EUR", mid, 510000}, {"EUR", today, 490000},
 	} {
 		if err := st.SaveRate(t.Context(), r.cur, r.e4, r.on); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// 200 000 ₴: долар — 20 %, євро — 12,5 %, решта гривня.
 	if err := st.SaveSnapshot(t.Context(), store.Snapshot{Date: from, FundsUAH: 25_000_00,
-		ReserveUAH: 100_000_00 + 1_000*43_00 + 500*50_00}); err != nil {
+		ReserveUAH: 175_000_00, USDShareBP: 2000, EURShareBP: 1250}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -270,12 +285,12 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 		fx     float64
 		why    string
 	}{
-		{"UAH", 1_000*(45.5-43) + 500*(49-50.),
-			"долар подорожчав: 43,00 → 45,50 ₴ за $; євро подешевшало: 50,00 → 49,00 ₴ за €. "},
-		{"USD", 125_000*(1/45.5-1/43.) + 500*(49/45.5-50/43.),
-			"гривня подешевшала: 43,00 → 45,50 ₴ за $; євро подешевшало: 1,1628 → 1,0769 $ за €. "},
-		{"EUR", 125_000*(1/49.-1/50.) + 1_000*(45.5/49-43/50.),
-			"гривня подорожчала: 50,00 → 49,00 ₴ за €; долар подорожчав: 0,8600 → 0,9286 € за $. "},
+		{"UAH", 1_000*(42.-40) + 500*(49.-50) + 200*(42.-41) + 100*(49.-51),
+			"долар подорожчав: 40,00 → 42,00 ₴ за $; євро подешевшало: 50,00 → 49,00 ₴ за €. "},
+		{"USD", 135_000*(1/42.-1/40.) + 500*(49/42.-50/40.) + 5_000*(1/42.-1/41.) + 100*(49/42.-51/41.),
+			"гривня подешевшала: 40,00 → 42,00 ₴ за $; євро подешевшало: 1,2500 → 1,1667 $ за €. "},
+		{"EUR", 135_000*(1/49.-1/50.) + 1_000*(42/49.-40/50.) + 5_000*(1/49.-1/51.) + 200*(42/49.-41/51.),
+			"гривня подорожчала: 50,00 → 49,00 ₴ за €; долар подорожчав: 0,8000 → 0,8571 € за $. "},
 	} {
 		if err := st.SetSetting(t.Context(), engine.ReportCurrencyKey, c.report); err != nil {
 			t.Fatal(err)
@@ -284,7 +299,8 @@ func TestDigestFXIsTheWholeChange(t *testing.T) {
 		if got := d.cause(t, "fx"); math.Abs(got-c.fx) > 0.011 {
 			t.Errorf("%s: «Курс» %.2f, а рух курсу дав %.2f", c.report, got, c.fx)
 		}
-		if rest := d.cause(t, "rest"); math.Abs(rest) > 0.011 {
+		// Дві копійки — округлення трьох внесків і самої статті.
+		if rest := d.cause(t, "rest"); math.Abs(rest) > 0.021 {
 			t.Errorf("%s: крім курсу не сталось нічого, а в «Решті» %.2f із %.2f", c.report, rest, d.DeltaUAH)
 		}
 		for _, cause := range d.Causes {
