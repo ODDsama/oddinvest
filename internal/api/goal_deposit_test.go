@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,7 +166,7 @@ func TestGoalDepositIsExclusiveWithReserve(t *testing.T) {
 }
 
 // Гроші цілі, які вже зняли, не видалити мовчки: ні рух, ні погашений вклад. Коли
-// зібраного вистачає, питання немає — і тоді, коли гроші вкладу вже в пролонгації.
+// готівки вистачає, питання немає — і тоді, коли гроші вкладу вже в пролонгації.
 func TestGoalSourceAsksWhenSpent(t *testing.T) {
 	srv, st := testServer(t)
 	guardDirectory(t, st)
@@ -184,37 +185,37 @@ func TestGoalSourceAsksWhenSpent(t *testing.T) {
 		{201, "", guardCase{"друга ціль", "POST", "goals", `{"name":"Ремонт","amount":"50000"}`}},
 		{201, "", guardCase{"погашений вклад", "POST", "term-deposits", dep("10000", "@-100", "@-20")}},
 		{201, "", guardCase{"зняття", "POST", "goal-ops", move("1", "@-10", "-7000", "UAH")}},
-		{409, "зібрано 75,00 $, а стане −25,00 $", guardCase{"зняття понад зібране", "POST", "goal-ops", move("1", "@-9", "-100", "USD")}},
-		{409, "«Авто» зібрано 3 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити погашений вклад", "DELETE", "term-deposits/1", ""}},
-		{409, "«Авто» зібрано 3 000,00 ₴, а стане −1 000,00 ₴", guardCase{"менший погашений вклад", "PUT", "term-deposits/1", dep("6000", "@-100", "@-20")}},
-		{409, "«Авто» зібрано 3 000,00 ₴, а стане −7 000,00 ₴", guardCase{"погашений вклад більше не цілі", "PUT", "term-deposits/1",
+		{409, "Готівки цілі «Авто» 75,00 $, а стане −25,00 $", guardCase{"зняття понад зібране", "POST", "goal-ops", move("1", "@-9", "-100", "USD")}},
+		{409, "Готівки цілі «Авто» тут (nord) 3 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити погашений вклад", "DELETE", "term-deposits/1", ""}},
+		{409, "Готівки цілі «Авто» тут (nord) 3 000,00 ₴, а стане −1 000,00 ₴", guardCase{"менший погашений вклад", "PUT", "term-deposits/1", dep("6000", "@-100", "@-20")}},
+		{409, "Готівки цілі «Авто» тут (nord) 3 000,00 ₴, а стане −7 000,00 ₴", guardCase{"погашений вклад більше не цілі", "PUT", "term-deposits/1",
 			strings.Replace(dep("10000", "@-100", "@-20"), `"goal_id":"1"`, `"goal_id":""`, 1)}},
 		{204, "", guardCase{"рівно зняте", "PUT", "term-deposits/1", dep("7000", "@-100", "@-20")}},
 		{201, "", guardCase{"поповнення вкладу", "POST", "term-deposits/1/topups", `{"date":"@-60","amount":"3000"}`}},
 		{201, "", guardCase{"і його зняття", "POST", "goal-ops", move("1", "@-10", "-2000", "UAH")}},
-		{409, "«Авто» зібрано 1 000,00 ₴, а стане −1 500,00 ₴", guardCase{"менше поповнення вкладу", "PUT", "term-deposits/1/topups/1", `{"date":"@-60","amount":"500"}`}},
-		{409, "«Авто» зібрано 1 000,00 ₴, а стане −2 000,00 ₴", guardCase{"видалити поповнення вкладу", "DELETE", "term-deposits/1/topups/1", ""}},
+		{409, "Готівки цілі «Авто» тут (nord) 1 000,00 ₴, а стане −1 500,00 ₴", guardCase{"менше поповнення вкладу", "PUT", "term-deposits/1/topups/1", `{"date":"@-60","amount":"500"}`}},
+		{409, "Готівки цілі «Авто» тут (nord) 1 000,00 ₴, а стане −2 000,00 ₴", guardCase{"видалити поповнення вкладу", "DELETE", "term-deposits/1/topups/1", ""}},
 		{204, "", guardCase{"видалити друге зняття", "DELETE", "goal-ops/2", ""}},
 		{204, "", guardCase{"видалити поповнення, коли воно вільне", "DELETE", "term-deposits/1/topups/1", ""}},
 		{404, "", guardCase{"поповнення, якого вже немає", "DELETE", "term-deposits/1/topups/1", ""}},
 		{204, "", guardCase{"повернути", "PUT", "term-deposits/1", dep("10000", "@-100", "@-20")}},
 		{201, "", guardCase{"поповнення", "POST", "goal-ops", move("1", "@-9", "9000", "UAH")}},
 		{204, "", guardCase{"вклад, без якого вистачає", "DELETE", "term-deposits/1", ""}},
-		{409, "«Авто» зібрано 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити поповнення", "DELETE", "goal-ops/3", ""}},
-		{409, "«Авто» зібрано 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"поповнення в іншу ціль", "PUT", "goal-ops/3", move("2", "@-9", "9000", "UAH")}},
+		{409, "Готівки цілі «Авто» тут (nord) 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"видалити поповнення", "DELETE", "goal-ops/3", ""}},
+		{409, "Готівки цілі «Авто» тут (nord) 2 000,00 ₴, а стане −7 000,00 ₴", guardCase{"поповнення в іншу ціль", "PUT", "goal-ops/3", move("2", "@-9", "9000", "UAH")}},
 		{204, "", guardCase{"видалити зняття", "DELETE", "goal-ops/1", ""}},
 		{204, "", guardCase{"видалити поповнення, коли воно вільне", "DELETE", "goal-ops/3", ""}},
 
 		{201, "", guardCase{"погашений", "POST", "term-deposits", dep("10000", "@-100", "@-60")}},
 		{201, "", guardCase{"пролонгація", "POST", "term-deposits", dep("10000", "@-50", "@200")}},
-		{201, "", guardCase{"зняття потім", "POST", "goal-ops", move("1", "@-5", "-5000", "UAH")}},
+		{409, "Готівки цілі «Авто» 0,00 ₴, а стане −5 000,00 ₴", guardCase{"зняття того, що у вкладі", "POST", "goal-ops", move("1", "@-5", "-5000", "UAH")}},
+		{201, "", guardCase{"згода", "POST", "goal-ops?confirm=1", move("1", "@-5", "-5000", "UAH")}},
 		{204, "", guardCase{"гроші погашеного вже в пролонгації", "DELETE", "term-deposits/1", ""}},
-		{409, "зібрано 5 000,00 ₴, а стане −5 000,00 ₴", guardCase{"сама пролонгація", "DELETE", "term-deposits/2", ""}},
-		{204, "", guardCase{"згода", "DELETE", "term-deposits/2?confirm=1", ""}},
+		{204, "", guardCase{"сама пролонгація: готівки від неї не меншає", "DELETE", "term-deposits/2", ""}},
 		// Погашене сьогодні й уже отримане — у пулі, а не ще й у вкладі.
 		{201, "", guardCase{"погашення сьогодні", "POST", "term-deposits", dep("10000", "@-100", "@0")}},
 		{204, "", guardCase{"отримано", "POST", "payments/status", `{"isin":"deposit:1","pay_date":"@0","status":"received"}`}},
-		{409, "зібрано 5 000,00 ₴, а стане −5 000,00 ₴", guardCase{"його ж видалити", "DELETE", "term-deposits/1", ""}},
+		{409, "Готівки цілі «Авто» тут (nord) 5 000,00 ₴, а стане −5 000,00 ₴", guardCase{"його ж видалити", "DELETE", "term-deposits/1", ""}},
 		{404, "", guardCase{"чого вже немає", "DELETE", "goal-ops/9", ""}},
 	} {
 		code, text, ask := guardReply(t, srv.URL, c.guardCase)
@@ -263,6 +264,96 @@ func TestGoalDepositBeforeWithdrawalAsks(t *testing.T) {
 		code, text, ask := guardReply(t, srv.URL, c.guardCase)
 		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
 			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
+
+// Рух цілі дивиться на її готівку, як рух резерву на свою: того, що лежить у вкладі,
+// рухом не зняти. Доти питання рахувало зібране разом із вкладом і мовчало.
+func TestGoalMoveAsksAboutCash(t *testing.T) {
+	dep := func(sum, open, until string) [2]string {
+		return [2]string{"term-deposits", `{"bank":"nord","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"` + until + `","goal_id":"1"}`}
+	}
+	body := func(on, sum, cur, bank string) string {
+		return `{"goal_id":"1","date":"` + on + `","amount":"` + sum + `","currency":"` + cur + `","bank":"` + bank + `"}`
+	}
+	move := func(on, sum string) [2]string { return [2]string{"goal-ops", body(on, sum, "UAH", "nord")} }
+	rolled := [][2]string{dep("10000", "@-150", "@-100"), dep("10000", "@-60", "@200")}
+	locked := [][2]string{move("@-100", "5000"), dep("20000", "@-60", "@200")}
+	swapped := [][2]string{move("@-100", "90000"), {"goal-ops", body("@-90", "500", "USD", "nord")}, {"goal-ops", body("@-10", "-1500", "USD", "nord")}}
+	for _, c := range []struct {
+		have [][2]string
+		want int
+		text string
+		guardCase
+	}{
+		{rolled, 409, "Готівки цілі «Авто» тут (nord) стане 0,00 ₴, а не −10 000,00 ₴: ці гроші вже пішли в пізніший вклад, і",
+			guardCase{"зняття до пролонгації", "POST", "goal-ops", body("@-80", "-10000", "UAH", "nord")}},
+		{rolled, 409, "Готівки цілі «Авто» тут (nord) стане 0,00 ₴", guardCase{"те саме, NORD", "POST", "goal-ops", body("@-80", "-10000", "UAH", " NORD")}},
+		{rolled, 409, "Готівки цілі «Авто» 0,00 ₴, а стане −10 000,00 ₴.", guardCase{"зняття після неї", "POST", "goal-ops", body("@-20", "-10000", "UAH", "nord")}},
+		{locked, 409, "Готівки цілі «Авто» 5 000,00 ₴, а стане −20 000,00 ₴.", guardCase{"зняття разом із вкладом", "POST", "goal-ops", body("@0", "-25000", "UAH", "nord")}},
+		{locked, 201, "", guardCase{"зняття самої готівки", "POST", "goal-ops", body("@0", "-5000", "UAH", "nord")}},
+		{append(slices.Clone(locked), move("@-70", "-5000")), 409, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −5 000,00 ₴.",
+			guardCase{"видалити поповнення, яке зняли", "DELETE", "goal-ops/1", ""}},
+		{append(slices.Clone(locked), move("@-70", "-5000")), 409, "Готівки цілі «Авто» тут (nord) 0,00 ₴, а стане −5 000,00 ₴.",
+			guardCase{"поповнення в іншому місці", "PUT", "goal-ops/1", body("@-100", "5000", "UAH", "ПРУТ")}},
+		// Курс фікстури — 40: ціль у доларах збирають гривнею, і мінус самих доларів законний.
+		{swapped, 204, "", guardCase{"менше доларів, коли є гривня", "PUT", "goal-ops/2", body("@-90", "480", "USD", "nord")}},
+		{swapped, 201, "", guardCase{"ще долари, коли є гривня", "POST", "goal-ops", body("@0", "-1250", "USD", "nord")}},
+		// Погашений вклад у гривні покривав долари, які зняли: видалити його — та сама втрата.
+		{append([][2]string{dep("40000", "@-150", "@-100")}, [2]string{"goal-ops", body("@-10", "-900", "USD", "nord")}), 409,
+			"Готівки цілі «Авто» 4 000,00 ₴, а стане −36 000,00 ₴.", guardCase{"видалити вклад, що покривав долари", "DELETE", "term-deposits/1", ""}},
+		{swapped, 409, "Готівки цілі «Авто» 1 250,00 $, а стане −50,00 $.", guardCase{"долари понад усе", "POST", "goal-ops", body("@0", "-1300", "USD", "")}},
+	} {
+		srv, st := testServer(t)
+		guardDirectory(t, st)
+		for _, r := range append([][2]string{{"goals", `{"name":"Авто","amount":"50000","currency":"USD"}`}}, c.have...) {
+			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code != http.StatusCreated {
+				t.Fatalf("%s: %s %d %s", c.name, r[0], code, text)
+			}
+		}
+		code, text, ask := guardReply(t, srv.URL, c.guardCase)
+		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
+		}
+	}
+}
+
+// Зняти рівно те, що зібрано, — не мінус: гривня й долари переведені за курсом, і копійка
+// різниці — округлення.
+func TestGoalTakeEverythingDoesNotAsk(t *testing.T) {
+	for i, cur := range []string{"USD", "UAH", "USD", "UAH", "USD", "UAH"} {
+		srv, st := testServer(t)
+		guardDirectory(t, st)
+		if err := st.SaveRate(t.Context(), money.USD, 412_345, domain.NewDate(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range [][2]string{
+			{"goals", `{"name":"Авто","amount":"50000","currency":"USD"}`},
+			{"goal-ops", `{"goal_id":"1","date":"@-9","amount":"` + itoa(20000+i*37) + `.17","bank":"nord"}`},
+			{"goal-ops", `{"goal_id":"1","date":"@-8","amount":"475.9` + itoa(i) + `","currency":"USD","bank":"ПРУТ"}`},
+			{"goal-ops", `{"goal_id":"1","date":"@-7","amount":"13.0` + itoa(i) + `","currency":"USD","place":"сейф"}`},
+		} {
+			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code != http.StatusCreated {
+				t.Fatalf("%s: %d %s", r[0], code, text)
+			}
+		}
+		var doc struct {
+			Goals []struct {
+				UAH json.Number `json:"collected_uah"`
+				USD json.Number `json:"collected_native"`
+			}
+		}
+		if _, body := do(t, "GET", srv.URL+"/api/summary", ""); json.Unmarshal([]byte(body), &doc) != nil || len(doc.Goals) != 1 {
+			t.Fatalf("зведення: %s", body)
+		}
+		all := doc.Goals[0].USD
+		if cur == money.UAH {
+			all = doc.Goals[0].UAH
+		}
+		if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", "goal-ops",
+			`{"goal_id":"1","date":"@0","amount":"-` + all.String() + `","currency":"` + cur + `"}`}); code != http.StatusCreated {
+			t.Errorf("зняти все, %s %s: %d %s", all, cur, code, text)
 		}
 	}
 }

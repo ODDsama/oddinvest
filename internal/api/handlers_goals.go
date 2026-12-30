@@ -317,7 +317,7 @@ func (s *Server) handleDeleteGoalOp(w http.ResponseWriter, r *http.Request) {
 	}
 	if i := slices.IndexFunc(ops, func(op store.GoalOp) bool { return op.ID == id }); i >= 0 {
 		cur := ops[i].Currency
-		if err := s.askGoals(r, slices.Delete(ops, i, i+1), cur); err != nil {
+		if err := s.askGoals(r, slices.Delete(ops, i, i+1), true, cur); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}

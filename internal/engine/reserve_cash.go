@@ -150,6 +150,58 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	return was, will, err
 }
 
+// GoalHeld — готівка цілі за місцями; без номера й назви — резерву.
+type GoalHeld struct {
+	ID   int64
+	Name string
+	Cash map[ReserveSpot]SpotCash
+}
+
+// held — готівка резерву (перша) й кожної цілі.
+func (src *sources) held(today domain.Date) ([]GoalHeld, error) {
+	pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
+	out := []GoalHeld{{Cash: src.spotCash(pools, 0)}}
+	for _, g := range src.goals {
+		out = append(out, GoalHeld{ID: g.ID, Name: g.Name, Cash: src.spotCash(pools, g.ID)})
+	}
+	return out, err
+}
+
+// GoalCash — готівка цілей зараз і така, якою стане, коли рухами будуть ops, а
+// вкладами deps (nil — ті, що є). Те, що лежить у діючих вкладах, сюди не входить:
+// рухом його не зняти.
+//
+// Перераховується цілком, як ReserveCash: гроші погашеного вкладу могла вже взяти
+// пролонгація, і відняти його суму було б неправдою.
+func (e *Engine) GoalCash(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit) (was, will []GoalHeld, err error) {
+	today := domain.NewDate(time.Now())
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, nil, err
+	}
+	if was, err = src.held(today); err != nil {
+		return nil, nil, err
+	}
+	if ops != nil {
+		src.goalOps = ops
+	}
+	if deps != nil {
+		src.termDeposits = deps
+	}
+	if will, err = src.held(today); err != nil || deps != nil {
+		return was[1:], will[1:], err
+	}
+	// Вклади ті самі, тож пролонгаціям менше віддає сам журнал. Знятого на купівлю, як
+	// у резерву, в цілі немає, і другого перерахунку не треба.
+	for i, g := range will {
+		for at, c := range g.Cash {
+			c.Rolled = max(0, was[i].Cash[at].given-c.given)
+			g.Cash[at] = c
+		}
+	}
+	return was[1:], will[1:], nil
+}
+
 // CashUnmarked — готівка резерву (перша) й кожної цілі зараз і така, якою стане, коли з
 // виплати знімуть позначку «Отримано»: погашене, відмічене раніше за графік, знов
 // піде у вклад чи папір, а зняти його могли вже давно.
@@ -159,20 +211,12 @@ func (e *Engine) CashUnmarked(ctx context.Context, isin string, on domain.Date) 
 	if err != nil {
 		return nil, nil, err
 	}
-	count := func() ([]GoalHeld, error) {
-		pools, err := buildEarmarkPools(src, domain.Arrived(src.statuses, today), today)
-		out := []GoalHeld{{Cash: src.spotCash(pools, 0)}}
-		for _, g := range src.goals {
-			out = append(out, GoalHeld{GoalInput: state.GoalInput{ID: g.ID, Name: g.Name}, Cash: src.spotCash(pools, g.ID)})
-		}
-		return out, err
-	}
-	if was, err = count(); err != nil {
+	if was, err = src.held(today); err != nil {
 		return nil, nil, err
 	}
 	delete(src.statuses, isin+"|"+string(on))
 	delete(src.markDays, isin+"|"+string(on))
-	will, err = count()
+	will, err = src.held(today)
 	return was, will, err
 }
 

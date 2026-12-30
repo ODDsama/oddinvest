@@ -27,7 +27,6 @@ import (
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/fx"
-	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -193,44 +192,48 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if source {
 		out = sourceDoubts(was, will, "")
 	}
-	return append(out, takenDoubts(will)...).ask(r)
+	return append(out, takenDoubts(will, "")...).ask(r)
 }
 
-// askGoal — рух, після якого зібраного в цілі стане менше нуля. op.ID — правка.
+// askGoal — те саме, що askReserve, для готівки цілі. op.ID — правка.
 func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
 	ops, err := s.st.ListGoalOps(r.Context())
 	if err != nil {
 		return err
 	}
+	if op.Bank, err = s.st.BrokerName(r.Context(), op.Bank); err != nil {
+		return err
+	}
+	source := false
 	if op.ID != 0 {
 		i := slices.IndexFunc(ops, func(o store.GoalOp) bool { return o.ID == op.ID })
 		if i < 0 {
 			return fmt.Errorf("рух цілі: %w", store.ErrNotFound)
 		}
+		source = ops[i].Amount > 0
 		ops = slices.Delete(ops, i, i+1)
 	}
-	return s.askGoals(r, append(ops, op), op.Currency)
+	return s.askGoals(r, append(ops, op), source, op.Currency)
 }
 
-// askGoals — те саме питання до всього журналу рухів ops.
-func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, cur string) error {
-	out, err := s.goalDoubts(r.Context(), ops, nil, cur)
+// askGoals — те саме питання до всього журналу рухів ops. source — запис, що приніс
+// гроші, міняється чи зникає, і тоді спершу питають про його місце.
+func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, source bool, cur string) error {
+	out, err := s.goalDoubts(r.Context(), ops, nil, source, cur)
 	if err != nil {
 		return err
 	}
 	return out.ask(r)
 }
 
-// goalDoubts — цілі, де зібраного стане менше нуля, коли рухами будуть ops, а
-// вкладами deps (engine.GoalsCollected). Рахується в гривні: ціль у доларах
-// збирають і гривнею, тож по валютах мінус буває законно. А сума в питанні — у
-// валюті запису cur: «зібрано 220 000 ₴» нічого не каже тому, хто знімає долари.
+// goalDoubts — цілі, де готівки стане менше нуля, коли рухами будуть ops, а вкладами
+// deps (engine.GoalCash). cur — валюта запису, нею й відповідаємо.
 //
-// Коли ж міняються вклади, мало й зібраного: вклад, датований між погашенням
-// попереднього і зняттям цих грошей, «бере» їх собі, і мінус готівки ховається за
-// його ж тілом. Тому далі те саме питання, що в резерву, — до готівки за місцями.
-func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit, cur string) (doubts, error) {
-	was, will, err := s.GoalsCollected(ctx, ops, deps)
+// Дивиться на ГОТІВКУ, а не на зібране: гроші в діючому вкладі рухом не зняти. Доки
+// рахувалось зібране разом із вкладом, зняття 25 000 ₴ із цілі, де готівкою 5 000,
+// а решта у вкладі, проходило мовчки.
+func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit, source bool, cur string) (doubts, error) {
+	was, will, err := s.GoalCash(ctx, ops, deps)
 	if err != nil {
 		return nil, err
 	}
@@ -238,33 +241,55 @@ func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []doma
 	if err != nil {
 		return nil, err
 	}
-	text := func(v state.Money) string {
-		m := money.New(v.Minor(), money.UAH)
-		if own, ferr := fx.FromUAH(m, cur, rates); ferr == nil {
-			m = own
-		}
-		return engine.MoneyText(m)
-	}
 	var out doubts
 	for i, g := range will {
-		// Гривня запасу: зібране складене з рухів, заокруглених поодинці.
-		if have, left := was[i].CollectedUAH, g.CollectedUAH; left.Minor() < -100 && left.Minor() < have.Minor() {
-			out = append(out, fmt.Sprintf("У цілі «%s» зібрано %s, а стане %s.", g.Name, text(have), text(left)))
-		} else if deps != nil {
-			out = append(out, sourceDoubts(was[i].Cash, g.Cash, g.Name)...)
+		var short doubts
+		switch {
+		case deps != nil: // вклад бере й повертає гроші лише у своїй валюті
+			short = sourceDoubts(was[i].Cash, g.Cash, g.Name)
+		case source:
+			short = cashDoubts(inOneCurrency(was[i].Cash, true, cur, rates), inOneCurrency(g.Cash, true, cur, rates), cashOf(g.Name))
 		}
+		if len(short) == 0 {
+			short = totalDoubts(inOneCurrency(was[i].Cash, false, cur, rates), inOneCurrency(g.Cash, false, cur, rates), cashOf(g.Name))
+		}
+		out = append(append(out, short...), takenDoubts(g.Cash, g.Name)...)
 	}
 	return out, nil
 }
 
-// depositGoalDoubts — те саме, коли міняються самі вклади: погашений вклад
-// цілі — джерело її грошей, і їх уже могли зняти.
-func (s *Server) depositGoalDoubts(ctx context.Context, deps []domain.Deposit, cur string) (doubts, error) {
-	ops, err := s.st.ListGoalOps(ctx)
-	if err != nil {
-		return nil, err
+// inOneCurrency — готівка цілі, уся у валюті cur: за місцями чи разом. Ціль у доларах збирають і
+// гривнею, а платять за неї доларами, тож по валютах мінус буває законно. Валюта — та,
+// що в запису: «лежить 220 000 ₴» нічого не каже тому, хто знімає долари.
+//
+// Мінус до гривні — округлення: кожен рух переведено за курсом окремо.
+func inOneCurrency(cash map[engine.ReserveSpot]engine.SpotCash, places bool, cur string, rates fx.Rates) map[engine.ReserveSpot]engine.SpotCash {
+	uah := map[engine.ReserveSpot]int64{}
+	for at, c := range cash {
+		if u, err := fx.ToUAH(money.New(c.Total(), at.Currency), rates); err == nil {
+			if at.Currency = cur; !places {
+				at.Bank, at.Place = "", ""
+			}
+			uah[at] += u.Amount()
+		}
 	}
-	return s.goalDoubts(ctx, ops, deps, cur)
+	out := map[engine.ReserveSpot]engine.SpotCash{}
+	for at, v := range uah {
+		if v < 0 && v >= -100 {
+			v = 0
+		}
+		if own, err := fx.FromUAH(money.New(v, money.UAH), cur, rates); err == nil {
+			out[at] = engine.SpotCash{Journal: own.Amount()}
+		}
+	}
+	return out
+}
+
+// depositGoalDoubts — те саме, коли міняються самі вклади: погашений вклад цілі —
+// джерело її грошей, і їх уже могли зняти. А вклад, датований між погашенням
+// попереднього і зняттям цих грошей, «бере» їх собі.
+func (s *Server) depositGoalDoubts(ctx context.Context, deps []domain.Deposit, cur string) (doubts, error) {
+	return s.goalDoubts(ctx, nil, deps, false, cur)
 }
 
 // askNav — ЧВОПА, що більш ніж у півтора раза розходиться з обома найближчими за

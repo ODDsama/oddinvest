@@ -29,7 +29,6 @@ package engine
 
 import (
 	"cmp"
-	"context"
 	"strings"
 	"time"
 
@@ -262,50 +261,6 @@ func buildGoals(goals []store.Goal, ops []store.GoalOp,
 	}
 	out.MovedUAH = domain.Round2(out.MovedUAH)
 	return out
-}
-
-// GoalHeld — зібране в цілі й готівка з нього за місцями.
-type GoalHeld struct {
-	state.GoalInput
-	Cash map[ReserveSpot]SpotCash
-}
-
-// GoalsCollected — цілі зараз і такі, якими стануть, коли рухами будуть ops, а
-// вкладами deps (nil — ті, що є). Правдиве тут лише зібране: темп рахують ще й за
-// журналом інструментів, а його тут немає.
-//
-// Перераховується цілком, як ReserveCash: гроші погашеного вкладу могла вже взяти
-// пролонгація, і відняти його суму було б неправдою.
-func (e *Engine) GoalsCollected(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit) (was, will []GoalHeld, err error) {
-	now := time.Now()
-	today := domain.NewDate(now)
-	src, err := e.loadSources(ctx, today)
-	if err != nil {
-		return nil, nil, err
-	}
-	arrived := domain.Arrived(src.statuses, today)
-	count := func() ([]GoalHeld, error) {
-		held := map[int64][]domain.Deposit{}
-		for _, d := range src.termDeposits {
-			if d.GoalID != 0 && depositHeld(d, arrived, today) {
-				held[d.GoalID] = append(held[d.GoalID], d)
-			}
-		}
-		pools, err := buildEarmarkPools(src, arrived, today)
-		var out []GoalHeld
-		for _, g := range buildGoals(src.goals, src.goalOps, held, pools, nil, src.rates, today, now).Input {
-			out = append(out, GoalHeld{g, src.spotCash(pools, g.ID)})
-		}
-		return out, err
-	}
-	if was, err = count(); err != nil {
-		return nil, nil, err
-	}
-	if src.goalOps = ops; deps != nil {
-		src.termDeposits = deps
-	}
-	will, err = count()
-	return was, will, err
 }
 
 // goalRate — курс валюти цілі в гривні. Одиниця для гривні й для

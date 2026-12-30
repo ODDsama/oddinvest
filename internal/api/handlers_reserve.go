@@ -152,7 +152,7 @@ func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, key spe
 	if have := was[at].Total(); have <= 0 && will[at].Total()-will[at].Rolled < have {
 		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op.Bank, op.Place), op.Currency)
 	}
-	return &op, append(cashDoubts(was, will, "резерву"), takenDoubts(will)...), nil
+	return &op, append(cashDoubts(was, will, "резерву"), takenDoubts(will, "")...), nil
 }
 
 // respendReserve — чи вистачить готівки на нову вартість запису, купленого за
@@ -186,7 +186,7 @@ func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps 
 	if err != nil {
 		return nil, err
 	}
-	return append(sourceDoubts(was, will, ""), takenDoubts(will)...), nil
+	return append(sourceDoubts(was, will, ""), takenDoubts(will, "")...), nil
 }
 
 // saleDoubts — те саме, коли міняються продажі: виручка за папір резерву —
@@ -200,7 +200,7 @@ func (s *Server) saleDoubts(ctx context.Context, sales []domain.Sale) (doubts, e
 	if err != nil {
 		return nil, err
 	}
-	return append(sourceDoubts(was, will, ""), takenDoubts(will)...), nil
+	return append(sourceDoubts(was, will, ""), takenDoubts(will, "")...), nil
 }
 
 // askSource — видалення запису, що приніс готівку в резерв: її вже могли
@@ -231,15 +231,22 @@ func (s *Server) askDepositGone(r *http.Request, ops []store.ReserveOp, deps []d
 // коли там вистачає — по всій валюті, бо зняття могли записати й без місця. goal —
 // назва цілі, чия це готівка; порожньо — резерву.
 func sourceDoubts(was, will map[engine.ReserveSpot]engine.SpotCash, goal string) doubts {
-	whose, all := "резерву", "в резерві"
+	whose, all := cashOf(goal), "в резерві"
 	if goal != "" {
-		whose = "цілі «" + goal + "»"
 		all = whose
 	}
 	if out := cashDoubts(was, will, whose); len(out) > 0 {
 		return out
 	}
 	return totalDoubts(was, will, all)
+}
+
+// cashOf — чия готівка: цілі з назвою goal, а без неї — резерву.
+func cashOf(goal string) string {
+	if goal == "" {
+		return "резерву"
+	}
+	return "цілі «" + goal + "»"
 }
 
 // totalDoubts — валюти, де готівки разом стане менше нуля.
@@ -276,15 +283,19 @@ func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash, whose string) 
 }
 
 // takenDoubts — місця, де рух заднім числом забирає гроші, які згодом пішли в
-// пролонгацію (earmark_pool.go): вона стає купленою за нові, і резерв меншає не
-// на всю суму.
-func takenDoubts(will map[engine.ReserveSpot]engine.SpotCash) doubts {
+// пролонгацію (earmark_pool.go): вона стає купленою за нові, і готівки меншає не
+// на всю суму. goal — як у sourceDoubts.
+func takenDoubts(will map[engine.ReserveSpot]engine.SpotCash, goal string) doubts {
+	into := "вклад чи папір"
+	if goal != "" {
+		into = "вклад" // паперів у цілей немає
+	}
 	var out doubts
 	for at, c := range will {
 		if c.Rolled > 0 {
-			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) стане %s, а не %s: ці гроші вже пішли в пізніший вклад чи папір, і його частину буде пораховано новими грошима.",
-				spotName(at.Bank, at.Place), engine.MoneyText(money.New(c.Total(), at.Currency)),
-				engine.MoneyText(money.New(c.Total()-c.Rolled, at.Currency))))
+			out = append(out, fmt.Sprintf("Готівки %s тут (%s) стане %s, а не %s: ці гроші вже пішли в пізніший %s, і його частину буде пораховано новими грошима.",
+				cashOf(goal), spotName(at.Bank, at.Place), engine.MoneyText(money.New(c.Total(), at.Currency)),
+				engine.MoneyText(money.New(c.Total()-c.Rolled, at.Currency)), into))
 		}
 	}
 	slices.Sort(out)
