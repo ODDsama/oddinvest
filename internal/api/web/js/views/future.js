@@ -17,7 +17,7 @@ import { opsGrid } from "../grid.js";
 import { apply, failed, applyAll } from "../forms.js";
 import { disclosure, wireDisclosures } from "../disclosure.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
-import { contribTriad, needLine, planLine } from "../contrib.js";
+import { contribTriad, needOnLine, planLine } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
 
 // ---------- ДВА ГРАФІКИ, ЯКИХ ТУТ БІЛЬШЕ НЕМАЄ ----------
@@ -425,7 +425,7 @@ function independenceHTML(ctx) {
     <div class="sub-xs mb-xs">Коли реальний дохід покриє ${inc(ind.target_uah)}/міс
       <span class="muted">· ${esc(from)}</span></div>
     <div class="kv">
-      <span class="muted fine">${hasActual ? needLine(t) : planLine(t)}</span>
+      <span class="muted fine">${hasActual ? needOnLine(t) : planLine(t)}</span>
       <span><b>${esc(when(ind.plan_months, ind.plan_date))}</b></span>
     </div>
     ${ind.capital_uah > 0 ? `<div class="sub-xs">на той момент за цим стоятиме ${uah0(ind.capital_uah)} капіталу</div>` : ""}

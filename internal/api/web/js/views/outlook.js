@@ -32,7 +32,7 @@ import {
 } from "../charts.js";
 import { range } from "../fields.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
-import { CONTRIB, contribTriad, investText, needLine, planLine } from "../contrib.js";
+import { CONTRIB, contribTriad, investText, needLine, needOnLine, planLine } from "../contrib.js";
 import { routeFor } from "../routes.js";
 
 const KEY = "oi.outlook.months";
@@ -64,6 +64,7 @@ const hasPace = () => !!data && !data.why;
 // Без темпу лінія стоїть на самих джерелах доходу, хоч би скільки бракувало
 // (planContrib у state_projection.go).
 const planName = () => (hasPace() ? needLine(triad) : planLine(triad));
+const incomeName = () => (hasPace() ? needOnLine(triad) : planLine(triad));
 const upFirst = (t) => t[0].toUpperCase() + t.slice(1);
 // Докуди вести її на капіталі. Внесок під мету сенс має до дедлайну: далі мету
 // вже зібрано, а лінія, що докладала б і потім, за десять років виросла б
@@ -352,11 +353,11 @@ function incomeReadHTML() {
   const when = `Через ${humanMonths(p.month)} · ${monthYear(p.date)}`;
   const per = (v) => `${uah0(v)}<span class="muted fine">/міс</span>`;
   if (!hasPace()) {
-    return `<div class="tiles flush">${tile(`${when} · ${planName()}`, per(p.income_plan), "", { hero: true })}</div>`;
+    return `<div class="tiles flush">${tile(`${when} · ${incomeName()}`, per(p.income_plan), "", { hero: true })}</div>`;
   }
   return `<div class="tiles flush">
     ${tile(`${when} · за нинішнім темпом`, per(p.income), "", { hero: true })}
-    ${tile(upFirst(planName()), per(p.income_plan))}
+    ${tile(upFirst(incomeName()), per(p.income_plan))}
   </div>`;
 }
 
@@ -374,7 +375,7 @@ function incomeTipHTML(i) {
   if (!p) return "";
   const head = `<div><b>${esc(humanMonths(p.month))} · ${esc(monthYear(p.date))}</b></div>`;
   return head + (hasPace() ? tipRow(C_ACTUAL, "за темпом", p.income) : "")
-    + tipRow(C_PLAN, planName(), p.income_plan);
+    + tipRow(C_PLAN, incomeName(), p.income_plan, true);
 }
 
 /** Вміст картки «Пасивний дохід» на місце рядків «через 1 / 3 / 5 / 10
@@ -386,11 +387,12 @@ function incomeBlockHTML() {
     <div class="chart-wrap">${fluid(drawIncome, { onMount: (box) => mountChart(box, incomeTipHTML) })}<div class="chart-tip"></div></div>
     ${legend([
     hasPace() && { color: C_ACTUAL, label: "за нинішнім темпом" },
-    { color: C_PLAN, label: planName() },
+    { color: C_PLAN, label: incomeName() },
     incomeGoal > 0 && { color: "var(--oi-muted)", label: "цільовий дохід" },
   ])}
     <div class="sub-xs mt-xs">На чому засновано: той самий капітал, що на графіку вище, того ж
-      місяця — купони й відсотки вже купленого за графіком, решта під ставку нових грошей;
+      місяця${planEnd() < maxMonth() ? ` (лінія «${needLine(triad)}» там спиняється на меті, а тут внески
+      йдуть і далі)` : ""} — купони й відсотки вже купленого за графіком, решта під ставку нових грошей;
       із гривневої частини віднято знецінення ${pct(data.devaluation_pct)} на рік. Резерв і цілі
       доходу тут не дають, тож перемикачі капіталу цих чисел не міняють.</div>`;
 }

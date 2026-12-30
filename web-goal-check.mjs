@@ -91,6 +91,18 @@ const lineName = async (what, s, o, want, never) => {
   if (/за планом (?!доходу)|якби за планом/.test(p.text)) bad.push(`${what}: лінія зветься просто «за планом»`);
 };
 await lineName("мета й темп", summary(), outlook(), NEED, PLAN);
+// На капіталі ця лінія на меті закінчується, а дохід рахують із внесків, що йдуть і
+// далі: одна назва на двох сусідніх картках означала б два різні числа.
+{
+  const text = (await page({ ...summary(), ...indep }, outlook())).text;
+  const [capital, income] = text.split(/Пасивний дохід i /);
+  const ON = `${NEED} і не спинятись після мети`;
+  const count = (t, what) => t.toLowerCase().split(what).length - 1;
+  // Плитка, легенда й рядок «коли дохід покриє»; лапками названо лінію капіталу.
+  if (count(income, ON) !== 3 || count(income, NEED) !== 4) bad.push(`дохід: «${ON}» ${count(income, ON)} рази, «${NEED}» ${count(income, NEED)}`);
+  if (count(capital, "не спинятись")) bad.push("прогноз капіталу: лінія там на меті й закінчується, а назва каже інше");
+  if (!income.includes(`лінія «${NEED}» там спиняється на меті`)) bad.push("дохід: «На чому засновано» не каже, що внески йдуть і далі");
+}
 await lineName("мета без темпу", summary(noPace), outlook({ why: "Нових грошей не додалось." }), PLAN, NEED);
 await lineName("темп без мети", { ...summary(), forecast: undefined, capital_milestones: [] }, outlook(), PLAN, NEED);
 await lineName("ні мети, ні плану", { ...summary(), forecast: undefined, plan_provides_uah: 0, capital_milestones: [] },
