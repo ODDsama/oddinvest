@@ -482,9 +482,43 @@ func TestNeedFundLaterByHand(t *testing.T) {
 		{"ставки не знаємо", store.Fund{}, 0},
 	} {
 		c.ref.ExitTaxBP = 2300
-		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17")
+		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17", "2026-12-17")
 		near(t, c.name+": на руки", r.net, 1_156.30)
 		near(t, c.name+": втрачено зараз", r.loss, 43.70)
 		near(t, c.name+": втрачено далі", r.later, c.later)
+	}
+}
+
+// Фонд на дату через рік, порахований руками; 1 200 ₴ проти заплачених 1 010.
+// Накопичувальний до неї росте в ціні, а той, що платить, — ні: його дохід уже
+// серед надходжень.
+func TestNeedFundOnDate(t *testing.T) {
+	pos := &domain.FundPosition{Fund: "Ф", Currency: money.UAH, Qty: 100, CostBasis: 101_000, LastPrice: 120_000}
+	for _, c := range []struct {
+		name      string
+		ref       store.Fund
+		by        domain.Date
+		net, loss float64
+	}{
+		// 1 200 × 1,10 = 1 320, дохід 310, податок виходу 23 % — 71,30.
+		{"росте в ціні", store.Fund{Kind: store.FundAccumulating, CloseDate: "2029-12-17"}, "2027-12-17", 1_248.70, 71.30},
+		{"платить дивіденди", store.Fund{}, "2027-12-17", 1_156.30, 43.70},
+		// Закрився рік тому: виріс лише до закриття, а податок там 10 % — 31,00.
+		// Платити його довелось би й так, тож це не ціна.
+		{"закрився раніше", store.Fund{Kind: store.FundAccumulating, CloseDate: "2027-12-17"}, "2028-12-17", 1_289, 0},
+	} {
+		c.ref.ExpectedYieldBP, c.ref.ExitTaxBP, c.ref.IncomeTaxBP = 1000, 2300, 1000
+		r := needFund(&sources{deval: 5, fundRefs: map[string]store.Fund{"Ф": c.ref}}, pos, "2026-12-17", c.by)
+		near(t, c.name+": на руки", r.net, c.net)
+		near(t, c.name+": втрачено зараз", r.loss, c.loss)
+	}
+
+	// Виміряна дохідність — із виплат до сьогодні: на далеку дату вона та сама, а
+	// не нуль, ніби фонд платити перестав.
+	paid := &sources{deval: 5, fundOps: []domain.FundOp{{Date: "2026-12-10", Fund: "Ф",
+		Kind: domain.FundDividend, Amount: 1_200, Currency: money.UAH}}}
+	soon, far := needFund(paid, pos, "2026-12-17", "2026-12-17"), needFund(paid, pos, "2026-12-17", "2028-12-17")
+	if soon.later <= 0 || far.later != soon.later {
+		t.Errorf("дохід за рік: сьогодні %.2f, на дату через два роки %.2f", soon.later, far.later)
 	}
 }

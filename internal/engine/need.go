@@ -37,7 +37,8 @@
 //  3. Валюта — за курсом НБУ, без спреду обмінника.
 //
 //  4. До майбутньої дати все лишається як є: ціни рухаються за своєю
-//     дохідністю, курс стоїть.
+//     дохідністю, курс стоїть. Фонд, що платить, у ціні не росте: його дохід
+//     приходить виплатами й уже стоїть серед надходжень.
 //
 // Готівки в брокерів тут немає: рахунків застосунок не веде.
 //
@@ -532,7 +533,14 @@ func needStages(src *sources, m needMarket, today, by domain.Date) ([][]*NeedRow
 		add(&own, r)
 	}
 	for i := range hold.Funds {
-		add(&own, needFund(src, &hold.Funds[i].FundPosition, today))
+		f := &hold.Funds[i].FundPosition
+		r := needFund(src, f, today, by)
+		// Закритий до дати фонд віддасть гроші сам, продавати нічого.
+		if fundClosed("", string(r.Until), by) {
+			add(&stages[0], r)
+		} else {
+			add(&own, r)
+		}
 	}
 	return append(stages, reserveDeps, goalDeps, own), nil
 }
@@ -662,20 +670,31 @@ func needBonds(src *sources, m needMarket, hold domain.Holdings,
 //
 // Дохід за рік — та сама ставка, що в календарі виплат (fundPayoutRatePct), і
 // для накопичувального теж: рік його росту мінус податок із цього року.
-func needFund(src *sources, f *domain.FundPosition, today domain.Date) NeedRow {
+func needFund(src *sources, f *domain.FundPosition, today, by domain.Date) NeedRow {
 	ref := src.fundRefs[f.Fund]
 	cur := cmp.Or(f.Currency, money.UAH)
-	value := runwayUAH(src.rates, f.MarketValue(), cur)
-	cost := runwayUAH(src.rates, f.CostBasis, cur)
-	r := NeedRow{Kind: "fund", Name: f.Fund, Until: domain.Date(ref.CloseDate), HaveQty: f.Qty,
-		net: domain.NetAfterExitTax(value, cost, float64(ref.ExitTaxBP)/100)}
-	r.loss = value - r.net
-	if f.Qty > 0 {
-		r.unit = r.net / float64(f.Qty)
-	}
 	// Виміряна — за рік до СЬОГОДНІ: до далекої дати нових виплат у журналі ще
 	// немає, і фонд здавався б таким, що не платить.
 	measured, _ := domain.DividendYieldNet(src.fundOps, f, today)
+	value := runwayUAH(src.rates, f.MarketValue(), cur)
+	cost := runwayUAH(src.rates, f.CostBasis, cur)
+	exitTax, closed := ref.ExitTaxBP, fundClosed("", ref.CloseDate, by)
+	if closed {
+		by, exitTax = domain.Date(ref.CloseDate), ref.IncomeTaxBP
+	}
+	if ref.Kind == store.FundAccumulating {
+		years := math.Max(0, float64(domain.DaysBetween(today, by))/365)
+		value *= math.Pow(1+fundOwnRatePct(ref, measured)/100, years)
+	}
+	r := NeedRow{Kind: "fund", Name: f.Fund, Until: domain.Date(ref.CloseDate), HaveQty: f.Qty,
+		net: domain.NetAfterExitTax(value, cost, float64(exitTax)/100)}
+	if f.Qty > 0 {
+		r.unit = r.net / float64(f.Qty)
+	}
+	if closed {
+		return r // податку на закритті не уникнути, тож він не ціна
+	}
+	r.loss = value - r.net
 	rateCur := cur
 	if ref.ExpectedYieldBP > 0 {
 		rateCur = cmp.Or(ref.ExpectedYieldCur, cur)
