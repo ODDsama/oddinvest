@@ -131,7 +131,13 @@ func (e *Engine) Present(ctx context.Context, v any) error {
 // в налаштуваннях зараз. Перемкни валюту між двома читаннями — і в одній
 // відповіді лежали б гривні поруч із доларами.
 func (e *Engine) PresentLog(ctx context.Context, v any, log CashLog) error {
-	p, err := e.presenterIn(ctx, log.day.currency(), domain.NewDate(time.Now()))
+	return e.PresentIn(ctx, v, log.day.currency())
+}
+
+// PresentIn — те саме, коли відомо лише код валюти, у якій уже стоїть частина
+// сум: «План проти факту» в GET /api/plan, «внесено» в GET /api/snapshots.
+func (e *Engine) PresentIn(ctx context.Context, v any, report string) error {
+	p, err := e.presenterIn(ctx, report, domain.NewDate(time.Now()))
 	if err != nil {
 		return err
 	}

@@ -973,37 +973,40 @@ func profileEvents(cashflow []domain.CashflowItem, rows []state.FundPositionRow,
 // /api/summary (тож дедлайн цілі, крива й точка незалежності — ті самі
 // числа, що й на «Майбутньому»), плюс сирі терміни інструментів, яких у
 // state.Doc немає: вони потрібні лише картинці, а не сутностям HA.
-func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, error) {
+//
+// Другим повертає валюту, у якій уже стоїть «План проти факту»: решту треба
+// перекласти в неї ж (PresentIn), а не в ту, що в налаштуваннях на той час.
+func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, string, error) {
 	today := domain.NewDate(now)
 
 	doc, err := e.BuildState(ctx, now)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 
 	flows, err := e.st.ListPlanFlows(ctx)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	actions, err := e.st.ListPlanActions(ctx)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	lots, sales, bonds, pays, err := e.Portfolio(ctx)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	arrived, err := e.Arrived(ctx, today)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	positions, err := domain.Positions(bonds, pays, lots, sales, today, arrived)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	rates, err := e.Rates(ctx)
 	if err != nil {
-		return timelineDoc{}, err
+		return timelineDoc{}, "", err
 	}
 	// Свідомо ковтані, як і в state_sources.go: порожній довідник вкладів
 	// чи фондів — звичайний стан, не привід валити стрічку.
@@ -1155,5 +1158,5 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 		}
 	}
 
-	return out, nil
+	return out, day.currency(), nil
 }

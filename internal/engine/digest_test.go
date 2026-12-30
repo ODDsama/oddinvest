@@ -87,6 +87,54 @@ func TestPresentLogKeepsCurrencyOfTheLog(t *testing.T) {
 	}
 }
 
+// Те саме в GET /api/plan: «План проти факту» вже перекладено, решту — ні.
+func TestPresentInKeepsOneCurrency(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := time.Now()
+	today := domain.NewDate(now)
+	if err := st.SaveRate(t.Context(), money.USD, 400000, today.AddMonths(-6)); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []int{-3, -1} {
+		d := domain.Date(MonthKeyAt(today, m) + "-10")
+		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{Date: d, Amount: 400_00, Currency: money.UAH}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveSnapshot(t.Context(), store.Snapshot{Date: d, ReserveUAH: 400_00, MonthTargetUAH: 400_00}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := New(st, testLogger())
+	set := func(cur string) {
+		t.Helper()
+		if err := st.SetSetting(t.Context(), ReportCurrencyKey, cur); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		was, now string
+		want     float64
+	}{{money.UAH, money.USD, 400}, {money.USD, money.UAH, 10}} {
+		set(c.was)
+		plan, report, err := e.PlanTimeline(t.Context(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set(c.now)
+		if err := e.PresentIn(t.Context(), &plan, report); err != nil {
+			t.Fatal(err)
+		}
+		last := plan.History[len(plan.History)-1]
+		if last.ActualUAH.Major() != c.want || last.GapUAH != last.ActualUAH {
+			t.Errorf("%s → %s: внесено %v, бракувало %v", c.was, c.now, last.ActualUAH, last.GapUAH)
+		}
+	}
+}
+
 // Пояснення називає лише те, що вплинуло: валюта, чий курс стояв, — не
 // причина, а коли стояли всі або рухатись нема чому, про це й сказано.
 func TestDigestFXNamesOnlyWhatMoved(t *testing.T) {

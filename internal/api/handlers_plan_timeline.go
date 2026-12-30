@@ -9,12 +9,12 @@ import (
 
 // handlePlanTimeline — GET /api/plan.
 func (s *Server) handlePlanTimeline(w http.ResponseWriter, r *http.Request) {
-	out, err := s.PlanTimeline(r.Context(), time.Now())
+	out, report, err := s.PlanTimeline(r.Context(), time.Now())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.Present(r.Context(), &out); err != nil {
+	if err := s.PresentIn(r.Context(), &out, report); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

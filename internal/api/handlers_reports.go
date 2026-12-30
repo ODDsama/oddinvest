@@ -164,6 +164,7 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	// відсутність поля й читається як «записаний».
 	cols := store.SnapshotColumns()
 	out := make([]map[string]any, 0, len(snaps))
+	report := ""
 	for i := range snaps {
 		row := make(map[string]any, len(cols)+3)
 		row["date"] = string(snaps[i].Date)
@@ -180,8 +181,9 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 			}
 			row[c] = state.UAH(v)
 		}
-		// Уже у валюті звітності, тож презентер її не чіпає.
-		row["put"] = snaps[i].Put
+		// Уже у валюті звітності, тож презентер її не чіпає, — а решту
+		// перекладає в неї ж: у налаштуваннях валюта могла щойно змінитись.
+		row["put"], report = snaps[i].Put, snaps[i].Put.Currency()
 		if snaps[i].Live {
 			row["live"] = true
 		}
@@ -189,7 +191,7 @@ func (s *Server) handleSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	// Кожен рядок — курсом СВОЄЇ дати: презентер читає "date" з мапи так
 	// само, як money:"asof" зі структури.
-	if err := s.Present(r.Context(), &out); err != nil {
+	if err := s.PresentIn(r.Context(), &out, report); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
