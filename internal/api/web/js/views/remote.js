@@ -30,10 +30,19 @@ const TUNNEL_STATE = {
   inactive: ["muted", "жодного зʼєднання"],
 };
 
+/** Вийти на цьому пристрої. Спільна для кнопки тут і ⎋ у шапці компʼютера. */
+export async function logout(store) {
+  try { await store.raw("logout", { method: "POST" }); }
+  finally { window.location.reload(); }
+}
+
 function passwordCard(auth) {
-  // «Вийти на інших пристроях» — лише коли замок є: без пароля сесій
-  // немає, і відкликати нема чого.
-  const sessions = auth.enabled ? `<div class="pv-row mt"><span>Інші пристрої</span>
+  // «Вийти» — тут і тільки тут на телефоні: у шапці місце потрібніше
+  // «+» і назві портфеля (власник, 2026-12-29). Обидва рядки — лише коли
+  // замок є: без пароля сесій немає, і виходити нема звідки.
+  const sessions = auth.enabled ? `<div class="pv-row mt"><span>Цей пристрій</span>
+      <button type="button" class="quiet" id="btnLogout">Вийти</button></div>
+    <div class="pv-row"><span>Інші пристрої</span>
       <button type="button" class="quiet" id="btnSessionsRevoke">Вийти на інших пристроях</button></div>
     <div class="sub-xs muted">Загубився телефон чи вхід лишився на чужому компʼютері — усі
       раніше видані сесії перестануть діяти, а цей браузер лишиться в застосунку.
@@ -209,6 +218,8 @@ export async function remote(ctx, main) {
       btn.disabled = false;
     }
   });
+
+  main.querySelector("#btnLogout")?.addEventListener("click", () => logout(ctx.store));
 
   main.querySelector("#btnSessionsRevoke")?.addEventListener("click", async () => {
     if (!await confirmDialog(ctx,

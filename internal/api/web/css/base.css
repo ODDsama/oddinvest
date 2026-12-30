@@ -222,7 +222,7 @@ header .sp { flex: 1 1 auto; min-width: var(--oi-gap); }
 .hdr-delta.up { color: var(--oi-ok); }
 .hdr-delta.down { color: var(--oi-danger); }
 
-/* Квадратні кнопки шапки: ⚙ і ↻. */
+/* Квадратні кнопки шапки. */
 .hdr-btn {
   display: inline-flex;
   align-items: center;
@@ -239,6 +239,10 @@ header .sp { flex: 1 1 auto; min-width: var(--oi-gap); }
   line-height: 1;
   text-decoration: none;
 }
+/* display вище сильніший за [hidden] браузера, і без цього рядка сховані
+   кнопки шапки стояли на екрані: «Вийти» — там, де входу немає, ₴/$ — без
+   курсу. */
+.hdr-btn[hidden] { display: none; }
 .hdr-btn:hover { border-color: var(--oi-accent); }
 .hdr-btn[aria-current] { border-color: var(--oi-accent); color: var(--oi-accent); }
 

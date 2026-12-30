@@ -864,10 +864,7 @@ export class OddInvestApp extends HTMLElement {
       password: f.password.value, confirm: f.confirm.value,
     }));
 
-    logout?.addEventListener("click", async () => {
-      try { await this._store.raw("logout", { method: "POST" }); }
-      finally { window.location.reload(); }
-    });
+    logout?.addEventListener("click", () => remote.logout(this._store));
 
     // Одне питання на два стани. «Вийти» — лише коли є звідки; форма
     // першого пароля — щойно бекенд каже, що його ще немає, і не чекаючи
