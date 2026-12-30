@@ -59,7 +59,7 @@ import { period as monthView } from "./period.js";
 import { digest as changedView } from "./digest.js";
 import { year as yearView } from "./year.js";
 
-/** Що було за період: три вікна різної довжини. Вибирає їх другий рядок
+/** «Історія» поза журналом: три вікна різної довжини. Вибирає їх другий рядок
  *  рейки (nav.js), а не перемикач усередині. */
 export const period = changedView;
 export const month = monthView;

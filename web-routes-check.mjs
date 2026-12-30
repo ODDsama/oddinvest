@@ -146,6 +146,17 @@ for (const [from, want] of Object.entries(FALLBACK)) {
   if (got !== want) bad.push(`невідома адреса  ${from} → ${got}  — мало бути ${want}`);
 }
 
+// Група, якої немає, ховає сторінку мовчки: її посилання не малює ні рейка, ні
+// другий рядок, а сама вона за адресою відкривається далі.
+const all = panesFor("portfolio", "all");
+const heads = new Set(all.filter((p) => !p.of).map((p) => p.key));
+for (const p of all) {
+  if (p.of && !heads.has(p.of)) bad.push(`група  portfolio/all/${p.key} — у групі «${p.of}», якої немає`);
+}
+// Шість питань — рішення власника; «+ Записати» рейка не показує.
+const rail = all.filter((p) => !p.of && !p.off);
+if (rail.length !== 6) bad.push(`рейка «Портфеля цілком»: ${rail.map((p) => p.label).join(" · ")} — мало бути шість`);
+
 // ---------------------------------------------------------------------
 // 3. Кодування id
 // ---------------------------------------------------------------------
