@@ -398,7 +398,7 @@ export function decisionsCard(ctx, d) {
         cell: (r) => (r.amount && r.amount.amount
           ? fmtCur(Number(r.amount.amount), curSym(r.amount.currency)) : "—") },
       { key: "promised", label: "Обіцяли", num: true,
-        cell: (r) => pct(r.promised_pct) },
+        cell: (r) => (r.rank_pos ? pct(r.promised_pct) : "—") },
       { key: "actual", label: "За фактом", num: true,
         cell: (r) => (r.basis === "за фактом виплат"
           ? pct(r.actual_pct)
@@ -448,14 +448,14 @@ function decisionsSummaryHTML(s) {
     : ""}
     ${s.reserve_count
     ? `<div class="pv-row"><span class="muted">Рухів у резерв (${s.reserve_count}) — доступне тоді давало</span>
-        <span>${pp(s.reserve_forgone_pct_avg)}</span></div>
+        <span>${pct(s.reserve_forgone_pct_avg, 2)}</span></div>
       <div class="sub-xs">Це НЕ втрачене. Резерв тримають, щоб не продавати папір у
         поганий місяць, і в рядки вище він не входить: верхнім рядком рейтингу він
         не стоїть ніколи, тож у частці «взяв верхній» кожен його рух читався б як
         порушення дисципліни.</div>` : ""}
     ${s.goal_count
     ? `<div class="pv-row"><span class="muted">Рухів у цілі (${s.goal_count}) — доступне тоді давало</span>
-        <span>${pp(s.goal_forgone_pct_avg)}</span></div>
+        <span>${pct(s.goal_forgone_pct_avg, 2)}</span></div>
       <div class="sub-xs">Так само НЕ втрачене й так само поза рядками вище — але
         окремо від резерву: на авто збирають, ЩОБ його купити, а резерв тримають, щоб
         не чіпати. Одне число на двох сховало б, скільки з відкладеного піде назад

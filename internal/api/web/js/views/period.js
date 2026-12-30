@@ -200,8 +200,10 @@ export function decisionsHTML(p, title = "Рішення місяця") {
         // Сума рішення — у ЇЇ валюті (доларовий папір — долари), тож і
         // знак її, а не валюти звітності.
         cell: (r) => fmtMoney(r.amount) },
+      // Без місця в рейтингу немає й обіцянки: резерв і ціль у ньому не стоять, а
+      // «0,0%» читалось би як порада помічника.
       { key: "promised", label: "Обіцяло", num: true, prio: 3,
-        cell: (r) => pct(r.promised_pct) },
+        cell: (r) => (r.rank_pos ? pct(r.promised_pct) : "—") },
       { key: "rank", label: "Місце", num: true, prio: 3,
         cell: (r) => (r.rank_pos ? `${r.rank_pos}-й` : "—") },
       { key: "vs", label: "Проти верхнього", num: true, prio: 3,
