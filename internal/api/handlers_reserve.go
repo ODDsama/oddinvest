@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
@@ -61,7 +62,7 @@ func reserveFromReq(req reserveReq) (store.ReserveOp, error) {
 	cur := cmp.Or(req.Currency, money.UAH)
 	minor, err := domain.ParseDecimalToMinor(req.Amount, cur)
 	if err != nil {
-		return store.ReserveOp{}, err
+		return store.ReserveOp{}, fmt.Errorf("сума: %w", err)
 	}
 	// Нуль відхиляємо: рух на нуль нічого не змінює, але засмічує журнал і
 	// зсуває «останній рух» на дату, коли насправді нічого не сталось.
@@ -84,7 +85,7 @@ func (s *Server) reserveLoanFromReq(ctx context.Context, req reserveReq, opID in
 	l := store.ReserveLoan{OpID: opID, Note: req.Note}
 	bp, err := parsePercentBPOpt(req.LoanRatePct)
 	if err != nil {
-		return l, err
+		return l, fmt.Errorf("ставка позики: %w", err)
 	}
 	if bp > 0 {
 		l.RateBP = bp

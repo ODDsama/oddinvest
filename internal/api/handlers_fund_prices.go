@@ -10,9 +10,8 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 )
@@ -66,8 +65,12 @@ func (s *Server) handleAddFundPrices(w http.ResponseWriter, r *http.Request) {
 	for i, p := range req.Points {
 		price, err := domain.ParseDecimalToScale(p.Price, fundPriceScaleDigits)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest,
-				errors.New("рядок "+strconv.Itoa(i+1)+": "+err.Error()))
+			err = fmt.Errorf("ціна: %w", err)
+			// Номер рядка — лише пачці: у формі однієї ціни рядків немає.
+			if len(req.Points) > 1 {
+				err = fmt.Errorf("рядок %d: %w", i+1, err)
+			}
+			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
 		pts = append(pts, domain.FundPrice{
@@ -103,7 +106,7 @@ func (s *Server) handleUpdateFundPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	price, err := domain.ParseDecimalToScale(req.Price, fundPriceScaleDigits)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("ціна: %w", err))
 		return
 	}
 	if err := s.st.UpdateFundPricePoint(r.Context(), domain.FundPrice{

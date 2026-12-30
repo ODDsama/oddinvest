@@ -52,7 +52,7 @@ type lotReq struct {
 func (s *Server) lotFromReq(r *http.Request, req lotReq) (domain.Lot, error) {
 	var out domain.Lot
 	if req.Qty <= 0 {
-		return out, errors.New("qty має бути > 0")
+		return out, errors.New("кількість має бути більшою за нуль")
 	}
 	bd, err := domain.ParseDate(req.BuyDate)
 	if err != nil {

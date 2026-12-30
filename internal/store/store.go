@@ -315,7 +315,7 @@ func (s *Store) ListLots(ctx context.Context) ([]domain.Lot, error) {
 // вставки exclude = 0: такого id не буває, і умова нікого не виключає.
 func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (string, error) {
 	if sl.Qty <= 0 {
-		return "", fmt.Errorf("кількість продажу має бути > 0, а не %d", sl.Qty)
+		return "", errors.New("кількість має бути більшою за нуль")
 	}
 	var lotQty int64
 	var lotCur string
@@ -340,7 +340,7 @@ func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (st
 		return "", err
 	}
 	if sold.Int64+sl.Qty > lotQty {
-		return "", fmt.Errorf("продаж %d + продано раніше %d > лот %d", sl.Qty, sold.Int64, lotQty)
+		return "", fmt.Errorf("продаєш %d, а в лоті лишилось %d", sl.Qty, lotQty-sold.Int64)
 	}
 	return lotCur, nil
 }

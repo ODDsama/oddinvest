@@ -71,10 +71,10 @@ func termDepositFromReq(req termDepositReq) (domain.Deposit, error) {
 	cur := cmp.Or(strings.TrimSpace(req.Currency), money.UAH)
 	principal, err := domain.ParseDecimalToMinor(req.Principal, cur)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("сума: %w", err)
 	}
 	if principal <= 0 {
-		return out, errors.New("тіло вкладу має бути > 0")
+		return out, errors.New("сума вкладу має бути більшою за нуль")
 	}
 	rate, err := parsePercentBP(req.RatePct)
 	if err != nil {
@@ -290,11 +290,11 @@ func (s *Server) topupFromReq(r *http.Request, depID int64) (domain.DepositTopup
 	}
 	amt, err := domain.ParseDecimalToMinor(req.Amount, dep.Currency)
 	if err != nil {
-		return domain.DepositTopup{}, dep, http.StatusBadRequest, err
+		return domain.DepositTopup{}, dep, http.StatusBadRequest, fmt.Errorf("сума: %w", err)
 	}
 	if amt <= 0 {
 		return domain.DepositTopup{}, dep, http.StatusBadRequest,
-			errors.New("сума поповнення має бути > 0")
+			errors.New("сума поповнення має бути більшою за нуль")
 	}
 	return domain.DepositTopup{DepositID: depID, Date: d, Amount: amt}, dep, http.StatusOK, nil
 }

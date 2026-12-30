@@ -50,15 +50,15 @@ func fundOpFromReq(req fundOpReq) (domain.FundOp, error) {
 	cur := cmp.Or(req.Currency, money.UAH)
 	amount, err := domain.ParseDecimalToMinor(req.Amount, cur)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("сума: %w", err)
 	}
 	if amount <= 0 {
-		return out, errors.New("сума має бути > 0")
+		return out, errors.New("сума має бути більшою за нуль")
 	}
 	var tax int64
 	if strings.TrimSpace(req.Tax) != "" {
 		if tax, err = domain.ParseDecimalToMinor(req.Tax, cur); err != nil {
-			return out, err
+			return out, fmt.Errorf("податок: %w", err)
 		}
 	}
 	// Кількість обов'язкова для купівлі й продажу і безглузда для
@@ -66,7 +66,7 @@ func fundOpFromReq(req fundOpReq) (domain.FundOp, error) {
 	if kind == domain.FundDividend {
 		req.Qty = 0
 	} else if req.Qty <= 0 {
-		return out, errors.New("кількість сертифікатів має бути > 0")
+		return out, errors.New("кількість сертифікатів має бути більшою за нуль")
 	}
 	return domain.FundOp{Date: d, Fund: strings.TrimSpace(req.Fund), Kind: kind,
 		Qty: req.Qty, Amount: amount, Tax: tax, Currency: cur,

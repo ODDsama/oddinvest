@@ -22,18 +22,21 @@ function noteUnauthorized(resp) {
 }
 
 /** Спільний розбір відповіді: помилку піднімаємо з текстом тіла, бо
- *  голий 400 не каже, що саме бекенд не прийняв. */
+ *  голий 400 не каже, що саме бекенд не прийняв.
+ *
+ *  Відмова (4xx) — речення для людини, і код перед ним нічого їй не додає.
+ *  Код лишається там, де він і є звісткою: зламалось на сервері (5xx) або
+ *  відповів не він (проксі зі своєю сторінкою замість JSON). */
 async function unwrap(resp) {
   noteUnauthorized(resp);
   if (!resp.ok) {
     const txt = await resp.text().catch(() => "");
-    // Бекенд віддає {"error": "..."} — витягуємо саме його, якщо є.
-    let msg = txt.slice(0, 300);
+    let msg = `${resp.status}: ${txt.slice(0, 300)}`;
     try {
       const j = JSON.parse(txt);
-      if (j && j.error) msg = j.error;
+      if (j && j.error) msg = resp.status < 500 ? j.error : `${resp.status}: ${j.error}`;
     } catch (_) { /* не JSON — лишаємо як є */ }
-    const err = new Error(`${resp.status}: ${msg}`);
+    const err = new Error(msg);
     // Статус ще й окремим полем. soft() мусить відрізнити «маршруту ще
     // немає» (404 на старшому бекенді — очікувано) від поломки, а
     // виколупувати число регуляркою з тексту означало б прив'язати цю

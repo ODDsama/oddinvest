@@ -27,6 +27,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -80,16 +81,16 @@ func npfAccountFromReq(req npfAccountReq) (domain.NPFAccount, error) {
 	if req.Nav != "" {
 		var err error
 		if nav, err = domain.ParseDecimalToScale(req.Nav, npfScaleDigits); err != nil {
-			return out, err
+			return out, fmt.Errorf("ЧВОПА: %w", err)
 		}
 	}
 	exp, err := pctToBP(req.ExpectedYieldPct)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("дохідність: %w", err)
 	}
 	tax, err := pctToBP(req.IncomeTaxPct)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("податок: %w", err)
 	}
 	note := ""
 	if req.Note != nil {
@@ -243,7 +244,7 @@ func (s *Server) handleSetNPFNav(w http.ResponseWriter, r *http.Request) {
 	}
 	nav, err := domain.ParseDecimalToScale(req.Nav, npfScaleDigits)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("ЧВОПА: %w", err))
 		return
 	}
 	if err := s.st.SetNPFNav(r.Context(), id, nav, domain.Date(req.Date)); err != nil {
@@ -275,11 +276,11 @@ func npfOpFromReq(req npfOpReq, cur string) (domain.NPFOp, error) {
 	}
 	units, err := domain.ParseDecimalToScale(req.Units, npfScaleDigits)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("одиниці: %w", err)
 	}
 	amount, err := domain.ParseDecimalToMinor(req.Amount, cur)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("сума: %w", err)
 	}
 	return domain.NPFOp{
 		NPFID: req.NPFID, Date: d, Units: units, Amount: amount,
@@ -510,7 +511,7 @@ func (s *Server) handleUpdateNPFNav(w http.ResponseWriter, r *http.Request) {
 	}
 	nav, err := domain.ParseDecimalToScale(req.Nav, npfScaleDigits)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("ЧВОПА: %w", err))
 		return
 	}
 	if err := s.st.UpdateNPFNavPoint(r.Context(), domain.NPFNav{

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -38,13 +39,22 @@ func ParseDecimalToScale(s string, decimals int) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	// Тексти — для форми: доти людина читала «невалідне десяткове число ""» і
+	// «переповнення int64».
+	if norm == "" {
+		return 0, errors.New("впиши число")
+	}
 	r, ok := new(big.Rat).SetString(norm)
 	if !ok {
-		return 0, fmt.Errorf("невалідне десяткове число %q", s)
+		return 0, fmt.Errorf("«%s» — не число", s)
 	}
 	pow := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(decimals)), nil))
 	r.Mul(r, pow)
-	return RatToInt64HalfEven(r)
+	v, err := RatToInt64HalfEven(r)
+	if err != nil {
+		return 0, errors.New("число завелике")
+	}
+	return v, nil
 }
 
 // NormalizeDecimal — число так, як його пише людина в Україні, у

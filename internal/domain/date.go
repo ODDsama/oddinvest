@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
@@ -14,9 +15,14 @@ const dateLayout = "2006-01-02"
 
 func NewDate(t time.Time) Date { return Date(t.Format(dateLayout)) }
 
+// ParseDate. Помилка — речення для людини: її текст показує форма, а «parsing
+// time "" as "2006-01-02"» із Go не каже, що зробити.
 func ParseDate(s string) (Date, error) {
+	if s == "" {
+		return "", errors.New("вкажи дату")
+	}
 	if _, err := time.Parse(dateLayout, s); err != nil {
-		return "", fmt.Errorf("невалідна дата %q: %w", s, err)
+		return "", fmt.Errorf("не схоже на дату: «%s»", s)
 	}
 	return Date(s), nil
 }

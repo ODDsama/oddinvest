@@ -32,7 +32,7 @@ func (s *Server) bondPrice(ctx context.Context, isin, cur, rate, price, extra st
 	cur = strings.ToUpper(strings.TrimSpace(cur))
 	switch {
 	case b == nil && cur == "":
-		return nil, nil, engine.BadRequestf("папір не в довіднику — вкажіть currency явно")
+		return nil, nil, engine.BadRequestf("%s немає в довіднику — перевір цифри або вибери валюту", isin)
 	case b == nil:
 	case cur == "":
 		cur = b.Nominal.Currency().Code
@@ -81,7 +81,7 @@ func (s *Server) bondPrice(ctx context.Context, isin, cur, rate, price, extra st
 	}
 	if strings.TrimSpace(extra) != "" {
 		if sum, err = toBond(engine.ParseMoney(extra, in)); err != nil {
-			return nil, nil, err
+			return nil, nil, engine.BadRequestf("комісія чи накопичений купон: %v", err)
 		}
 	}
 	return unit, sum, nil

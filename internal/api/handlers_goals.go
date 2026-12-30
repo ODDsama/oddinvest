@@ -55,7 +55,7 @@ func goalFromReq(req goalReq) (store.Goal, error) {
 	cur := cmp.Or(strings.TrimSpace(req.Currency), money.UAH)
 	minor, err := domain.ParseDecimalToMinor(req.Amount, cur)
 	if err != nil {
-		return store.Goal{}, err
+		return store.Goal{}, fmt.Errorf("сума: %w", err)
 	}
 	// Нуль і мінус відхиляємо: ціль — це сума, до якої йдуть, і нульова
 	// перетворила б увесь прогрес на ділення на нуль, а відʼємна не означає
@@ -204,7 +204,7 @@ func goalOpFromReq(req goalOpReq) (store.GoalOp, error) {
 	cur := cmp.Or(strings.TrimSpace(req.Currency), money.UAH)
 	minor, err := domain.ParseDecimalToMinor(req.Amount, cur)
 	if err != nil {
-		return store.GoalOp{}, err
+		return store.GoalOp{}, fmt.Errorf("сума: %w", err)
 	}
 	// Нуль відхиляємо з того самого доводу, що в резерву: рух на нуль нічого
 	// не змінює, але засмічує журнал і зсуває «останній рух» на дату, коли

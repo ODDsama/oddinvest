@@ -458,7 +458,7 @@ func debtOpFromReq(req debtOpReq, debt domain.Debt) (domain.DebtOp, error) {
 	}
 	minor, err := domain.ParseDecimalToMinor(req.Amount, debt.Currency)
 	if err != nil {
-		return domain.DebtOp{}, err
+		return domain.DebtOp{}, fmt.Errorf("сума: %w", err)
 	}
 	// Тільки додатна: напрям несе вид, а не знак (правило 0025). Відʼємна
 	// сума при вигляді payment означала б «унесення навпаки», тобто те
