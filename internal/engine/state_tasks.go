@@ -920,46 +920,65 @@ func fundRef(s *suggestion) string {
 // Оцінені дивіденди фондів сюди не входять із тієї самої причини, що й у
 // сусідню задачу: позначати оцінку нема чого, її справжній запис — операція
 // фонду з виписки.
+//
+// # ГРОШІ РЕЗЕРВУ Й ЦІЛЕЙ
+//
+// Виплата їхнього паперу чи вкладу в них і лишається (earmark_pool.go), тож
+// ноги в маршруті не має. Сума в заголовку — уся, бо стільки прийде в банк, а
+// маршрут обіцяний лише портфельній частині. Немає її — відмітка живе в
+// календарі: на сторінці маршруту кнопки для цих грошей не знайти.
 func arrivedTodayTask(src *sources, today domain.Date) (state.Task, bool) {
-	cf, err := domain.FuturePayments(src.pays, src.allLots(), src.sales, today)
-	if err != nil {
-		return state.Task{}, false
-	}
-	cf = append(cf, domain.DepositCashflows(src.termDeposits, today)...)
-	n := 0
-	sum := map[string]int64{}
-	for _, it := range cf {
-		if it.Date != today {
-			continue
-		}
-		// Уже позначене — гроші вже на рахунку, і помічник їх бачить.
-		if src.statuses[it.ISIN+"|"+string(it.Date)] != "" {
-			continue
-		}
-		n++
-		sum[it.Amount.Currency().Code] += it.Amount.Amount()
-	}
-	if n == 0 {
-		return state.Task{}, false
-	}
-	// Суми по валютах НЕ зводяться докупи: валюти перелічуються, як їх і
-	// отримають — окремими сумами на окремі рахунки. Гривнева частина при
-	// цьому йде у валюті звітності, як і решта прози (moneyText), а
-	// доларова лишається доларовою — тим самим правилом, що й у презентера.
 	mt := moneyTextOfSrc(src)
-	codes := slices.Sorted(maps.Keys(sum))
-	parts := make([]string, 0, len(codes))
-	for _, c := range codes {
-		parts = append(parts, mt.cur(float64(sum[c])/100, c))
+	due := func(lots []domain.Lot, deposits []domain.Deposit) string {
+		cf, err := domain.FuturePayments(src.pays, lots, src.sales, today)
+		if err != nil {
+			return ""
+		}
+		cf = append(cf, domain.DepositCashflows(deposits, today)...)
+		sum := map[string]int64{}
+		for _, it := range cf {
+			if it.Date != today {
+				continue
+			}
+			// Уже позначене — гроші вже на рахунку, і помічник їх бачить.
+			if src.statuses[it.ISIN+"|"+string(it.Date)] != "" {
+				continue
+			}
+			sum[it.Amount.Currency().Code] += it.Amount.Amount()
+		}
+		// Суми по валютах НЕ зводяться докупи: валюти перелічуються, як їх і
+		// отримають — окремими сумами на окремі рахунки. Гривнева частина при
+		// цьому йде у валюті звітності, як і решта прози (moneyText), а
+		// доларова лишається доларовою — тим самим правилом, що й у презентера.
+		codes := slices.Sorted(maps.Keys(sum))
+		parts := make([]string, 0, len(codes))
+		for _, c := range codes {
+			parts = append(parts, mt.cur(float64(sum[c])/100, c))
+		}
+		return strings.Join(parts, " + ")
 	}
-	return state.Task{
+	total := due(src.allLots(), src.termDeposits)
+	if total == "" {
+		return state.Task{}, false
+	}
+	t := state.Task{
 		ID: "route-arrived", Sev: sevNow, Rank: 45,
-		Title: fmt.Sprintf("Сьогодні надходить %s", strings.Join(parts, " + ")),
+		Title: "Сьогодні надходить " + total,
 		Why: "Маршрут уже знає, куди ці гроші ведуть за твоєю політикою. " +
 			"Позначиш отриманими — і розкладка відкриється на цю саму суму.",
 		When:   dayMonth(today),
 		Action: actConfirmRoute,
-	}, true
+	}
+	switch own := due(src.lots, slices.DeleteFunc(slices.Clone(src.termDeposits), domain.Deposit.Earmarked)); own {
+	case total:
+	case "":
+		t.Why = "Ці гроші й далі належать резерву чи цілі: розкладати їх не треба, лише познач отриманими."
+		t.Action = actConfirmPay
+	default:
+		t.Why = "З них у портфель — " + own + ", решта лишається резерву чи цілі. " +
+			"Позначиш отриманими — і розкладка відкриється на портфельну частину."
+	}
+	return t, true
 }
 
 // unconfirmedTask — виплати, дата яких минула, а відмітки немає.

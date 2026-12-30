@@ -180,6 +180,36 @@ func TestArrivedTodayTask(t *testing.T) {
 	}
 }
 
+// Гроші паперу резерву й вкладу цілі розкладати не можна: маршрут обіцяний лише
+// портфельній частині, а без неї задача веде туди, де є сама відмітка.
+func TestArrivedTodayTaskSplitsKeptMoney(t *testing.T) {
+	today := domain.Date("2026-08-28")
+	lot := func(qty int64) []domain.Lot {
+		return []domain.Lot{{ISIN: "UA0001", Qty: qty, PricePerBond: money.New(1000_00, money.UAH),
+			BuyDate: "2026-01-01", Channel: "nord"}}
+	}
+	pays := []domain.Payment{{ISIN: "UA0001", PayDate: today, Type: domain.PayCoupon,
+		PerBond: money.New(111_00, money.UAH)}}
+	goalDeposit := []domain.Deposit{{ID: 1, GoalID: 7, Bank: "ПРУТ", Currency: money.UAH, Principal: 9_000_00,
+		OpenDate: "2026-01-01", MaturityDate: today, Payout: domain.PayoutEnd}}
+
+	for _, c := range []struct {
+		name          string
+		src           sources
+		title, why, a string
+	}{
+		// 5 паперів по 111, портфельних два.
+		{"змішаний папір", sources{lots: lot(2), reserveLots: lot(3), pays: pays}, "555", "222", actConfirmRoute},
+		{"лише резерв", sources{reserveLots: lot(3), pays: pays}, "333", "резерву чи цілі", actConfirmPay},
+		{"вклад цілі", sources{termDeposits: goalDeposit}, "9\u00a0000", "резерву чи цілі", actConfirmPay},
+	} {
+		got, ok := arrivedTodayTask(&c.src, today)
+		if !ok || !strings.Contains(got.Title, c.title) || !strings.Contains(got.Why, c.why) || got.Action != c.a {
+			t.Errorf("%s: %q / %q / %s, чекали %s, %s, %s", c.name, got.Title, got.Why, got.Action, c.title, c.why, c.a)
+		}
+	}
+}
+
 // Погашення приходить разом з останнім купоном, і відмітка в них одна: у
 // календарі, куди веде задача, це один рядок.
 func TestUnconfirmedCountsRedemptionWithCouponOnce(t *testing.T) {
