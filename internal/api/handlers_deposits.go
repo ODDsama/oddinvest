@@ -388,7 +388,7 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 }
 
 // handleAddDepositTopup — POST /api/term-deposits/{id}/topups.
-// Сума в валюті вкладу; за замовчуванням у UI — тіло відкриття.
+// Сума в валюті вкладу.
 func (s *Server) handleAddDepositTopup(w http.ResponseWriter, r *http.Request) {
 	depID, err := pathID(r)
 	if err != nil {

@@ -13,6 +13,7 @@ import { refSelect, refValue, wireRefs } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { opsGrid, actionsCol } from "../grid.js";
 import { PAYOUT_LABEL } from "../constants.js";
+import { currency } from "../currency.js";
 import { reserveCashField, reserveCashBody, reserveCashGone, wireReserveCash } from "./money-cards.js";
 
 
@@ -177,13 +178,24 @@ export function depositFormHTML(ctx, prefill = null) {
   return early + formHTML({ id: "termDepForm", fields: depositFields(ctx, prefill), submit: "Додати" });
 }
 
+/** Дохід, що чекає на цей вклад: сума задачі «можна поповнити» (state_tasks.go).
+ *  Лише коли вона у валюті самого вкладу — перераховану вписувати не можна. */
+function waitingFor(ctx, dep) {
+  const t = (((ctx || {}).summary || {}).tasks || [])
+    .find((x) => x.action === "top-up-deposit" && x.ref === `deposit:${dep.id}`);
+  return t && dep.principal.currency === currency() ? Number(t.amount_uah).toFixed(2) : "";
+}
+
 /** Поля поповнення. Валюти серед них немає навмисно: її задає вклад, і
- *  питати означало б дозволити відповісти неправильно. */
+ *  питати означало б дозволити відповісти неправильно.
+ *
+ *  Тіло вкладу — лише підказка. Доти воно стояло в самому полі, і після запису
+ *  теж: зайве натискання «Поповнити» подвоювало вклад. */
 export const topupFields = (ctx, row = null, dep = null) => [
   dateField("date", "Дата поповнення", row ? { value: row.date } : {}),
   moneyField("amount", "Сума", {
-    required: true,
-    value: row ? row.amount.amount : (dep ? dep.principal.amount : ""),
+    required: true, ph: dep ? dep.principal.amount : "",
+    value: row ? row.amount.amount : dep ? waitingFor(ctx, dep) : "",
   }),
   row ? "" : reserveCashField(),
 ];

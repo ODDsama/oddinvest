@@ -18,7 +18,7 @@ import { setNPF } from "./internal/api/web/js/npf.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
-import { depositFormHTML, depositPrefill, wireDeposits } from "./internal/api/web/js/views/deposits.js";
+import { depositFormHTML, depositPrefill, topupFormHTML, wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { goalOpFormHTML, goalsEmptyHTML } from "./internal/api/web/js/views/goals.js";
 import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
@@ -448,6 +448,21 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const [topup, close, fresh] = await open("record");
   if (topup < 0 || close < topup || fresh < close) bad.push(`вклад, «Записати»: поповнити ${topup}, розірвати ${close}, новий ${fresh}`);
   same("вклад, форми у «Що маю»", (await open("have")).join(), "-1,-1,-1");
+}
+
+// --- поповнення ---
+// Тіло вкладу — підказка, а не сума: зайве натискання подвоювало б вклад. Вписана
+// вона лише тоді, коли задача каже, скільки доходу чекає саме на нього.
+{
+  const d = { id: 3, principal: uah("12000.00") };
+  const amount = (tasks, dep = d) => (topupFormHTML(ctxOf({}, { summary: { tasks } }), dep).match(/<input[^>]*name="amount"[^>]*>/) || [""])[0];
+  const waits = [{ action: "top-up-deposit", ref: "deposit:3", amount_uah: 14820.5 }];
+  for (const [what, html, want] of [["задачі немає", amount([]), ""], ["із задачі", amount(waits), "14820.50"],
+    ["задача про інший вклад", amount(waits, { ...d, id: 4 }), ""],
+    ["вклад у доларах", amount(waits, { ...d, principal: { amount: "500.00", currency: "USD" } }), ""]]) {
+    same(`поповнення, ${what}`, (html.match(/ value="([^"]*)"/) || ["", ""])[1], want);
+    if (!html.includes(`placeholder="${what.includes("доларах") ? "500.00" : "12000.00"}"`)) bad.push(`поповнення, ${what}: тіла в підказці немає`);
+  }
 }
 
 // --- задача → форма ---
