@@ -284,7 +284,7 @@ class Select {
 }
 {
   const repaid = (amount) => [{ bank: "Банк А", currency: "UAH", amount, since: `${YEAR}-03-10` }];
-  const ctx = ctxOf({}, { summary: {
+  const ctx = ctxOf({}, { brokers: [{ id: 2, name: "банк а" }, { id: 1, name: "Банк А" }], summary: {
     reserve: { repaid: repaid(1234), holdings: [{ bank: "Банк А", currency: "UAH", amount: 2000 },
       { bank: "Банк Б", currency: "UAH", amount: 500 }, { place: "готівка", currency: "USD", amount: 700 }] },
     goals: [{ id: 7, repaid: repaid(300) }],
@@ -333,13 +333,16 @@ class Select {
   same("гроші, місце в запиті", JSON.stringify(reserveCashBody(form)), '{"place":"готівка"}');
 
   // Вклад цілі бере погашене своєї цілі, а не резерву.
-  const to = (goal) => {
+  const to = (goal, bank = "Банк А") => {
     sel.innerHTML = '<option value="">нові</option>';
-    wireReserveCash(ctx, form, () => ({ cur: "UAH", bank: "банк а", to: goal }));
+    wireReserveCash(ctx, form, () => ({ cur: "UAH", bank, to: goal }));
     return sel.text;
   };
   same("гроші, вклад цілі", to("7"), "спершу 300,00 ₴ погашеного тут, решта нові");
   same("гроші, вклад іншої цілі", to("8"), "нові");
+  // Установу шукаємо, як сервер: тезка — інша, а третє написання веде до першої.
+  same("гроші, тезка установи", to("7", "банк а"), "нові");
+  same("гроші, установа інакшим регістром", to("7", "БАНК А"), "спершу 300,00 ₴ погашеного тут, решта нові");
 }
 {
   // Поля форми вкладу: куди йде запис, каже вона сама.

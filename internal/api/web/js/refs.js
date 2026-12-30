@@ -150,6 +150,12 @@ const REFS = {
   },
 };
 
+/** Назва з довідника, яку сервер знайде за введеною (store.findRef): точна —
+ *  перша, бо у старій базі тезки бувають, далі без регістру. */
+export const findRef = (names, value) => {
+  const low = String(value).toLowerCase();
+  return names.find((n) => n === String(value)) || names.find((n) => n.toLowerCase() === low);
+};
 
 /** Поле-посилання на існуючу сутність.
  *
@@ -160,9 +166,8 @@ const REFS = {
  *  першому ж збереженні. Той самий довід, що й у app.js:_brokerList, який
  *  бере об'єднання довідника з тим, що зустрічалось у лотах.
  *
- *  Інший лише регістром — той самий запис: сервер шукає назви без нього, а
- *  «Inzhur» і «inzhur» поруч читались би як два брокери. Точний збіг перший,
- *  бо у старій базі тезки в довіднику бувають.
+ *  Інший лише регістром — той самий запис (findRef): «Inzhur» і «inzhur» поруч
+ *  читались би як два брокери.
  *
  *  items — дані для видів, які застосунок не тримає при собі (лот, вклад,
  *  потік). Для решти не передається. */
@@ -174,9 +179,8 @@ export function refSelect(ctx, {
   if (!spec) throw new Error("невідомий вид посилання: " + ref);
   const rows = spec.list(ctx, items);
   const withNew = allowNew == null ? spec.allowNew : allowNew;
-  const low = (v) => String(v).toLowerCase();
-  const hit = rows.find(([v]) => String(v) === String(value)) || rows.find(([v]) => low(v) === low(value));
-  const picked = hit ? hit[0] : value;
+  const hit = findRef(rows.map(([v]) => String(v)), value);
+  const picked = hit || value;
   const all = (!hit && value ? [[value, String(value)]] : []).concat(rows);
 
   // blank перекриває типовий підпис порожньої опції. Потрібне рівно там,

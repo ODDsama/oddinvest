@@ -24,7 +24,7 @@ import {
   pct as pctField, check as checkField, selectOf,
   formHTML,
 } from "../fields.js";
-import { refSelect, refSuggest, refValue } from "../refs.js";
+import { refSelect, refSuggest, refValue, findRef } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { routeFor, seg } from "../routes.js";
 import { spotName } from "../master.js";
@@ -332,7 +332,10 @@ export function wireReserveCash(ctx, form, at) {
     const cash = (reserve.holdings || []).filter((h) => h.amount > 0);
     const spots = rated ? [] : cash.filter((h) => h.currency === cur);
     const { repaid = [] } = (to === "reserve" ? reserve : goals.find((g) => String(g.id) === to)) || {};
-    const here = repaid.find((r) => r.currency === cur && (r.bank || "").toLowerCase() === bank.toLowerCase());
+    // Запис ляже установі, яку знайде сервер, а «ПРУТ» і «прут» із давньої бази — різні.
+    const names = [...(ctx.brokers || [])].sort((a, b) => a.id - b.id).map((b) => b.name);
+    const where = findRef(names, bank) || bank;
+    const here = repaid.find((r) => r.currency === cur && (r.bank || "") === where);
     // Скільки з цього лежало на дату запису, сервер не каже, тож і суми немає.
     const early = here && date && date < here.since;
     sel.innerHTML = [["", early ? "нові, крім погашеного, що вже лежало тут того дня"
