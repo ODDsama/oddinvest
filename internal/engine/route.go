@@ -97,8 +97,8 @@
 // кожним платежем за графіком перекривати лишається менше.
 //
 // Таблиця months під ногами — платежі місяцями: скільки обовʼязкового (і
-// скільки з нього карткового), планові витрати з картки і де платежів стає
-// менше.
+// скільки з нього карткового та портфельного), планові витрати з картки і де
+// платежів стає менше.
 //
 // ЗАЛИШКУ БОРГУ В НІЙ НЕМАЄ. Розстрочка тане за графіком, а картка — лише
 // від того, скільки на неї принесуть, і цього маршрут не знає: колонка
@@ -270,6 +270,11 @@ type routeMonthRow struct {
 	Month       string      `json:"month"`
 	DebtDueUAH  state.Money `json:"debt_due_uah"`
 	CardInstUAH state.Money `json:"card_inst_uah,omitzero"`
+	// DebtFromPlanUAH — скільки з DebtDueUAH не покрили непортфельні гроші
+	// (MonthPlan.DebtFromPlanUAH): на стільки менші ноги цього місяця. Без
+	// числа таблиця казала б, що платежі йдуть повз маршрут, і тоді, коли він
+	// їх оплачує.
+	DebtFromPlanUAH state.Money `json:"debt_from_plan_uah,omitzero"`
 	// PlannedUAH — планові разові витрати з картки цього місяця (0056).
 	PlannedUAH state.Money `json:"planned_uah,omitzero"`
 	PlanUAH    state.Money `json:"plan_uah"`
@@ -958,7 +963,7 @@ func (c *routeCarry) debtMonths(plans map[string]*state.MonthPlan,
 			PlannedUAH:  state.Major(d.PlannedUAH, money.UAH),
 		}
 		if mp := plans[key]; mp != nil {
-			row.PlanUAH = mp.PlanUAH
+			row.PlanUAH, row.DebtFromPlanUAH = mp.PlanUAH, mp.DebtFromPlanUAH
 		}
 		// Падіння обовʼязкового проти попереднього місяця — тут щось
 		// закрилось. Поточний місяць порівнювати нема з чим.

@@ -64,6 +64,8 @@ func TestRouteMonthsNameTheDrop(t *testing.T) {
 	for m := 0; m <= 3; m++ {
 		debt[MonthKeyAt(routeToday, m)] = routeDebtMonth{DueUAH: 2000, CardInstUAH: 500}
 	}
+	// У вересні непортфельних грошей забракло на 300 — їх заплатили ноги.
+	plans[MonthKeyAt(routeToday, 1)].DebtFromPlanUAH = uahOf(300)
 	got := buildRoute(doc, sug, routeDebtFlows(), plans, debt, allocRates, nil, nil, routeToday)
 	for m, r := range got.Months {
 		want := 0.0
@@ -77,6 +79,10 @@ func TestRouteMonthsNameTheDrop(t *testing.T) {
 	if got.Months[1].DebtDueUAH.Major() != 2000 || got.Months[1].CardInstUAH.Major() != 500 {
 		t.Errorf("вересень: обовʼязкове %.2f / карткові %.2f, чекали 2000 / 500",
 			got.Months[1].DebtDueUAH.Major(), got.Months[1].CardInstUAH.Major())
+	}
+
+	if a, b := got.Months[1].DebtFromPlanUAH.Major(), got.Months[2].DebtFromPlanUAH.Major(); a != 300 || b != 0 {
+		t.Errorf("з портфельних: вересень %.2f, жовтень %.2f, чекали 300 і 0", a, b)
 	}
 
 	plain := allocDoc([]state.RebalanceRow{kindRow("bonds", 100, 0)}, nil)
