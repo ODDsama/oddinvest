@@ -14,6 +14,8 @@
 
 import { strategy } from "./internal/api/web/js/views/policy-view.js";
 import { positions } from "./internal/api/web/js/views/portfolio-view.js";
+import { balancerCard } from "./internal/api/web/js/views/balancer.js";
+import { ANCHORS } from "./internal/api/web/js/routes.js";
 
 const bad = [];
 const textOf = (html) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
@@ -150,6 +152,30 @@ has("резерв зібрано", spent, "Набір «Спершу резер�
 not("резерв зібрано", spent, "Зараз стоїть");
 has("набір стоїть", textOf(await strategyPage(over)), "Зараз стоїть «Спершу резерв» Усі пʼятнадцять налаштувань такі, як у наборі.");
 has("свої числа", textOf(await strategyPage({ ...CUSHION, target_funds_pct: "11" })), "Налаштування свої — з готовим набором не збігаються");
+
+// Кнопка в рядку стану мусить розкрити секцію й довести до питання: сама секція
+// згорнута внизу, і без цього «Відповісти» виглядала б зламаною.
+async function pressState(settings) {
+  const went = [], asked = [], button = { dataset: {}, addEventListener: (_, fn) => { button.press = fn; } };
+  const spot = (name) => ({ scrollIntoView: () => went.push(name), focus() {} });
+  const box = { open: false, querySelector: spot, firstElementChild: spot("початок") };
+  const main = {
+    set innerHTML(html) { button.dataset.openSets = html.match(/data-open-sets="([^"]*)"/)[1]; },
+    querySelector: (q) => (q.startsWith("[data-fold") ? box : null),
+    querySelectorAll: (q) => { asked.push(q); return q === "[data-open-sets]" ? [button] : []; },
+  };
+  await strategy({ summary: {}, api: async (_, path) => (path === "settings" ? settings : []) }, main);
+  button.press();
+  return { open: box.open, went: went.join(), remembers: asked.includes("[data-fold]") };
+}
+const asks = await pressState(CUSHION);
+if (!asks.open || !asks.went.includes("lock50")) bad.push(`«Відповісти» не веде до запитання про замок: ${JSON.stringify(asks)}`);
+if (!asks.remembers) bad.push("«Стратегія» не памʼятає, що анкету розгорнули чи згорнули");
+const shows = await pressState({ ...CUSHION, target_funds_pct: "11" });
+if (!shows.open || shows.went !== "початок") bad.push(`«Готові набори» не веде до початку секції: ${JSON.stringify(shows)}`);
+
+// Адреса «Балансира» веде до його заголовка — він мусить бути на сторінці.
+if (!balancerCard().includes(`id="${ANCHORS.balancer.slice(1)}"`)) bad.push(`«Балансир»: немає місця ${ANCHORS.balancer}, куди веде посилання`);
 
 if (bad.length) console.log(`ПОРЯДОК НА СТОРІНКАХ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
