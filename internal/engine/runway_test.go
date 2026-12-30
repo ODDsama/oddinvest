@@ -110,6 +110,9 @@ func TestRunway(t *testing.T) {
 	must(st.AddDebtMark(ctx, domain.DebtMark{DebtID: card, Date: "2026-12-10", Balance: -700_000}))
 	must(st.AddPlanExpense(ctx, domain.PlanExpense{Name: "Котел", Amount: 400_000, Currency: money.UAH,
 		DueDate: "2026-12-01", PaidFrom: domain.PaidFromCard}))
+	// Сплачена вже нічого не вимагає: запас міряє гроші, які лишились.
+	must(st.AddPlanExpense(ctx, domain.PlanExpense{Name: "Гуми", Amount: 900_000, Currency: money.UAH,
+		DueDate: "2026-12-10", PaidDate: "2026-12-10", PaidFrom: domain.PaidFromPlan}))
 	a, err := st.AddPlanFlow(ctx, store.PlanFlow{Name: "Зарплата", Kind: "income", Amount: 5_000_000,
 		Currency: money.UAH, Cadence: "month", FromDate: "2026-01-01", InvestBP: 3000})
 	must(a, err)

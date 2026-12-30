@@ -261,15 +261,15 @@ func TestReceiptTermsAreOfItsMonth(t *testing.T) {
 
 // Витрати знімаються за місяцем ВІДМІТКИ, і минулий рахується так само, як
 // поточний: інакше зарплата, відмічена 31-го, і та сама, відмічена 1-го, дали
-// б дві різні суми. Сплачена разова витрата не тисне ніде — і в минулому
-// місяці теж.
+// б дві різні суми. Разова витрата, сплачена з плану, лишається в місяці, коли
+// її сплатили, і минулому теж.
 func TestReceiptKeepTakesSpendingOfItsMonth(t *testing.T) {
 	salary, rent := planFlow(1, "зарплата", "2026-01-10", 60000), planFlow(2, "оренда", "2026-01-05", 18000)
 	salary.InvestBP, rent.Kind = 5000, "expense"
 	src := &sources{
 		planFlows: []store.PlanFlow{salary, rent},
 		planExpenses: []domain.PlanExpense{
-			{Amount: 500_000, Currency: "UAH", PaidFrom: domain.PaidFromPlan, DueDate: "2026-11-20", PaidDate: "2026-11-20"},
+			{Amount: 450_000, Currency: "UAH", PaidFrom: domain.PaidFromPlan, DueDate: "2026-11-20", PaidDate: "2026-11-20"},
 			{Amount: 225_000, Currency: "UAH", PaidFrom: domain.PaidFromPlan, DueDate: "2027-01-20"},
 		},
 	}
@@ -280,7 +280,7 @@ func TestReceiptKeepTakesSpendingOfItsMonth(t *testing.T) {
 	// Премія ділить витрати із зарплатою, хоч потоку за нею й немає.
 	src.planReceipts = append(src.planReceipts,
 		store.PlanReceipt{ID: 9, Name: "премія", Month: "2027-01", Amount: 1_500_000, Currency: "UAH", InvestBP: 10000})
-	for i, want := range []float64{0.4, 0.4, 0.55, 0.55} {
+	for i, want := range []float64{0.25, 0.4, 0.55, 0.55} {
 		m := []int{-1, 0, 1, 1}[i]
 		if got := receiptKeep(src, "2026-12-30", m, src.planReceipts[i]); got != want {
 			t.Errorf("відмітка %d (місяць %+d): лишається %v, чекали %v", i, m, got, want)

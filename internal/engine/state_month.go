@@ -573,7 +573,8 @@ func buildMonthPlan(src *sources, rates fx.Rates, today domain.Date,
 	// Поглинання OnCardUAH, як у боргу, тут не робиться навмисно: контур
 	// вибрала людина, і «спершу з картки, потім із плану» було б третім
 	// правилом поверх її власного вибору.
-	out.PlannedUAH = state.Major(plannedInMonth(src, rates, today, m, after, domain.PaidFromPlan), money.UAH)
+	out.PlannedUAH = state.Major(plannedInMonth(src, rates, today, m, after, domain.PaidFromPlan)+
+		paidFromPlanInMonth(src, rates, today, m, after), money.UAH)
 	spent := out.ExpenseUAH.Major() + out.DebtFromPlanUAH.Major() + out.PlannedUAH.Major()
 
 	out.PlanUAH = state.Major(out.IncomeUAH.Major()+out.ExtraUAH.Major()-spent, money.UAH)
@@ -830,21 +831,28 @@ func installmentDueByMonth(src *sources, rates fx.Rates, today domain.Date) []fl
 }
 
 // plannedByMonth — планові витрати портфельного контуру помісячно від
-// наступного місяця (індекс 0 — місяць 1), тим самим plannedInMonth, що й
-// PlannedUAH плану місяця. nil — таких витрат попереду немає.
+// наступного місяця (індекс 0 — місяць 1), ті самі, що й PlannedUAH плану
+// місяця: разом із тими, за які записано майбутню дату сплати. nil — таких
+// витрат попереду немає.
 func plannedByMonth(src *sources, rates fx.Rates, today domain.Date) []float64 {
 	last := 0
 	for _, p := range src.planExpenses {
-		if p.PaidFrom == domain.PaidFromPlan && p.PressMonth(today) > last {
-			last = p.PressMonth(today)
+		if p.PaidFrom != domain.PaidFromPlan {
+			continue
 		}
+		m := p.PressMonth(today)
+		if p.Paid() {
+			m = MonthOffsetRaw(today, p.PaidDate)
+		}
+		last = max(last, m)
 	}
 	if last < 1 {
 		return nil
 	}
 	out := make([]float64, last)
 	for m := 1; m <= last; m++ {
-		out[m-1] = plannedInMonth(src, rates, today, m, "", domain.PaidFromPlan)
+		out[m-1] = plannedInMonth(src, rates, today, m, "", domain.PaidFromPlan) +
+			paidFromPlanInMonth(src, rates, today, m, "")
 	}
 	return out
 }
@@ -883,7 +891,8 @@ func cardLeftUAH(src *sources, rates fx.Rates, today domain.Date) float64 {
 //
 // «Чи тисне вона в цьому місяці» рахує не цикл, а domain.PlanExpense:
 // прострочена падає в поточний місяць, сплачена не тисне ніде, і обидва
-// правила мусять читатись однаково скрізь.
+// правила мусять читатись однаково скрізь. План місяця додає сплачені сам
+// (paidFromPlanInMonth): він один питає не «скільки ще піде».
 //
 // ПОСЛІДОВНІСТЬ ІЗ БОРГОМ: контур card сюди НЕ входить і не має входити.
 // OnCardUAH — валовий залишок, а не профіцит картки; побут із нього тут не
@@ -910,6 +919,35 @@ func plannedInMonth(src *sources, rates fx.Rates, today domain.Date,
 			continue
 		}
 		if after != "" && !p.Overdue(today) && !p.PressDate(today).After(after) {
+			continue
+		}
+		total += PlanFlowUAH(float64(p.Amount)/100, p.Currency, rates)
+	}
+	return domain.Round2(total)
+}
+
+// paidFromPlanInMonth — планові витрати портфельного контуру, СПЛАЧЕНІ в
+// місяці зі зсувом m, у гривні.
+//
+// ПЛАН МІСЯЦЯ — ПРО ВЕСЬ МІСЯЦЬ, а не про те, що лишилось до його кінця:
+// зарплата стоїть у ньому й після того, як прийшла, оренда — і після того, як
+// її заплатили. Витрата, яка після позначки «сплачено» виходила б із нього,
+// повертала б у план гроші, яких уже немає, і розкладка тієї самої зарплати
+// розписувала б їх по паперах.
+//
+// Місяць — дати СПЛАТИ, а не тієї, на яку витрату планували: жовтнева, за яку
+// заплатили в грудні, забрала грудневі гроші.
+//
+// Решті читачів plannedInMonth сплачена не потрібна. Картка її вже бачить — у
+// балансі звірки чи у виміряному спаленні, — а «Якщо зникне дохід» міряє
+// гроші, які лишились.
+func paidFromPlanInMonth(src *sources, rates fx.Rates, today domain.Date, m int, after domain.Date) float64 {
+	total := 0.0
+	for _, p := range src.planExpenses {
+		if !p.Paid() || p.PaidFrom != domain.PaidFromPlan || MonthOffsetRaw(today, p.PaidDate) != m {
+			continue
+		}
+		if after != "" && !p.PaidDate.After(after) {
 			continue
 		}
 		total += PlanFlowUAH(float64(p.Amount)/100, p.Currency, rates)

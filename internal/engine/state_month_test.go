@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -476,17 +477,42 @@ func TestMonthPlanOverduePlannedStillPresses(t *testing.T) {
 	}
 }
 
-func TestMonthPlanPaidPlannedGone(t *testing.T) {
+// ПОЗНАЧКА «СПЛАЧЕНО» НЕ МІНЯЄ ЖОДНОГО ЧИСЛА ПЛАНУ МІСЯЦЯ. Дохід у плані стоїть
+// увесь, і той, що вже прийшов, теж, тож витрата, яка зникала б разом із
+// позначкою, повертала б у план гроші, яких уже немає.
+func TestMonthPlanPaidPlannedStays(t *testing.T) {
 	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
 	today := domain.NewDate(now)
-	src := plannedSrc(now, planExp("Котел", "2026-07-10", "2026-07-11", domain.PaidFromPlan, 3_000_000))
-
-	p := buildMonthPlan(src, fx.Rates{}, today, 0, 0, "")
-	if p.PlannedUAH.Major() != 0 {
-		t.Errorf("сплачена тисне на %v — гроші вже пішли", p.PlannedUAH.Major())
+	for _, due := range []string{"2026-05-14", "2026-07-10", "2026-07-20"} {
+		before := buildMonthPlan(plannedSrc(now, planExp("Котел", due, "", domain.PaidFromPlan, 3_000_000)),
+			fx.Rates{}, today, 0, 0, "")
+		after := buildMonthPlan(plannedSrc(now, planExp("Котел", due, "2026-07-15", domain.PaidFromPlan, 3_000_000)),
+			fx.Rates{}, today, 0, 0, "")
+		if after.PlanUAH.Major() != 10000 || !reflect.DeepEqual(after, before) {
+			t.Errorf("дата %s: до позначки %+v, після %+v", due, before, after)
+		}
 	}
-	if p.PlanUAH.Major() != 40000 {
-		t.Errorf("нетто %v, очікували 40000", p.PlanUAH.Major())
+}
+
+// Місяць сплаченої — той, у якому пішли гроші: заплачена наперед забирає їх
+// зараз, а не у вересні, і минулий місяць помʼятає своє й після першого числа.
+func TestMonthPlanPaidPlannedPressesMonthOfPayment(t *testing.T) {
+	now := time.Date(2026, 7, 15, 10, 0, 0, 0, time.UTC)
+	src := plannedSrc(now, planExp("Гуми", "2026-09-01", "2026-07-11", domain.PaidFromPlan, 800_000))
+	for _, c := range []struct {
+		today domain.Date
+		m     int
+		want  float64
+	}{{"2026-07-15", 0, 8000}, {"2026-07-15", 1, 0}, {"2026-07-15", 2, 0}, {"2026-08-01", -1, 8000}, {"2026-08-01", 0, 0}} {
+		if p := buildMonthPlan(src, fx.Rates{}, c.today, c.m, 0, ""); p.PlannedUAH.Major() != c.want {
+			t.Errorf("%s, місяць %+d: планові %v, чекали %v", c.today, c.m, p.PlannedUAH.Major(), c.want)
+		}
+	}
+	// Сплачена наперед датою — теж місяця сплати, і прогноз веде той самий план.
+	src.planExpenses[0].PaidDate = "2026-08-05"
+	if got := plannedByMonth(src, fx.Rates{}, "2026-07-15"); len(got) != 1 || got[0] != 8000 ||
+		buildMonthPlan(src, fx.Rates{}, "2026-07-15", 1, 0, "").PlannedUAH.Major() != 8000 {
+		t.Errorf("сплачена 5 серпня: прогноз %v, чекали 8000 у серпні, як у плані", got)
 	}
 }
 
