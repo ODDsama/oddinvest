@@ -148,7 +148,7 @@ func TestCalendarKeepsPensionUntilItsDay(t *testing.T) {
 		value int64
 	}{
 		{domain.NPFAccount{Name: "Рік", AccessDate: "2027-03-31", PayoutYears: 1}, 120_000_00},
-		{domain.NPFAccount{Name: "Разом", AccessDate: "2027-05-20"}, 50_000_00},
+		{domain.NPFAccount{Name: "Разом", AccessDate: "2027-05-20", ExpectedYieldBP: 1200}, 50_000_00},
 	} {
 		a.acc.Currency, a.acc.IncomeTaxBP = money.UAH, 1000
 		id, err := st.AddNPFAccount(ctx, a.acc)
@@ -183,6 +183,9 @@ func TestCalendarKeepsPensionUntilItsDay(t *testing.T) {
 			want := int64(9_000_00) // (120 000 − 10 %) / 12
 			if it.Type == domain.PayRedemption {
 				lump, want = it.Date == "2027-05-20", 45_000_00
+				if c.today < "2027-05-01" { // до місяця доступу рахунок іще росте
+					want = max(want+1, it.Amount.Amount())
+				}
 			} else {
 				monthly = append(monthly, it.Date)
 			}
