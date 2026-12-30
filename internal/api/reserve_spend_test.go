@@ -307,6 +307,9 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 	// Чотири продано ще з портфеля, решту переведено в резерв і там погашено.
 	moved := append(partly, [2]string{"lots", lot(gOld, "10", "@-95", `,"reserve_since":"@-60"`)},
 		[2]string{"sales", `{"lot_id":1,"qty":4,"clean_per_bond":"1000","sale_date":"@-70"}`})
+	toppedNew := [][2]string{{"term-deposits", dep("nord", "3000", "@-90", "@-20", "")},
+		{"term-deposits/1/topups", `{"date":"@-60","amount":"500"}`}, move("@-5", "-3400")}
+	nowhere := [][2]string{move("@-100", "5000"), {"reserve", `{"date":"@-5","amount":"-3000"}`}}
 	redeemed := [][2]string{move("@-100", "5000"), {"lots", lot(gOld, "4", "@-90", spend)}, move("@-5", "-5300")}
 	for _, c := range []struct {
 		was  [][2]string
@@ -350,6 +353,12 @@ func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
 		{topped, 204, "", 100, guardCase{"більше поповнення погашеного вкладу", "PUT", "term-deposits/1/topups/1", `{"date":"@-60","amount":"700"}`}},
 		{redeemed, 204, "", 200, guardCase{"більший лот погашеного паперу", "PUT", "lots/1", lot(gOld, "5", "@-90", "")}},
 		{redeemed, 409, "100,00 ₴, а стане −200,00 ₴", -200, guardCase{"менший лот погашеного паперу", "PUT", "lots/1", lot(gOld, "1", "@-90", "")}},
+		{redeemed, 409, "100,00 ₴, а стане −300,00 ₴", -300, guardCase{"видалити лот погашеного паперу", "DELETE", "lots/1", ""}},
+		{moved, 204, "", 2000, guardCase{"видалити переведений лот, коли вистачає", "DELETE", "lots/1", ""}},
+		{append(moved, move("@-4", "-8000")), 409, "600,00 ₴, а стане −6 000,00 ₴", -6000, guardCase{"видалити переведений лот", "DELETE", "lots/1", ""}},
+		{topped, 204, "", 100, guardCase{"поповнення іде разом зі своїм зняттям", "DELETE", "term-deposits/1/topups/1", ""}},
+		{toppedNew, 409, "100,00 ₴, а стане −400,00 ₴", -400, guardCase{"видалити поповнення погашеного вкладу", "DELETE", "term-deposits/1/topups/1", ""}},
+		{nowhere, 409, "Готівки в резерві 2 000,00 ₴, а стане −3 000,00 ₴", 0, guardCase{"видалити поповнення, а зняття без місця", "DELETE", "reserve/1", ""}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, st := testServer(t)

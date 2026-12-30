@@ -373,6 +373,11 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 	key, cost := spendKey{dep: depID, topup: fresh.ID}, money.New(amt, dep.Currency)
 	if id != 0 {
 		short, err = s.respendReserve(r.Context(), key, cost, d, deps, nil)
+		if err == nil {
+			var goals doubts
+			goals, err = s.depositGoalDoubts(r.Context(), deps, dep.Currency)
+			short = append(short, goals...)
+		}
 	} else {
 		from, short, err = s.spendReserve(r.Context(), req.FromReserve, key, cost, d, deps, nil)
 	}
@@ -440,6 +445,26 @@ func (s *Server) handleDeleteDepositTopup(w http.ResponseWriter, r *http.Request
 	}
 	tid, err := strconv.ParseInt(r.PathValue("topupId"), 10, 64)
 	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	dep, err := s.depositByID(r.Context(), depID)
+	if err != nil {
+		writeStoreErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	ops, err := s.st.ListReserveOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	dep.Topups = slices.DeleteFunc(dep.Topups, func(t domain.DepositTopup) bool { return t.ID == tid })
+	deps, err := s.depositsWith(r.Context(), dep)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := s.askDepositGone(r, slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.TopupID == tid }), deps, dep.Currency); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -532,7 +557,12 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := append(depositDoubts(d).except(depositDoubts(saved)), short...).ask(r); err != nil {
+	goals, err := s.depositGoalDoubts(r.Context(), deps, d.Currency)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := slices.Concat(depositDoubts(d).except(depositDoubts(saved)), short, goals).ask(r); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -554,11 +584,6 @@ func (s *Server) handleDeleteTermDeposit(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	goalOps, err := s.st.ListGoalOps(r.Context())
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
 	deps, err := s.st.ListTermDeposits(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -568,11 +593,7 @@ func (s *Server) handleDeleteTermDeposit(w http.ResponseWriter, r *http.Request)
 	if i := slices.IndexFunc(deps, func(d domain.Deposit) bool { return d.ID == id }); i >= 0 {
 		cur := deps[i].Currency
 		deps = slices.Delete(deps, i, i+1)
-		err := s.askSource(r, slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.DepositID == id }), deps)
-		if err == nil {
-			err = s.askGoals(r, goalOps, deps, cur)
-		}
-		if err != nil {
+		if err := s.askDepositGone(r, slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.DepositID == id }), deps, cur); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}

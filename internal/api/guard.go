@@ -168,22 +168,9 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if err != nil {
 		return err
 	}
-	have, left := map[string]int64{}, map[string]int64{}
-	for at, c := range was {
-		have[at.Currency] += c.Total()
-	}
-	for at, c := range will {
-		left[at.Currency] += c.Total()
-	}
-	var out doubts
-	for cur, v := range left {
-		if v < 0 && v < have[cur] {
-			out = append(out, fmt.Sprintf("Готівки в резерві %s, а після запису стане %s.",
-				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
-		}
-	}
-	if here := cashDoubts(was, will); source && len(here) > 0 {
-		out = here
+	out := totalDoubts(was, will)
+	if source {
+		out = sourceDoubts(was, will)
 	}
 	return append(out, takenDoubts(will)...).ask(r)
 }
@@ -201,21 +188,30 @@ func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
 		}
 		ops = slices.Delete(ops, i, i+1)
 	}
-	return s.askGoals(r, append(ops, op), nil, op.Currency)
+	return s.askGoals(r, append(ops, op), op.Currency)
 }
 
-// askGoals — цілі, де зібраного стане менше нуля, коли рухами будуть ops, а
-// вкладами deps (engine.GoalsCollected). Рахується в гривні: ціль у доларах
-// збирають і гривнею, тож по валютах мінус буває законно. А сума в питанні — у
-// валюті запису cur: «зібрано 220 000 ₴» нічого не каже тому, хто знімає долари.
-func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, deps []domain.Deposit, cur string) error {
-	was, will, err := s.GoalsCollected(r.Context(), ops, deps)
+// askGoals — те саме питання до всього журналу рухів ops.
+func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, cur string) error {
+	out, err := s.goalDoubts(r.Context(), ops, nil, cur)
 	if err != nil {
 		return err
 	}
-	rates, err := s.Rates(r.Context())
+	return out.ask(r)
+}
+
+// goalDoubts — цілі, де зібраного стане менше нуля, коли рухами будуть ops, а
+// вкладами deps (engine.GoalsCollected). Рахується в гривні: ціль у доларах
+// збирають і гривнею, тож по валютах мінус буває законно. А сума в питанні — у
+// валюті запису cur: «зібрано 220 000 ₴» нічого не каже тому, хто знімає долари.
+func (s *Server) goalDoubts(ctx context.Context, ops []store.GoalOp, deps []domain.Deposit, cur string) (doubts, error) {
+	was, will, err := s.GoalsCollected(ctx, ops, deps)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	rates, err := s.Rates(ctx)
+	if err != nil {
+		return nil, err
 	}
 	text := func(v state.Money) string {
 		m := money.New(v.Minor(), money.UAH)
@@ -231,7 +227,17 @@ func (s *Server) askGoals(r *http.Request, ops []store.GoalOp, deps []domain.Dep
 			out = append(out, fmt.Sprintf("У цілі «%s» зібрано %s, а стане %s.", g.Name, text(have), text(left)))
 		}
 	}
-	return out.ask(r)
+	return out, nil
+}
+
+// depositGoalDoubts — те саме, коли міняються самі вклади: погашений вклад
+// цілі — джерело її грошей, і їх уже могли зняти.
+func (s *Server) depositGoalDoubts(ctx context.Context, deps []domain.Deposit, cur string) (doubts, error) {
+	ops, err := s.st.ListGoalOps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.goalDoubts(ctx, ops, deps, cur)
 }
 
 // askNav — ЧВОПА, що більш ніж у півтора раза розходиться з обома найближчими за

@@ -54,7 +54,8 @@ type SpotCash struct {
 func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
 // ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops,
-// вкладами deps (nil — ті, що є), а лот lot додасться чи зміниться (nil — жоден).
+// вкладами deps (nil — ті, що є), а лот lot додасться чи зміниться (nil — жоден;
+// без штук — його видалять разом із продажами).
 //
 // Перераховується цілком, а не додаванням суми: рух заднім числом міняє й те,
 // що згодом узяла з пулу пролонгація, а забутий вклад, уже погашений, повертає
@@ -94,8 +95,13 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 			}
 			src.pays = append(src.pays, pays...)
 		}
-		src.lots = append(slices.DeleteFunc(src.lotRecords, func(l domain.Lot) bool { return l.ID == lot.ID }), *lot)
+		src.lots = slices.DeleteFunc(src.lotRecords, func(l domain.Lot) bool { return l.ID == lot.ID })
 		src.sales = src.saleRecords
+		if lot.Qty > 0 {
+			src.lots = append(src.lots, *lot)
+		} else {
+			src.sales = slices.DeleteFunc(src.sales, func(s domain.Sale) bool { return s.LotID == lot.ID })
+		}
 		src.takeReserveLots(today)
 	}
 	journal := src.reserveOps

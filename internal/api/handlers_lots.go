@@ -255,6 +255,22 @@ func (s *Server) handleDeleteLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	lot, err := s.lotByID(r.Context(), id)
+	if err != nil {
+		writeStoreErr(w, err, http.StatusInternalServerError)
+		return
+	}
+	ops, err := s.st.ListReserveOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Погашений папір резерву приніс у нього готівку, як і погашений вклад.
+	lot.Qty = 0
+	if err := s.askSource(r, slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.LotID == id }), nil, &lot); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.st.DeleteLot(r.Context(), id); err != nil {
 		writeStoreErr(w, err, http.StatusInternalServerError)
 		return

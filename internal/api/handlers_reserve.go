@@ -195,13 +195,56 @@ func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps 
 }
 
 // askSource — видалення запису, що приніс готівку в резерв: її вже могли
-// витратити. Лишаються рухи ops і вклади deps.
-func (s *Server) askSource(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit) error {
-	out, err := s.reserveDoubts(r.Context(), ops, deps, nil)
+// витратити. Лишаються рухи ops і вклади deps, а лот lot іде (ReserveCash).
+func (s *Server) askSource(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) error {
+	was, will, err := s.ReserveCash(r.Context(), ops, deps, lot)
+	if err != nil {
+		return err
+	}
+	return append(sourceDoubts(was, will), takenDoubts(will)...).ask(r)
+}
+
+// askDepositGone — видалення вкладу чи його поповнення: погашений — джерело
+// готівки резерву або грошей цілі. deps — вклади без нього, ops — рухи резерву
+// без його зняття, cur — валюта вкладу.
+func (s *Server) askDepositGone(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit, cur string) error {
+	if err := s.askSource(r, ops, deps, nil); err != nil {
+		return err
+	}
+	out, err := s.depositGoalDoubts(r.Context(), deps, cur)
 	if err != nil {
 		return err
 	}
 	return out.ask(r)
+}
+
+// sourceDoubts — чи не витрачено вже те, що приніс запис: спершу в його місці, а
+// коли там вистачає — по всій валюті, бо зняття могли записати й без місця.
+func sourceDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+	if out := cashDoubts(was, will); len(out) > 0 {
+		return out
+	}
+	return totalDoubts(was, will)
+}
+
+// totalDoubts — валюти, де готівки резерву разом стане менше нуля.
+func totalDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+	have, left := map[string]int64{}, map[string]int64{}
+	for at, c := range was {
+		have[at.Currency] += c.Total()
+	}
+	for at, c := range will {
+		left[at.Currency] += c.Total()
+	}
+	var out doubts
+	for cur, v := range left {
+		if v < 0 && v < have[cur] {
+			out = append(out, fmt.Sprintf("Готівки в резерві %s, а стане %s.",
+				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // cashDoubts — місця, де готівки резерву стане менше нуля.
@@ -386,7 +429,7 @@ func (s *Server) handleDeleteReserveOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ops = slices.DeleteFunc(ops, func(op store.ReserveOp) bool { return op.ID == id })
-	if err := s.askSource(r, ops, nil); err != nil {
+	if err := s.askSource(r, ops, nil, nil); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
