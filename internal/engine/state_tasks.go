@@ -191,7 +191,8 @@ func curSign(code string) string {
 // Без курсу — гривня, як і в презентера (ReportCurrency).
 //
 // Гривневий і доларовий рядки ніколи не стоять в одному документі: обидва
-// шари читають одне джерело, і розійтись їм нема де.
+// шари читають одне джерело, і розійтись їм нема де. Виняток один і свідомий —
+// сума, яку треба сплатити: там обидві поруч (debtMoney).
 type moneyText struct {
 	code string
 	rate float64 // гривень за одиницю code; 1 для гривні
@@ -1137,7 +1138,7 @@ func receiptTasks(src *sources, today domain.Date) []state.Task {
 // зникне сама — жодного стану поза самим рядком тримати не треба.
 func overduePlannedTask(mt moneyText, src *sources, today domain.Date) (state.Task, bool) {
 	var names []string
-	var total float64
+	var total int64
 	allUAH := true
 	due := domain.Date("")
 	for _, e := range src.planExpenses {
@@ -1146,7 +1147,7 @@ func overduePlannedTask(mt moneyText, src *sources, today domain.Date) (state.Ta
 		}
 		names = append(names, e.Name)
 		if e.Currency == money.UAH {
-			total += float64(e.Amount) / 100
+			total += e.Amount
 		} else {
 			allUAH = false
 		}
@@ -1168,8 +1169,9 @@ func overduePlannedTask(mt moneyText, src *sources, today domain.Date) (state.Ta
 		Action: actPayPlanned,
 	}
 	if allUAH {
-		t.Title = title + " — " + mt.uah(total)
-		t.AmountUAH = state.Major(total, money.UAH)
+		// Гривня першою, як у картки: це сума, яку переказують.
+		t.Title = title + " — " + debtMoney(mt, nil, total, money.UAH)
+		t.AmountUAH = state.Minor(total, money.UAH)
 	}
 	return t, true
 }
@@ -1323,7 +1325,7 @@ func cardTasks(src *sources, doc *state.Doc, today domain.Date) []state.Task {
 		}
 		st := domain.CardState(d, src.debtMarks, src.debtOps, src.debts, today)
 		cur := d.Currency
-		owed := func(minor int64) string { return debtMoney(mt, minor, cur) }
+		owed := func(minor int64) string { return debtMoney(mt, doc.Rates, minor, cur) }
 
 		if !st.Known {
 			out = append(out, state.Task{
@@ -1517,10 +1519,23 @@ func cardAmountUAH(minor int64, cur string) float64 {
 	return domain.Round2(float64(minor) / 100)
 }
 
-// debtMoney — сума боргу для прози задачі: гривня у валюті звітності,
-// валютний борг — символом своєї валюти (mt.cur).
-func debtMoney(mt moneyText, minor int64, cur string) string {
-	return mt.cur(float64(minor)/100, cur)
+// debtMoney — сума, яку треба СПЛАТИТИ: спершу у валюті боргу, у дужках — та
+// сама у валюті звітності («80 000,00 ₴ (1 777,78 $)»). Решта прози пишеться
+// одразу у валюті звітності (moneyText), а тут цього не досить: переказ роблять
+// у гривні, і долари довелось би перекладати назад у голові (власник, 2026-12-29).
+// Валюта та сама — дужок немає; немає й тоді, коли курсу боргу не знаємо.
+//
+// rates — курси документа, гривень за одиницю.
+func debtMoney(mt moneyText, rates map[string]float64, minor int64, cur string) string {
+	v := float64(minor) / 100
+	own := curText(v, cur)
+	if cur != money.UAH {
+		v *= rates[cur]
+	}
+	if mt.code == cur || v <= 0 {
+		return own
+	}
+	return own + " (" + mt.uah(v) + ")"
 }
 
 // cardUrgentDays — за скільки днів до дати платіж стає справою СЬОГОДНІ. Доти

@@ -476,6 +476,58 @@ func TestCardTasksCallToDifferentActions(t *testing.T) {
 	}
 }
 
+// Те, що треба сплатити, — у валюті боргу, а в дужках — у валюті звітності:
+// переказ роблять у гривні. Заголовок такий самий: його читає Home Assistant.
+func TestDebtTasksNameTheCurrencyOfTheDebt(t *testing.T) {
+	today := domain.Date("2026-12-29")
+	src := &sources{
+		debts: []domain.Debt{
+			{ID: 1, Name: "ПРУТ", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30, MinPaymentBp: 300},
+			{ID: 2, Name: "Мандри", Kind: domain.DebtCard, Currency: money.USD, StatementDay: 30},
+		},
+		debtMarks: []domain.DebtMark{
+			{DebtID: 1, Date: "2026-12-20", Balance: -80_000_00, StatementDue: 80_000_00},
+			{DebtID: 2, Date: "2026-12-20", Balance: -200_00, StatementDue: 200_00},
+		},
+		planExpenses: []domain.PlanExpense{{Name: "Шини", Amount: 9_000_00, Currency: money.UAH,
+			DueDate: "2026-12-05", PaidFrom: domain.PaidFromPlan}},
+	}
+	rates := map[string]float64{money.USD: 45, money.EUR: 50}
+	for _, c := range []struct {
+		report string
+		want   []string
+	}{
+		{money.USD, []string{
+			"Внести на «ПРУТ» — 80 000,00 ₴ (1 777,78 $) до 30 грудня",
+			"Мінімум 2 400,00 ₴ (53,33 $)",
+			"Внести на «Мандри» — 200,00 $ до 30 грудня",
+			"Сплати або перенеси: Шини — 9 000,00 ₴ (200,00 $)",
+		}},
+		{money.UAH, []string{
+			"Внести на «ПРУТ» — 80 000,00 ₴ до 30 грудня",
+			"Внести на «Мандри» — 200,00 $ (9 000,00 ₴) до 30 грудня",
+			"Сплати або перенеси: Шини — 9 000,00 ₴\n",
+		}},
+	} {
+		doc := &state.Doc{Rates: rates, Settings: &state.SettingsDoc{ReportCurrency: c.report}}
+		tasks := cardTasks(src, doc, today)
+		planned, ok := overduePlannedTask(moneyTextOf(doc), src, today)
+		if !ok {
+			t.Fatal("простроченої витрати немає")
+		}
+		text := ""
+		for _, task := range append(tasks, planned) {
+			text += task.Title + "\n" + task.Why + "\n"
+		}
+		text = strings.ReplaceAll(text, "\u00a0", " ")
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("звітність %s: немає %q у\n%s", c.report, want, text)
+			}
+		}
+	}
+}
+
 // Валютна витрата дає рядок БЕЗ суми: складати долари з гривнями тут нема
 // чим — курсів у черзі немає.
 func TestOverduePlannedTaskSkipsSumOnMixedCurrency(t *testing.T) {
