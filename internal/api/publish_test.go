@@ -32,6 +32,7 @@ func (c *countingRefresher) PublishState(context.Context) error {
 	c.n.Add(1)
 	return nil
 }
+func (c *countingRefresher) Snapshot(context.Context) error { return nil }
 func (c *countingRefresher) RefreshQuotes(context.Context, []string) (finomo.RunResult, error) {
 	return c.quotes, c.quotesErr
 }

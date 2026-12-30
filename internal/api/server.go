@@ -26,6 +26,9 @@ var webFS embed.FS
 type Refresher interface {
 	RefreshAll(ctx context.Context) error
 	PublishState(ctx context.Context) error
+	// Snapshot — знімок сьогоднішнього дня: перший, порожній, у щойно
+	// створеного портфеля (Hub.handleAdd).
+	Snapshot(ctx context.Context) error
 	// RefreshQuotes — ринкові ціни названих паперів, НА ВИМОГУ.
 	//
 	// Перелік іде звідси туди, а не збирається там: «які папери мене

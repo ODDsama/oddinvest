@@ -74,6 +74,7 @@ type Satellite struct {
 
 func (s Satellite) RefreshAll(ctx context.Context) error   { return s.Main.RefreshAll(ctx) }
 func (s Satellite) PublishState(ctx context.Context) error { return s.Own.PublishState(ctx) }
+func (s Satellite) Snapshot(ctx context.Context) error     { return s.Own.Snapshot(ctx) }
 
 // RefreshQuotes — теж справа ГОЛОВНОГО, і з того самого доводу, що
 // RefreshAll: ціна паперу в брокера спільна для всіх портфелів (0059), тож

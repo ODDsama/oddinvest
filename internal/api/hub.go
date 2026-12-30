@@ -253,7 +253,16 @@ func (h *Hub) handleAdd(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, fmt.Errorf("портфель створено, але не прочитано: %v", err))
 		return
 	}
-	h.attach(*p)
+	sat := h.attach(*p)
+	// Знімок — одразу, доки портфель порожній. Гроші дня записує лише перший
+	// прогін (jobs.Runner.Snapshot), а рухи дня знімка «Що змінилось» і «за 30
+	// днів» додають самі. Без цього рядка першим ставав прогін після
+	// перезапуску — уже з усім, що за день внесли, — і воно рахувалось двічі.
+	if sat.srv.ref != nil {
+		if err := sat.srv.ref.Snapshot(r.Context()); err != nil {
+			h.log.Warn("перший знімок портфеля", "slug", p.Slug, "err", err)
+		}
+	}
 	h.log.Info("портфель створено", "slug", p.Slug, "name", p.Name)
 	writeJSON(w, http.StatusCreated, p)
 }

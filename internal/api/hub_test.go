@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ODDsama/oddinvest/internal/jobs"
 	"github.com/ODDsama/oddinvest/internal/store"
 )
 
@@ -174,5 +175,45 @@ func TestHubAuthGuardsSatellites(t *testing.T) {
 	}
 	if resp, _ := doP(t, "GET", srv.URL+"/api/lots", "", map[string]string{portfolioHeader: "peer", "Cookie": cookie}); resp.StatusCode != http.StatusOK {
 		t.Errorf("сателіт із cookie головного: %d, хочемо 200", resp.StatusCode)
+	}
+}
+
+// Внесене в день створення портфеля не потрапляє в його знімок, хоч би сервіс
+// того дня й перезапустили: рухи дня знімка «Що змінилось» додає сам, і в
+// рядку вони рахувались би вдруге.
+func TestNewPortfolioDayStartsEmpty(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := testLogger()
+	var peer *store.Store
+	var own *jobs.Runner
+	hub := NewHub(st, New(st, log), log, func(p store.Portfolio, sat *Server) (Refresher, func()) {
+		peer = st.For(p.ID)
+		own = jobs.New(peer, nil, nil, nil, sat.BuildStateTasked, log, "")
+		return jobs.Satellite{Main: own, Own: own}, func() {}
+	})
+	srv := httptest.NewServer(hub.Handler())
+	t.Cleanup(srv.Close)
+
+	if resp, body := doP(t, "POST", srv.URL+"/api/portfolios", `{"slug":"peer","name":"Колега"}`, nil); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("створення: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := doP(t, "POST", srv.URL+"/api/reserve",
+		`{"amount":"1000.00","currency":"UAH"}`, inPortfolio("peer")); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("резерв: %d %s", resp.StatusCode, body)
+	}
+	// Перезапуск того ж дня: знімок пишеться ще раз.
+	if err := own.Snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := peer.ListSnapshots(t.Context(), "", "")
+	if err != nil || len(snaps) != 1 {
+		t.Fatalf("знімків %d (%v), чекали один", len(snaps), err)
+	}
+	if snaps[0].ReserveUAH != 0 {
+		t.Errorf("у знімку дня створення вже лежить внесене того дня: %d", snaps[0].ReserveUAH)
 	}
 }
