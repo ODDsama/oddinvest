@@ -10,6 +10,7 @@ import (
 	money "github.com/Rhymond/go-money"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/fx"
 	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
@@ -144,7 +145,7 @@ func TestReserveSwapKeepsReserve(t *testing.T) {
 // місяць показує, скільки зайшло в інструменти й вийшло з резерву, а темп, від
 // якого рахується дата мети, не зрушується зовсім — ні сумою, ні знаменником.
 // Так само й потім: гроші вийшли з інструмента й лягли назад у резерв, хоч би
-// що купували між цими днями.
+// що купували між цими днями, — або ще не лягли ніде, бо куди, не записано.
 func TestReserveSwapIsNotPace(t *testing.T) {
 	ctx := context.Background()
 	const isin, matured = "UA4000777777", "UA4000666666"
@@ -224,6 +225,16 @@ func TestReserveSwapIsNotPace(t *testing.T) {
 			dep, err := deposit(st, today, -150, 200)
 			dep.ClosedDate, dep.ClosedAmount = today.AddDays(-20), dep.Principal
 			return errors.Join(err, st.UpdateTermDeposit(ctx, dep), back(st, today, -20))
+		}},
+		{"вклад погашено, куди гроші — ще не записано", func(st *store.Store, today domain.Date, _ int64) error {
+			_, err := deposit(st, today, -150, -1)
+			return err
+		}},
+		{"лот продано, куди гроші — ще не записано", func(st *store.Store, today domain.Date, _ int64) error {
+			lot := domain.Lot{ISIN: isin, Qty: 40, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
+			id, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 40_000_00, "", "сейф"))
+			_, serr := st.AddSale(ctx, domain.Sale{LotID: id, SaleDate: today.AddDays(-1), Qty: 40, CleanPerBond: money.New(1000_00, money.UAH)})
+			return errors.Join(err, serr)
 		}},
 		{reinvested, func(st *store.Store, today domain.Date, _ int64) error {
 			next, err := deposit(st, today, -150, -20)
@@ -599,6 +610,35 @@ func TestReturnedToReserveDoesNotWait(t *testing.T) {
 	for _, r := range SummarizeCash(log, today.AddDays(-20), today.AddDays(-15)).Rows {
 		if r.Returned != 0 {
 			t.Errorf("повернення ще не було, а рядок %q каже %d", r.Label, r.Returned)
+		}
+	}
+}
+
+// Доки гроші погашеного ніде не записано, виходом вони не є; перша ж покупка після
+// погашення, хоч би в якій валюті, каже, що вони пішли в діло, — на свою суму.
+func TestUnplacedWaitsForThePurchase(t *testing.T) {
+	rates := fx.Rates{money.USD: 40_0000}
+	exit := moneyMove{Date: "2026-05-10", Amount: -50_000_00, Currency: money.UAH, Back: 40_000_00}
+	buy := func(on domain.Date, minor int64, cur string) moneyMove {
+		return moneyMove{Date: on, Amount: minor, Currency: cur, New: minor}
+	}
+	for name, c := range map[string]struct {
+		more []moneyMove
+		want int64
+	}{
+		"нічого не записано":   {nil, 40_000_00},
+		"купівля до погашення": {[]moneyMove{buy("2026-05-09", 40_000_00, money.UAH)}, 40_000_00},
+		"частину перевклали":   {[]moneyMove{buy("2026-05-12", 15_000_00, money.UAH)}, 25_000_00},
+		"перевклали в долари":  {[]moneyMove{buy("2026-05-12", 1_000_00, money.USD)}, 0},
+		"частину повернули":    {[]moneyMove{{Date: "2026-05-12", Amount: 30_000_00, Currency: money.UAH, Aside: true}}, 10_000_00},
+		"повернули вкладом":    {[]moneyMove{{Date: "2026-05-12", Amount: 60_000_00, New: 60_000_00, Currency: money.UAH, Aside: true}}, 0},
+	} {
+		var got int64
+		for _, m := range unplaced(append(c.more, exit), rates) {
+			got += m.Amount
+		}
+		if got != c.want {
+			t.Errorf("%s: ще не записано %d, чекали %d", name, got, c.want)
 		}
 	}
 }

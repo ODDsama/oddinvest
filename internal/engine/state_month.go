@@ -200,7 +200,7 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 	// СУМОЮ, а не «темп мінус відкладене»: інакше ремонт, оплачений із
 	// резерву, чи куплене авто забирали б внески в папери, яких не чіпали.
 	// Темп при цьому буває й меншим за неї — тоді резерв або цілі меншають.
-	inWindow, first := paceMoves(externalMovesFrom(flows, src), today)
+	inWindow, first := paceMoves(externalMovesFrom(flows, src), rates, today)
 	var totalUAH, investUAH int64
 	for _, m := range inWindow {
 		// Нетто: виплата, яку не перевклали, теж рух капіталу — інакше
@@ -265,10 +265,10 @@ func buildMonth(src *sources, hold domain.Holdings, flows []instrFlow, rates fx.
 //
 // КУПЛЕНОГО ЗА ГОТІВКУ РЕЗЕРВУ ТУТ НЕМАЄ, обох ніг. Нових грошей воно не
 // принесло, а в папери зайшло раз: порахуване внеском, воно пів року
-// обіцяло б стільки ж щомісяця. Далі такий папір живе, як куплений давно, —
-// погашення, яке не перевклали, є звичайним виходом. А відкладене назад — ні
-// (withReturned).
-func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first domain.Date) {
+// обіцяло б стільки ж щомісяця. Тому й виходом такий папір стає не в день
+// погашення, а з першою покупкою після нього: доти куди лягли гроші, ще не
+// записано (unplaced), а відкладене назад виходом не є зовсім (withReturned).
+func paceMoves(moves []moneyMove, rates fx.Rates, today domain.Date) (in []moneyMove, first domain.Date) {
 	first = today
 	for _, m := range moves {
 		if m.Swap || m.Date.After(today) {
@@ -290,7 +290,44 @@ func paceMoves(moves []moneyMove, today domain.Date) (in []moneyMove, first doma
 		}
 		in = append(in, m)
 	}
-	return withReturned(in), first
+	return append(withReturned(in), unplaced(in, rates)...), first
+}
+
+// unplaced — гроші купленого за готівку резерву, що вийшли з паперів, а ні
+// покупки після того, ні запису про повернення ще немає. Поруч із виходом стає
+// рівний йому плюс.
+//
+// ЧОМУ НЕ ВИХІД ОДРАЗУ. Між погашенням і записом «назад у резерв» минають дні, і
+// весь цей час темп бачив самий мінус: вклад на 10 000 ₴ відсував дату мети на
+// вісім місяців, а запис повертав її на місце. Той стрибок лишався в історії
+// «Чи зсувається дата мети» назавжди. Купівля цього паперу внеском не була, тож і
+// мінуса без пари від нього бути не повинно.
+//
+// Плата: гроші, які справді витратили, темп помітить не в день погашення, а з
+// наступними покупками, — доти «Дохід чекає» так само каже, що вони ще тут. З
+// капіталу паперів погашене виходить одразу, і це не стрибок: папера вже немає.
+//
+// Черга та сама, що в «доходу чекає» (domain.RemainingInflows), і в гривні: на
+// гривневе погашення купують і доларове.
+func unplaced(in []moneyMove, rates fx.Rates) []moneyMove {
+	var events []domain.CashEvent
+	for i, v := range backToReserve(in) {
+		m, left := in[i], int64(0)
+		switch {
+		case m.Back > 0:
+			left = m.Back - v
+		case m.New > 0:
+			left = v - m.New
+		}
+		if u, err := fx.ToUAH(money.New(left, m.Currency), rates); err == nil {
+			events = append(events, domain.CashEvent{Date: m.Date, Amount: u.Amount()})
+		}
+	}
+	var out []moneyMove
+	for _, e := range domain.RemainingInflows(events) {
+		out = append(out, moneyMove{Date: e.Date, Amount: e.Amount, Currency: money.UAH})
+	}
+	return out
 }
 
 // withReturned — гроші купленого за готівку резерву, що вийшли з паперів і

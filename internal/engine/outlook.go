@@ -353,7 +353,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 
 	// Скільки місяців історії стоїть за числом темпу — те саме, що
 	// actual_months документа стану; тут рахується з тих самих рухів.
-	out.Pace.Months = paceSpanMonths(tap.moves, in.Today)
+	out.Pace.Months = paceSpanMonths(tap.moves, in.Rates, in.Today)
 	return out
 }
 
@@ -580,8 +580,8 @@ func kindPath(lead []domain.SeriesPoint, in projectionInput, strategy []OutlookS
 
 // paceSpanMonths — на скільки місяців поділено суму у вікні темпу.
 // Близнюк блоку в buildMonth (state_month.go), лише без суми.
-func paceSpanMonths(moves []moneyMove, today domain.Date) int {
-	in, first := paceMoves(moves, today)
+func paceSpanMonths(moves []moneyMove, rates fx.Rates, today domain.Date) int {
+	in, first := paceMoves(moves, rates, today)
 	if len(in) == 0 {
 		return 0
 	}
