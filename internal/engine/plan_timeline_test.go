@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -372,6 +373,39 @@ func TestPlanCurveKeepsEveryMonth(t *testing.T) {
 		if want := MonthKeyAt("2027-01-31", i); p.Date[:7] != want {
 			t.Errorf("точка %d — %s, а її місяць %s", i, p.Date, want)
 		}
+	}
+}
+
+// «Точка незалежності» на профілі — за темпом, щойно він є. Друга дата, на
+// внеску під мету, раніша в рази, і стояла тут без жодного слова про це.
+func TestPlanMilestoneFollowsPace(t *testing.T) {
+	st, ctx := testStore(t), t.Context()
+	seed(t, st)
+	now := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
+	for k, v := range map[string]string{"goal_amount": "2000000", "goal_date": "2029-08-01", "monthly_expenses": "300"} {
+		if err := st.SetSetting(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddLot(ctx, domain.Lot{ISIN: "UA4000227748", Qty: 3, PricePerBond: money.New(100_000, money.UAH),
+		Fee: money.New(0, money.UAH), BuyDate: "2026-07-20"}); err != nil {
+		t.Fatal(err)
+	}
+	e := New(st, testLogger())
+	doc, err := e.BuildState(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ind := doc.Independence
+	if ind == nil || ind.ActualDate == "" || ind.ActualDate == ind.PlanDate {
+		t.Fatalf("дати не різняться, тест нічого не перевіряє: %+v", ind)
+	}
+	plan, _, err := e.PlanTimeline(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (timelineMilestone{Date: ind.ActualDate, Label: "точка незалежності"}); !slices.Contains(plan.Milestones, want) {
+		t.Errorf("віхи %+v, а за темпом %s", plan.Milestones, ind.ActualDate)
 	}
 }
 

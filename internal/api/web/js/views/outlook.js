@@ -32,7 +32,7 @@ import {
 } from "../charts.js";
 import { range } from "../fields.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
-import { CONTRIB, investText } from "../contrib.js";
+import { CONTRIB, contribTriad, investText, needLine, planLine } from "../contrib.js";
 import { routeFor } from "../routes.js";
 
 const KEY = "oi.outlook.months";
@@ -57,12 +57,20 @@ let month = DEFAULT_MONTHS;
 let view = "total"; // розріз графіка капіталу: total | currency | kind | origin
 let rootEl = null; // розділ у DOM — щоб рух повзунка знав, що оновлювати
 let incomeGoal = 0; // цільовий місячний дохід (independence.target_uah) — лінія на графіку доходу
+let triad = null;  // «Треба», «План», «Факт» зі зведення: з них імʼя лінії points[].plan
 let sums = [];     // мета й датовані проміжні цілі: [{month, date, label, value, goal}]
 
 const hasPace = () => !!data && !data.why;
-// Без темпу лінія плану стоїть на самих джерелах доходу, без внеску під мету:
-// інше число, ніж «за планом» поруч із темпом, — тож і назва інша.
-const planName = () => (hasPace() ? "за планом" : "за планом доходу");
+// Без темпу лінія стоїть на самих джерелах доходу, хоч би скільки бракувало
+// (planContrib у state_projection.go).
+const planName = () => (hasPace() ? needLine(triad) : planLine(triad));
+const upFirst = (t) => t[0].toUpperCase() + t.slice(1);
+// Докуди вести її на капіталі. Внесок під мету сенс має до дедлайну: далі мету
+// вже зібрано, а лінія, що докладала б і потім, за десять років виросла б
+// утричі вища за мету й притиснула б темп до осі. Дохід веде її далі: там
+// питають, коли він покриє життя, і це буває вже після дедлайну. Плитка при
+// цьому лишається: зникни вона, повзунок на телефоні відскочив би з-під пальця.
+const planEnd = () => (hasPace() && triad.gap > 0 ? triad.months : maxMonth());
 const spanOf = (m) => SPANS.find((s) => s >= m) || SPANS[SPANS.length - 1];
 const maxMonth = () => data.points.length - 1;
 const span = (m) => (m % 12 === 0 ? `${m / 12} р` : `${m} міс`);
@@ -157,8 +165,8 @@ function readoutHTML() {
     { tone: p.gain < 0 ? "t-warn" : "" })}
     ${tile("Гірший … кращий ринок", `${compact(p.low)} … ${compact(p.high)} ${sym()}`,
     `<div class="sub-xs">той самий темп, інші ставка й курс</div>`)}
-    ${p.plan > 0 ? tile(`${CONTRIB.plan.label}: якби за планом`, uah0(p.plan),
-    `<div class="sub-xs">планові надходження замість темпу</div>`) : ""}
+    ${p.plan > 0 ? tile(upFirst(planName()), month <= planEnd() ? uah0(p.plan) : "мету зібрано",
+    triad.gap > 0 ? `<div class="sub-xs">${uah0(triad.need)}/міс у папери замість ${uah0(data.pace.invest)}</div>` : "") : ""}
   </div>`;
 }
 
@@ -212,7 +220,7 @@ function drawChart(w, h) {
   }
   const lines = hasPace()
     ? [{ color: C_ACTUAL, values: pts.map((p) => p.amount) },
-      { color: C_PLAN, values: pts.map((p) => p.plan), dash: "5 3" },
+      { color: C_PLAN, values: pts.slice(0, planEnd() + 1).map((p) => p.plan), dash: "5 3" },
       { color: C_PUT, values: pts.map((p) => p.contributed), dash: "2 3" }]
     : [{ color: C_PLAN, values: pts.map((p) => p.plan) }];
   const bands = hasPace()
@@ -241,7 +249,8 @@ function tipHTML(i) {
     .map((m) => tipRow(C_MARK, `${m.label} · ${dayMonth(m.date)}`, m.value)).join("");
   if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan) + near;
   return head + tipRow(C_ACTUAL, "за темпом", p.amount)
-    + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "старт і внески", p.contributed) + near;
+    + (i <= planEnd() ? tipRow(C_PLAN, planName(), p.plan) : "")
+    + tipRow(C_PUT, "старт і внески", p.contributed) + near;
 }
 
 function legendHTML() {
@@ -345,7 +354,7 @@ function incomeReadHTML() {
   }
   return `<div class="tiles flush">
     ${tile(`${when} · за нинішнім темпом`, per(p.income), "", { hero: true })}
-    ${tile(`${CONTRIB.plan.label}: якби за планом`, per(p.income_plan))}
+    ${tile(upFirst(planName()), per(p.income_plan))}
   </div>`;
 }
 
@@ -482,6 +491,7 @@ export function outlookHTML(ctx, d) {
   month = Math.max(1, Math.min(maxMonth(), Number(pref(KEY, null, "")) || DEFAULT_MONTHS));
   view = pref(VIEW_KEY, VIEWS.map((x) => x.v), "total");
   incomeGoal = Number(((ctx.summary || {}).independence || {}).target_uah) || 0;
+  triad = contribTriad(ctx);
   sums = sumsOf(ctx.summary || {});
   const hasIncome = data.points.some((p) => p.income > 0 || p.income_plan > 0);
   return {

@@ -7,7 +7,7 @@
 
 import {
   esc, today, dayShift, dayMonth, humanMonths, monthYear, monthYearGen, plural,
-  uah0, uah2 as fmtUAH, money as fmtMoney, TODAY_FX,
+  uah0, money as fmtMoney, TODAY_FX,
 } from "../format.js";
 import { infoBtn } from "../info.js";
 import { needsSetting } from "../components.js";
@@ -17,7 +17,7 @@ import { opsGrid } from "../grid.js";
 import { failed, applyAll } from "../forms.js";
 import { disclosure, wireDisclosures } from "../disclosure.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
-import { contribTriad } from "../contrib.js";
+import { contribTriad, needLine, planLine } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
 
 // ---------- ДВА ГРАФІКИ, ЯКИХ ТУТ БІЛЬШЕ НЕМАЄ ----------
@@ -390,9 +390,9 @@ export function drawdownHTML(ctx) {
 // приноситиме, ця — коли цього стане ДОСИТЬ. Тому живе всередині тієї
 // самої картки, під горизонтами, а не окремим блоком.
 //
-// Дві дати навмисно. За планом — якщо вносити стільки, скільки виходить
-// із цілі; за фактом — скільки виходить насправді. Одна без другої або
-// лестить, або лякає, а різниця між ними це ціна дисципліни, не ринку.
+// Дві дати навмисно: якщо вносити скільки треба для мети й за фактичним темпом.
+// Одна без другої або лестить, або лякає, а різниця між ними це ціна
+// дисципліни, не ринку. Без темпу дата одна — на самому плані доходу.
 function independenceHTML(ctx) {
   const ind = (ctx.summary || {}).independence;
   // Тут не needsSetting: блок живе ВСЕРЕДИНІ картки «Пасивний дохід», і
@@ -417,21 +417,20 @@ function independenceHTML(ctx) {
   // дві однакові дати поруч читаються як помилка, а не як збіг.
   // Нуль місяців — «не досягається» — у документі не їде, тож про темп
   // питаємо зведення, а не наявність поля.
-  const { hasActual } = contribTriad(ctx);
+  const t = contribTriad(ctx), { hasActual } = t;
   const showActual = hasActual && (ind.actual_months || 0) !== ind.plan_months;
   return `<div class="rule-top">
     <div class="sub-xs mb-xs">Коли реальний дохід покриє ${inc(ind.target_uah)}/міс
       <span class="muted">· ${esc(from)}</span></div>
     <div class="kv">
-      <span class="muted fine">${hasActual ? "за планом" : "за планом доходу"}</span>
+      <span class="muted fine">${hasActual ? needLine(t) : planLine(t)}</span>
       <span><b>${esc(when(ind.plan_months, ind.plan_date))}</b></span>
     </div>
+    ${ind.capital_uah > 0 ? `<div class="sub-xs">на той момент за цим стоятиме ${uah0(ind.capital_uah)} капіталу</div>` : ""}
     ${showActual ? `<div class="kv mt-xs">
       <span class="muted fine">за фактичним темпом</span>
       <span>${esc(when(ind.actual_months || 0, ind.actual_date))}</span>
     </div>` : ""}
-    ${ind.capital_uah > 0 ? `<div class="sub-xs mt-xs">на той момент за цим стоятиме
-      ${fmtUAH(ind.capital_uah)} капіталу</div>` : ""}
   </div>`;
 }
 

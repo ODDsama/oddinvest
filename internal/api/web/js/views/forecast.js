@@ -17,7 +17,7 @@ import {
 import { infoBtn } from "../info.js";
 import { routeFor } from "../routes.js";
 import { empty, progressBar } from "../components.js";
-import { contribTriad, shareOfNeed } from "../contrib.js";
+import { contribTriad, planLine, shareOfNeed } from "../contrib.js";
 import { goalNativeNote } from "./capital-milestones.js";
 
 // Віяло розкидає ПОТРІБНИЙ ВНЕСОК, а не суму на дедлайн: щойно внесок
@@ -185,7 +185,7 @@ export function goalsHTML(ctx) {
       ${asPayment && actual ? `<div class="muted fine-xs mt-xs">за фактичним темпом на дедлайн ${goalFmt(h.amount)} — ${
     (h.goal_pct || 0).toFixed(1)}% мети · мета ${goalEta(h)}</div>` : ""}
       ${!asPayment && actual ? `<div class="muted fine-xs mt-xs">за фактичним темпом, а рядки вгорі — ${
-    t.hasPlan ? "за планом доходу" : "без нових внесків"}</div>` : ""}
+    planLine(t)}</div>` : ""}
     </div>` : "";
 
   // Сьогоднішні ставки однакові в усіх рядках — кажемо їх один раз тут.

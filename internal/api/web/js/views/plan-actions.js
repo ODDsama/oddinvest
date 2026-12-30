@@ -1,7 +1,7 @@
 // Дії: точкові рішення на дату — перевести майбутні внески в іншу валюту
 // або замкнути суму під ставку на строк.
 //
-// Разом із ними тут capitalAt: підказка «за планом на цю дату капітал ≈ …»
+// Разом із ними тут capitalAt: підказка «капітал на цю дату ≈ …»
 // потрібна саме формі замка й більше нікому. Своє означення росту капіталу
 // вона НЕ вигадує — читає криву, що приїхала зі стрічкою; четверте
 // означення в браузері розійшлося б із трьома наявними в двигуні.
@@ -15,6 +15,7 @@ import {
 } from "../fields.js";
 import { refSelect } from "../refs.js";
 import { opsGrid } from "../grid.js";
+import { contribTriad, needLine } from "../contrib.js";
 
 // ---------- дії: список ----------
 
@@ -129,24 +130,25 @@ export function planLockFormHTML() {
 
 // ---------- капітал на дату ----------
 
-/** Капітал за планом на дату iso, ₴ у сьогоднішніх грошах. Лінійна
- *  інтерполяція між сусідніми точками кривої; null — кривої немає або
+/** Капітал на дату iso за лінією key (actual чи plan), у сьогоднішніх грошах.
+ *  Лінійна інтерполяція між сусідніми точками кривої; null — кривої немає або
  *  дата поза її межами.
  *
  *  Інтерполяція, а не найближча точка: крок кривої — дедлайн/12, тобто на
  *  десятирічному горизонті точка раз на десять місяців, і «найближча»
  *  помилялась би на пів року внесків. */
-export function capitalAt(curve, iso) {
-  const pts = (curve || []).filter((p) => p && p.date && p.plan != null);
+export function capitalAt(curve, iso, key) {
+  // Нуля в точці документ не везе (omitzero): відсутнє число — це нуль.
+  const pts = (curve || []).filter((p) => p && p.date).map((p) => ({ date: p.date, v: p[key] || 0 }));
   if (pts.length < 2 || !iso) return null;
   if (iso < pts[0].date || iso > pts[pts.length - 1].date) return null;
   for (let i = 1; i < pts.length; i++) {
     if (iso > pts[i].date) continue;
     const a = pts[i - 1], b = pts[i];
     const span = Date.parse(b.date) - Date.parse(a.date);
-    if (!span) return b.plan;
+    if (!span) return b.v;
     const t = (Date.parse(iso) - Date.parse(a.date)) / span;
-    return a.plan + (b.plan - a.plan) * t;
+    return a.v + (b.v - a.v) * t;
   }
   return null;
 }
@@ -208,19 +210,23 @@ export function wirePlanActions(ctx, main, actions, timeline) {
     }));
   }));
 
-  wireLockHint(main.querySelector("#planLockForm"), timeline);
+  wireLockHint(ctx, main.querySelector("#planLockForm"), timeline);
 }
 
 // Скільки буде на рахунку до цієї дати — щоб «замкнути 50 000» не
 // заводилось наосліп. Число вже приїхало разом зі стрічкою, тож
 // додаткового запиту не треба.
-function wireLockHint(form, timeline) {
+//
+// За темпом, а не за внеском під мету: замикати доведеться те, що справді
+// набіжить. Без темпу лишається друга лінія — під власним іменем.
+function wireLockHint(ctx, form, timeline) {
   if (!form) return;
   const hint = form.querySelector("[data-lockhint]");
   if (!hint) return;
   const curve = (timeline || {}).curve || [];
+  const t = contribTriad(ctx);
   const update = () => {
-    const v = capitalAt(curve, form.date.value);
+    const v = capitalAt(curve, form.date.value, t.hasActual ? "actual" : "plan");
     if (v == null) {
       // Крива існує лише коли задано ціль і дедлайн, і обривається на
       // дедлайні. Свого числа замість неї не вигадуємо: «капітал сьогодні
@@ -237,8 +243,8 @@ function wireLockHint(form, timeline) {
     // Доти тут стояло "UAH": у доларовому вигляді гривневий замок
     // порівнювався з капіталом у доларах і «перевищував» його майже завжди.
     const over = form.currency.value === currency() && amount > v;
-    hint.textContent = `За планом на цю дату капітал ≈ ${fmtUAH(v)}`
-      + (over ? " — замок більший за нього." : "");
+    hint.textContent = `Капітал на цю дату ≈ ${fmtUAH(v)} — ${t.hasActual ? "за нинішнім темпом" : needLine(t)}`
+      + (over ? "; замок більший за нього." : ".");
     hint.classList.toggle("t-warn", over);
   };
   for (const el of [form.date, form.amount, form.currency]) {

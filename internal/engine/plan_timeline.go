@@ -1144,9 +1144,17 @@ func (e *Engine) PlanTimeline(ctx context.Context, now time.Time) (timelineDoc, 
 	if doc.Forecast != nil && doc.Forecast.Date != "" {
 		out.Milestones = append(out.Milestones, timelineMilestone{Date: doc.Forecast.Date, Label: "дедлайн мети"})
 	}
-	if doc.Independence != nil && doc.Independence.PlanDate != "" {
-		out.Milestones = append(out.Milestones,
-			timelineMilestone{Date: doc.Independence.PlanDate, Label: "точка незалежності"})
+	if ind := doc.Independence; ind != nil {
+		// За темпом, щойно його виміряно: планова дата тоді стоїть на внеску,
+		// підібраному під мету, і обіцяла б незалежність раніше, ніж її показує
+		// список ліворуч (master.js).
+		date := ind.PlanDate
+		if doc.ActualMonthlyUAH.Major() > 0 || doc.ActualInvestMonthlyUAH.Major() > 0 {
+			date = ind.ActualDate
+		}
+		if date != "" {
+			out.Milestones = append(out.Milestones, timelineMilestone{Date: date, Label: "точка незалежності"})
+		}
 	}
 
 	if doc.Forecast != nil && doc.Forecast.Curve != nil {

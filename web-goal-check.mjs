@@ -53,5 +53,24 @@ for (const gone of ["Крива капіталу", "Дохід по місяця
 has("прогноз", full, "мета й проміжні цілі");
 not("«Усі гроші»", await page(summary(), outlook({ scope: "all" })), "мета й проміжні цілі");
 
+// Лінія points[].plan: у мету вона приходить лише разом із «Бракує», і планом
+// тоді не є. Планом доходу зветься там, де на ньому справді стоїть.
+const NEED = "якщо вносити скільки треба", PLAN = "за планом доходу";
+const noPace = { actual_monthly_uah: 0, actual_invest_monthly_uah: 0 };
+const indep = { independence: { target_uah: 9000, plan_months: 90, plan_date: "2034-06-15", actual_months: 200, actual_date: "2043-08-15" } };
+const lineName = async (what, s, o, want, never) => {
+  const p = await page({ ...s, ...indep }, o);
+  // Легенда прогнозу, легенда доходу й рядок «коли дохід покриє».
+  const n = p.text.split(want).length - 1;
+  if (n < 3) bad.push(`${what}: «${want}» ${n} рази, а місць щонайменше три`);
+  not(what, p, never);
+  if (/за планом (?!доходу)|якби за планом/.test(p.text)) bad.push(`${what}: лінія зветься просто «за планом»`);
+};
+await lineName("мета й темп", summary(), outlook(), NEED, PLAN);
+await lineName("мета без темпу", summary(noPace), outlook({ why: "Нових грошей не додалось." }), PLAN, NEED);
+await lineName("темп без мети", { ...summary(), forecast: undefined, capital_milestones: [] }, outlook(), PLAN, NEED);
+await lineName("ні мети, ні плану", { ...summary(), forecast: undefined, plan_provides_uah: 0, capital_milestones: [] },
+  outlook(), "без нових внесків", NEED);
+
 if (bad.length) console.log(`СТОРІНКА МЕТИ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);
