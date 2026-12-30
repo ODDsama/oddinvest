@@ -106,7 +106,7 @@ export async function openBought(ctx, isin) {
   const row = {
     isin, qty: 1,
     price_per_bond: { amount: cost.amount || "", currency: cost.currency || "" },
-    fee: { amount: "" }, buy_date: today(), channel: r.cost_where || "", note: "",
+    fee: { amount: "" }, buy_date: today(), channel: r.cost_where_label || "", note: "",
   };
   await openEdit(ctx, {
     title: `Купив: ${esc(r.label || isin)}`,
