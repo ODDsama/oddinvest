@@ -397,5 +397,22 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
   if (!html.includes(`${want} · остання`)) bad.push(`ціна сертифіката: немає «${want}»`);
 }
 
+// Після запису сторінка не малюється наново, а назва й кількість у шапці — теж дані.
+{
+  Object.assign(globalThis, { HTMLElement: class {}, customElements: { get: () => true }, window: {}, requestAnimationFrame() {} });
+  const { OddInvestApp } = await import("./internal/api/web/js/app.js");
+  const head = { ".insp-t": { textContent: "Стара назва" }, ".insp-s": { textContent: "ОВДП · 1 шт" } };
+  const body = { querySelector: () => new EventTarget(), querySelectorAll: () => [] };
+  const main = { dataset: {}, setAttribute() {}, querySelector: (sel) => head[sel] || body };
+  const app = Object.assign(Object.create(OddInvestApp.prototype), {
+    _tab: "portfolio", _item: "bond:A", _pane: "have", shadowRoot: { getElementById: () => main },
+    _rows: () => [{ id: "bond:A", name: "Нова назва", sub: "ОВДП · 7 шт" }],
+  });
+  for (const k of ["_alert", "_focusKey", "_loadRefs", "_loadSummaryData", "_reportSoft", "_paintHeader", "_paintMaster",
+    "_announce", "_settle"]) app[k] = () => {};
+  await app._loadPage({ warm: true });
+  same("шапка після запису", `${head[".insp-t"].textContent}, ${head[".insp-s"].textContent}`, "Нова назва, ОВДП · 7 шт");
+}
+
 if (bad.length) console.log(`ФОРМА КАЖЕ НЕ ТЕ:\n  ${bad.join("\n  ")}`);
 process.exit(bad.length ? 1 : 0);

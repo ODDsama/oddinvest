@@ -1486,6 +1486,13 @@ export class OddInvestApp extends HTMLElement {
     }
 
     if (!warm) main.innerHTML = this._inspectorHTML(rowOf, `<div id="pbody"></div>`);
+    else {
+      // Запис міг змінити й назву чи кількість у шапці.
+      for (const [sel, text] of [[".insp-t", rowOf.name], [".insp-s", rowOf.sub]]) {
+        const el = main.querySelector(sel);
+        if (el) el.textContent = text || "";
+      }
+    }
     const body = main.querySelector("#pbody");
 
     try {
