@@ -390,14 +390,18 @@ export async function renderRoute(ctx, main) {
         failed(ctx, err);
         return;
       }
+      // Папір у двох брокерів — дві ноги, а відмітка забрала обидві: розкладати
+      // треба всю виплату. «Маршрут вів» тоді немає — нога каже лише про свою
+      // частину.
+      const paid = leg.payout || leg;
       await openAllocate(ctx, {
-        amount: leg.amount.amount, currency: leg.amount.currency,
-        title: leg.label, routed: leg,
+        amount: paid.amount.amount, currency: paid.amount.currency,
+        title: leg.label, routed: leg.payout ? null : leg,
         // Кнопка є лише в ноги з ref, а ref мають самі виплати портфеля:
         // планове надходження відмічають у чеклисті плану. Тіло — звідси ж,
         // у нативній валюті, бо в гривні воно віддало б подушці курс.
         source: "portfolio",
-        principal: leg.principal ? leg.principal.amount : 0,
+        principal: paid.principal ? paid.principal.amount : 0,
         // Вибір їде в розкладку разом із ногою: інакше на одному екрані
         // «Маршрут вів: UA…2» стояло б поруч із розкладкою на UA…1.
         pick: picks.get(legKey(leg)) || "",

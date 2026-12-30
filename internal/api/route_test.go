@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/state"
 	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
@@ -147,6 +150,72 @@ func TestRouteStopsBuyingClosedFund(t *testing.T) {
 				t.Errorf("купівель до %s — %d, після — %d; чекали хоч одну й жодної: %s", edge, before, after, body)
 			}
 		})
+	}
+}
+
+// Папір у двох брокерів — дві ноги, але відмітка «Отримано» в них одна, тож
+// кожна несе всю виплату: ту саму портфельну суму, що й рядок календаря. Папір
+// резерву в неї не входить, а самотня нога поля не має.
+func TestRouteLegsOfOnePayoutShareItsSum(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	const shared, single = "UA4000999991", "UA4000999992"
+	dir := make([]nbu.Security, 0, 2)
+	for _, isin := range []string{shared, single} {
+		dir = append(dir, nbu.Security{
+			Bond: domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: today},
+			Payments: []domain.Payment{
+				{ISIN: isin, PayDate: today, Type: domain.PayCoupon, PerBond: money.New(80_00, money.UAH)},
+				{ISIN: isin, PayDate: today, Type: domain.PayRedemption, PerBond: money.New(1000_00, money.UAH)},
+			}})
+	}
+	if err := st.ReplaceDirectory(context.Background(), dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []domain.Lot{
+		{ISIN: shared, Qty: 1, Channel: "inzhur"}, {ISIN: shared, Qty: 2, Channel: "nord"},
+		{ISIN: shared, Qty: 4, Channel: "nord", IsReserve: true}, {ISIN: single, Qty: 1, Channel: "nord"},
+	} {
+		l.PricePerBond, l.BuyDate = money.New(1000_00, money.UAH), today.AddDays(-60)
+		if _, err := st.AddLot(context.Background(), l); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	part := func(p *engine.PayoutPart) string {
+		if p == nil || p.Principal == nil {
+			return fmt.Sprint(p)
+		}
+		return p.Amount.Amount + " з тілом " + p.Principal.Amount
+	}
+	_, body := do(t, "GET", srv.URL+"/api/route", "")
+	var doc engine.RouteDoc
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatalf("маршрут не розбирається: %v — %s", err, body)
+	}
+	got := map[string]string{}
+	for _, leg := range doc.Legs {
+		got[leg.Ref+" "+leg.Broker] = part(leg.Payout)
+	}
+	// Портфельних три папери: 3 × 1 080, з них тіло 3 000.
+	const whole = "3240.00 з тілом 3000.00"
+	want := map[string]string{shared + " inzhur": whole, shared + " nord": whole, single + " nord": "<nil>"}
+	if !maps.Equal(got, want) {
+		t.Errorf("виплати ніг %v, чекали %v", got, want)
+	}
+
+	_, body = do(t, "GET", srv.URL+"/api/calendar", "")
+	var rows []struct {
+		ISIN string             `json:"isin"`
+		Own  *engine.PayoutPart `json:"own"`
+	}
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ISIN == shared && part(r.Own) != whole {
+			t.Errorf("календар розкладає %s, маршрут — %s", part(r.Own), whole)
+		}
 	}
 }
 
