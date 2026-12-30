@@ -7,7 +7,7 @@
 // бібліотекою карток; складає їх views/plan-view.js.
 
 import {
-  esc, today, dayShift, dayMonth, humanMonths, monthYear,
+  esc, today, dayShift, dayMonth, humanMonths, monthYear, plural,
   uah0, uah2 as fmtUAH, money as fmtMoney, TODAY_FX,
 } from "../format.js";
 import { eq } from "../currency.js";
@@ -17,7 +17,7 @@ import { routeFor } from "../routes.js";
 import { svgBars, svgLine, svgBandLine, fluid } from "../charts.js";
 import { PAY_TYPES, PAY_CLASS, PAY_NEAR_DAYS } from "../constants.js";
 import { opsGrid } from "../grid.js";
-import { failed } from "../forms.js";
+import { failed, applyAll } from "../forms.js";
 import { pref, setPref, wirePrefs } from "../uistate.js";
 import { contribTriad } from "../contrib.js";
 import { openAllocate } from "./allocate.js";
@@ -196,6 +196,10 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   const rows = cal.filter((c) => mode === "past" || c.date >= now || !c.status)
     .sort((a, b) => (mode === "past"
       ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)));
+  // Ті самі рядки, що їх рахує задача «N виплат без відмітки». Одна закривається
+  // своєю кнопкою; коли їх дві й більше — усі разом, без вікон: виписку звіряють
+  // одним заходом, і вісім натискань за нею нічого не додають.
+  const missed = mode === "ahead" ? rows.filter((c) => c.date < now) : [];
   // aria-pressed, а не клас .quiet на НЕактивній: доти активний стан
   // читався із заперечення — і в розмітці, і читачем екрана, який про
   // нього не дізнавався взагалі.
@@ -208,6 +212,9 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       <div class="note">Минулу виплату застосунок рахує отриманою сам: відмітка — це звірка з
         випискою. Заплатили раніше за графік — кнопка є вже за тиждень до дати, і гроші
         порахуються одразу.</div>
+      ${missed.length > 1 ? `<div class="row-h mb-sm"><span>${missed.length} ${
+    plural(missed.length, "виплата", "виплати", "виплат")} без відмітки</span>
+        <button class="sm" data-missed>Усі ${missed.length} прийшли</button></div>` : ""}
       ${opsGrid({
     cols: [
       { key: "date", label: "Коли", cell: (c) => esc(dayMonth(c.date)) },
@@ -255,6 +262,13 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
   if (append) place(main, html);
   else main.innerHTML = html;
   wirePrefs(main, ctx, CAL_KEY);
+  main.querySelector("[data-missed]")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const ok = await applyAll(ctx, missed.map((c) => ({ path: "payments/status",
+      body: { isin: c.isin, pay_date: c.date, status: "received" } })),
+    `Позначено отриманими: ${missed.length}`);
+    if (!ok) e.target.disabled = false;
+  });
   // «Отримано» — ОДНА поведінка всюди (ревізія 2026-10-03): позначка, а
   // за нею — пропозиція розкласти суму, так само як у маршруті. Доти
   // календар лише ставив позначку, маршрут ще й відкривав розкладку, а
