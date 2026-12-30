@@ -300,9 +300,6 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	if src.fxHistory, err = e.FXHistorySince(ctx, today); err != nil {
 		return nil, err
 	}
-	if src.capitalAgo, err = e.snapshotAgo(ctx, today); err != nil {
-		return nil, err
-	}
 
 	// Налаштування — ОДНІЄЮ вибіркою на весь документ, а не запитом на
 	// ключ (їх сорок один). Звідси ж беруть своє мінімуми вкладів: два
@@ -358,6 +355,9 @@ func (e *Engine) loadSources(ctx context.Context, today domain.Date) (*sources, 
 	// MonthlyExpensesUAH уже гривневим — довід при settings.ResolveUAH.
 	settings.ResolveUAH(src.settings, src.rates)
 	src.depositMin = settings.DepositMinMinorByCur(rawSettings)
+	if src.capitalAgo, err = e.snapshotAgo(ctx, src, today); err != nil {
+		return nil, err
+	}
 	return src, nil
 }
 

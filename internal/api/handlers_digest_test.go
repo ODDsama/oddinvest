@@ -70,11 +70,11 @@ func TestDigestSilentWithoutSnapshot(t *testing.T) {
 }
 
 // Портфель завели й перенесли в нього давно куплене: порожній знімок першого дня
-// — не початок, від якого все це наросло. Тиждень, місяць, рік, «за 30 днів» і
-// суперники відлічують від першого знімка з грошима.
+// — не початок, від якого все це наросло. Чи був він справді порожнім, кажуть
+// журнали: гроші, що зайшли вже після нього, рахуються від нуля.
 func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 	today := domain.NewDate(time.Now())
-	open := func(t *testing.T, snaps map[domain.Date]int64) (url string) {
+	open := func(t *testing.T, put map[domain.Date]int64, snaps map[domain.Date]int64) (url string) {
 		t.Helper()
 		srv, st := testServer(t)
 		for on, minor := range snaps {
@@ -82,8 +82,10 @@ func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{Date: today.AddDays(-20), Amount: 120_000_00, Currency: "UAH"}); err != nil {
-			t.Fatal(err)
+		for on, minor := range put {
+			if _, err := st.AddReserveOp(t.Context(), store.ReserveOp{Date: on, Amount: minor, Currency: "UAH"}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		return srv.URL
 	}
@@ -92,18 +94,19 @@ func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 		Delta   float64 `json:"delta_uah"`
 		Contrib float64 `json:"contributed_uah"`
 	}
-	month := func(t *testing.T, url string) (out struct {
-		Delta *delta `json:"capital_delta_30"`
-	}) {
+	month := func(t *testing.T, url string) *delta {
 		t.Helper()
+		var out struct {
+			Delta *delta `json:"capital_delta_30"`
+		}
 		spendGet(t, url+"/api/summary", &out)
-		return out
+		return out.Delta
 	}
+	snaps := map[domain.Date]int64{today.AddDays(-31): 0, today.AddDays(-30): 0, today.AddDays(-15): 120_000_00, today.AddDays(-7): 120_000_00}
 
-	// Рух датовано вже після порожнього знімка, а перший знімок із грошима — ще
-	// пізніший: так виглядає історія, занесена через два тижні після створення.
-	url := open(t, map[domain.Date]int64{today.AddDays(-31): 0, today.AddDays(-30): 0, today.AddDays(-15): 120_000_00, today.AddDays(-7): 120_000_00})
-	if d := month(t, url).Delta; d != nil {
+	// Гроші лежали ще до створення портфеля.
+	url := open(t, map[domain.Date]int64{today.AddDays(-90): 120_000_00}, snaps)
+	if d := month(t, url); d != nil {
 		t.Errorf("за 30 днів: %+v, а порівнювати нема з чим", d)
 	}
 	if d := getDigest(t, url+"/api/digest?window=30"); d.Structure != nil || d.Why == "" {
@@ -113,13 +116,28 @@ func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 		t.Errorf("тиждень: було %.0f, зміна %.0f; чекали 120 000 і нуль", d.FromUAH, d.DeltaUAH)
 	}
 	rv := getRivals(t, url, engine.LevelAll)
-	if cash := rv.Row(domain.RivalUAHCash); rv.FirstDay != string(today.AddDays(-15)) || rv.OpenUAH.Major() != 120_000 || cash.DiffUAH.Major() != 0 {
-		t.Errorf("суперники від %s: на початку %.0f, різниця з матрацом %.0f; чекали %s, 120 000 і нуль",
-			rv.FirstDay, rv.OpenUAH.Major(), cash.DiffUAH.Major(), today.AddDays(-15))
+	if cash := rv.Row(domain.RivalUAHCash); rv.OpenUAH.Major() != 120_000 || cash.DiffUAH.Major() != 0 {
+		t.Errorf("суперники: на початку %.0f, різниця з матрацом %.0f; чекали 120 000 і нуль", rv.OpenUAH.Major(), cash.DiffUAH.Major())
+	}
+
+	// А тут того дня справді не було нічого: гроші зайшли пізніше або старі саме тоді
+	// забрали всі. Нуль — справжній, і весь приріст — внесене.
+	want := delta{From: 0, Delta: 120_000, Contrib: 120_000}
+	for name, put := range map[string]map[domain.Date]int64{
+		"зайшли пізніше": {today.AddDays(-20): 120_000_00},
+		"забрали всі":    {today.AddDays(-60): 50_000_00, today.AddDays(-40): -50_000_00, today.AddDays(-20): 120_000_00},
+	} {
+		url = open(t, put, snaps)
+		if d := month(t, url); d == nil || *d != want {
+			t.Errorf("%s, за 30 днів: %+v, чекали %+v", name, d, want)
+		}
+		if d := getDigest(t, url+"/api/digest?window=30"); d.Structure == nil || d.FromUAH != 0 || d.DeltaUAH != 120_000 {
+			t.Errorf("%s, 30 днів: %+v, чекали від нуля до 120 000", name, d)
+		}
 	}
 
 	// Створено останнього дня року: ні січень, ні рік від нього не відлічують.
-	url = open(t, map[domain.Date]int64{"2025-12-31": 0, "2026-01-01": 120_000_00, "2026-01-31": 120_000_00})
+	url = open(t, map[domain.Date]int64{"2025-10-01": 120_000_00}, map[domain.Date]int64{"2025-12-31": 0, "2026-01-01": 120_000_00, "2026-01-31": 120_000_00})
 	if p := periodOf(t, url, "2026-01"); p.Structure != nil || p.StructureNote == "" {
 		t.Errorf("січень: %+v, а порівнювати нема з чим", p.Structure)
 	}
@@ -127,16 +145,6 @@ func TestOldHistoryInNewPortfolioIsNotProfit(t *testing.T) {
 	spendGet(t, url+"/api/year?year=2026", &year)
 	if year.Structure != nil {
 		t.Errorf("рік: %+v, а порівнювати нема з чим", year.Structure)
-	}
-
-	// Нуль після продажу всього — справжній: від нього й відлік.
-	url = open(t, map[domain.Date]int64{today.AddDays(-60): 50_000_00, today.AddDays(-30): 0})
-	want := delta{From: 0, Delta: 120_000, Contrib: 120_000}
-	if d := month(t, url).Delta; d == nil || *d != want {
-		t.Errorf("за 30 днів після повного продажу: %+v, чекали %+v", d, want)
-	}
-	if d := getDigest(t, url+"/api/digest?window=30"); d.Structure == nil || d.DeltaUAH != 120_000 {
-		t.Errorf("30 днів після повного продажу: %+v", d)
 	}
 }
 

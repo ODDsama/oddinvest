@@ -32,6 +32,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -252,7 +253,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	out := periodResp{From: string(from), To: string(to), Money: periodMoneyOf(sum),
 		IdleUAH: sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))}
 
-	snaps, err := s.snapshotsTill(ctx, to, now)
+	snaps, err := s.snapshotsTill(ctx, from, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -273,23 +274,33 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// snapshotsTill — знімки по день to, за датою.
+// snapshotsTill — знімки проміжку й ті, що до нього, за датою. Коли від останнього перед
+// from відлічувати не можна (KnownTill), їх немає.
 //
 // ПРОМІЖОК, ЩО ЩЕ ТРИВАЄ, закінчується станом НА ЗАРАЗ, а не сьогоднішнім
 // ранковим знімком: рухи грошей беруться по цю хвилину, і покупка, записана
 // вдень, стояла б у «внесено» і не стояла в «стало». До того ж ранкова гривня
 // ділилась би на найновіший курс (НБУ вдень дає завтрашній), і «стало»
 // розходилось би з капіталом у шапці.
-func (s *Server) snapshotsTill(ctx context.Context, to domain.Date, now time.Time) ([]store.Snapshot, error) {
+func (s *Server) snapshotsTill(ctx context.Context, from, to domain.Date, now time.Time) ([]store.Snapshot, error) {
 	today := domain.NewDate(now)
-	if to.Before(today) {
-		return s.st.ListSnapshots(ctx, "", to)
+	live := !to.Before(today)
+	if live {
+		to = today.AddDays(-1)
 	}
-	doc, err := s.BuildState(ctx, now)
+	snaps, err := s.st.ListSnapshots(ctx, "", to)
 	if err != nil {
 		return nil, err
 	}
-	snaps, err := s.st.ListSnapshots(ctx, "", today.AddDays(-1))
+	n := sort.Search(len(snaps), func(i int) bool { return !snaps[i].Date.Before(from) })
+	before, err := s.KnownTill(ctx, snaps[:n], today)
+	if err != nil {
+		return nil, err
+	}
+	if snaps = append(before, snaps[n:]...); !live {
+		return snaps, nil
+	}
+	doc, err := s.BuildState(ctx, now)
 	if err != nil {
 		return nil, err
 	}
@@ -311,23 +322,19 @@ func monthBounds(month string) (domain.Date, domain.Date, error) {
 // periodStructureOf — знімки на межах періоду й різниця між ними.
 //
 // Відкритий знімок — останній ДО початку періоду: саме він описує стан, з
-// якого місяць почався; порожній до перших записів не годиться (SkipEmpty).
-// Закритий — останній у межах періоду, а доки період
+// якого місяць почався. Закритий — останній у межах періоду, а доки період
 // триває — стан на зараз (snapshotsTill). Коли ні того, ні того немає,
 // розділ мовчить із названою причиною: порожня таблиця «було → стало» з
 // нулями стверджувала б, що капітал був нульовим.
 func periodStructureOf(snaps []store.Snapshot, from domain.Date, acc, gen string) (*periodStructure, string) {
 	var before, after *store.Snapshot
 	for i := range snaps {
-		if !snaps[i].Date.Before(from) {
-			after = &snaps[i]
+		sn := snaps[i]
+		if sn.Date.Before(from) {
+			before = &snaps[i]
+			continue
 		}
-	}
-	known := engine.SkipEmpty(snaps)
-	for i := range known {
-		if known[i].Date.Before(from) {
-			before = &known[i]
-		}
+		after = &snaps[i]
 	}
 	if after == nil {
 		return nil, "знімків за цей " + acc + " немає — застосунок тоді ще не працював"

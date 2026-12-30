@@ -122,7 +122,7 @@ func (s *Server) handleYear(w http.ResponseWriter, r *http.Request) {
 	from := domain.Date(fmt.Sprintf("%04d-01-01", year))
 	to := domain.Date(fmt.Sprintf("%04d-12-31", year))
 
-	snaps, err := s.snapshotsTill(ctx, to, now)
+	snaps, err := s.snapshotsTill(ctx, from, to, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

@@ -9,7 +9,6 @@ package engine
 
 import (
 	"context"
-	"slices"
 
 	money "github.com/Rhymond/go-money"
 
@@ -31,32 +30,47 @@ const deltaLookbackDays = 14
 
 // snapshotAgo — останній знімок на deltaWindowDays і більше днів тому в
 // межах пошуку; nil, коли такого немає.
-func (e *Engine) snapshotAgo(ctx context.Context, today domain.Date) (*store.Snapshot, error) {
+func (e *Engine) snapshotAgo(ctx context.Context, src *sources, today domain.Date) (*store.Snapshot, error) {
 	to := today.AddDays(-deltaWindowDays)
 	snaps, err := e.st.ListSnapshots(ctx, to.AddDays(-deltaLookbackDays), to)
 	if err != nil || len(snaps) == 0 {
 		return nil, err
 	}
-	sn := snaps[len(snaps)-1] // ListSnapshots віддає за датою
-	if snapshotCapitalUAH(sn) == 0 {
-		// Усе продано чи ще нічого не записано — скаже лише вся історія.
-		if snaps, err = e.st.ListSnapshots(ctx, "", to); err != nil || len(SkipEmpty(snaps)) == 0 {
-			return nil, err
-		}
+	if snaps, err = knownTill(src, snaps, today); err != nil || len(snaps) == 0 {
+		return nil, err
 	}
+	sn := snaps[len(snaps)-1] // ListSnapshots віддає за датою
 	return &sn, nil
 }
 
-// SkipEmpty — знімки від першого, у якому є гроші. Порожній до перших записів
-// — не нуль, а «застосунок ще не знав»: давно куплене заносять минулими датами, і
-// від такого знімка весь портфель читався б заробітком. Нуль посеред історії
-// (усе продано) лишається.
-func SkipEmpty(snaps []store.Snapshot) []store.Snapshot {
-	i := slices.IndexFunc(snaps, func(sn store.Snapshot) bool { return snapshotCapitalUAH(sn) != 0 })
-	if i < 0 {
-		return nil
+// KnownTill — snaps, коли від останнього з них можна відлічувати, інакше нічого.
+//
+// Порожній знімок буває зроблений, доки застосунок про гроші ще не знав: давно куплене
+// заносять минулими датами, і від такого знімка весь портфель читався б заробітком.
+// Чи знав, кажуть журнали: коли й за ними того ранку нічого не було (ще не почалось
+// або все продано), нуль справжній.
+func (e *Engine) KnownTill(ctx context.Context, snaps []store.Snapshot, today domain.Date) ([]store.Snapshot, error) {
+	if len(snaps) == 0 || snapshotCapitalUAH(snaps[len(snaps)-1]) != 0 {
+		return snaps, nil
 	}
-	return snaps[i:]
+	src, err := e.loadSources(ctx, today)
+	if err != nil {
+		return nil, err
+	}
+	return knownTill(src, snaps, today)
+}
+
+func knownTill(src *sources, snaps []store.Snapshot, today domain.Date) ([]store.Snapshot, error) {
+	last := snaps[len(snaps)-1]
+	if snapshotCapitalUAH(last) != 0 {
+		return snaps, nil
+	}
+	items, _, err := timelineItems(src, today)
+	// Рухи самого дня знімка до нього додають, тож питання — про вечір напередодні.
+	if err != nil || levelOn(src, items, LevelAll, last.Date.AddDays(-1)) != 0 {
+		return nil, err
+	}
+	return snaps, nil
 }
 
 // buildCapitalDelta — дельта проти знімка з sources, або nil.

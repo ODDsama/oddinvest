@@ -161,29 +161,16 @@ var RivalLevelLabels = map[string]string{
 // Документ приходить аргументом із тієї самої причини, що й у benchmark:
 // BuildState — найдорожчий шлях у бекенді, і обробник його вже має.
 //
-// ВІКНО ПОЧИНАЄТЬСЯ ТАМ, ДЕ ПОЧИНАЄТЬСЯ ЗНАННЯ — на першому добовому
-// знімку, — і це рішення коштувало живої перевірки, тож ось воно
-// повністю.
+// ВІКНО ПОЧИНАЄТЬСЯ З ПЕРШОГО ДОБОВОГО ЗНІМКА, а не з першого руху: суперник
+// мусить мати ціну на кожну дату свого потоку («все або нічого»), а рівні
+// розміщення Мінфіну лежать за рік із гаком, євро — від дня встановлення. Від
+// давнішого руху обидва замовкли б НАЗАВЖДИ, і порівнювати лишалось би з одним
+// доларом.
 //
-// Спокуса очевидна: почати від першого руху в журналі, бо там починаються
-// гроші. На живих даних перший рух — квітень 2024-го, а перший знімок —
-// липень 2026-го. Тобто МОЄЇ кривої на перших двох роках немає взагалі:
-// застосунок тоді не знав ні капіталу, ні складу портфеля. Намальована
-// від нуля, вона показала б два роки порожнечі й вертикальний стрибок —
-// картинку, яка виглядає як обвал і не є ним.
-//
-// Друга половина того самого: суперник мусить мати ціну на кожну дату
-// свого потоку («все або нічого»). Рівні розміщення Мінфіну лежать за рік
-// із гаком, євро — від дня встановлення. Від квітня 2024-го обидва
-// мовчать НАЗАВЖДИ, і порівнювати лишається з одним доларом — тобто рівно
-// те, що вже було до цієї роботи.
-//
-// Вікно від першого знімка лікує обидві біди однією умовою, і чесність
-// його в тому, що воно нічого не приховує: гроші, які були на руках у той
-// день, входять у порівняння ПЕРШИМ ВНЕСКОМ (OpenUAH). Суперник дістає
-// рівно те, що мав я, у той самий день, за тодішньою ціною. Чого це вікно
-// не вміє — сказати «а якби я робив так від 2024-го»; на це відповіді
-// немає й не могло бути, бо історії капіталу за той час не існує.
+// Вікно нічого не приховує: гроші, які були на руках у той день, входять у
+// порівняння ПЕРШИМ ВНЕСКОМ (OpenUAH). Суперник дістає рівно те, що мав я, у той
+// самий день, за тодішньою ціною. Мої гроші на кожен день — з журналів, а не зі
+// знімків (levelOn).
 func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (RivalsResp, error) {
 	out := RivalsResp{Level: level, LevelLabel: RivalLevelLabels[level],
 		OVDPBucket: RivalOVDPBucket, Rivals: []rivalRow{}}
@@ -197,11 +184,6 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 		out.Why = "порівнювати ще нема з чим: добових знімків немає, тож історії власного капіталу застосунок не має"
 		return out, nil
 	}
-	// Порожній знімок до перших записів — не відкриття вікна (SkipEmpty). Коли
-	// інших ще немає, лишається він: гроші могли зайти вже після нього.
-	if real := SkipEmpty(snaps); len(real) > 0 {
-		snaps = real
-	}
 	from := snaps[0].Date
 	if from > today {
 		out.Why = "перший знімок датований майбутнім"
@@ -212,7 +194,10 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	if err != nil {
 		return out, err
 	}
-	fillAccrued(src, snaps)
+	items, _, err := timelineItems(src, today)
+	if err != nil {
+		return out, err
+	}
 
 	ar := NewAsOfRates(e.st)
 	ar.latestOn = today
@@ -227,7 +212,7 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	// «те, що вже лежало» і «те, що донесли» — це те саме питання «скільки
 	// грошей зайшло в гру до цього дня», і рушій відповідає на нього
 	// однаково.
-	out.OpenUAH = state.Minor(snapshotLevelUAH(snaps[0], level), money.UAH)
+	out.OpenUAH = state.Major(levelOn(src, items, level, from.AddDays(-1)), money.UAH)
 	if out.OpenUAH.Major() == 0 && len(flows) == 0 {
 		// Ані копійки у вікні. Суперники порахувались би — усі в нуль, —
 		// і чотири нулі в таблиці читаються як «усе втрачено», а не як
@@ -246,7 +231,13 @@ func (e *Engine) Rivals(ctx context.Context, doc *state.Doc, level string) (Riva
 	if err != nil {
 		return out, err
 	}
-	actual := rivalActual(snaps, doc, level, days)
+	actual := make([]float64, len(days))
+	for i, d := range days {
+		actual[i] = levelOn(src, items, level, d)
+	}
+	// Останню точку дає документ: різниця «мої проти суперника» читається з
+	// кінця кривої, і вона мусить сходитись із капіталом у шапці до копійки.
+	actual[len(days)-1] = docLevelUAH(doc, level)
 	out.Actual = uahSeries(actual)
 	out.ActualUAH = state.Major(actual[len(actual)-1], money.UAH)
 	out.Days = make([]string, len(days))
@@ -409,91 +400,30 @@ func (e *Engine) rivalInputs(ctx context.Context, from, today domain.Date) (doma
 	return out, nil
 }
 
-// rivalActual — крива МОЇХ грошей на сітці днів.
+// levelOn — мої гроші рівня на кінець дня, грн-екв. курсом того дня.
 //
-// Знімки приходять готовими, а не читаються тут: вікно порівняння теж
-// виводиться з них, і другий прочит міг би дати інший перший день.
-//
-// Дві тонкощі, і обидві вже коштували б неправди на графіку:
-//
-//  1. Знімка на якийсь день може не бути (демон не працював) — тоді
-//     береться останній відомий, а не нуль: капітал у той день не
-//     зникав, зникла лише відповідь про нього.
-//
-//  2. ОСТАННЮ точку дає документ, а не знімок: сьогоднішній знімок
-//     кладеться раз на добу й на момент запиту може ще не існувати, а
-//     різниця «мої проти суперника» читається саме з кінця кривої.
-//
-//  3. ЗСУВУ НА ДОБУ ТУТ НЕМАЄ, і це перевірено, а не забуто.
-//
-//     Спокуса була: демон пише знімок о 06:10 Києва (jobs.RunDaily), тож
-//     рядок за дату D мав би описувати кінець D−1, а гроші, внесені вдень,
-//     суперник рахує одразу — звідси провали кривої до −2 100 ₴ на
-//     портфелі в 25 000. Зсув «за день D беремо знімок D+1» ПЕРЕВІРЕНО НА
-//     ЖИВИХ ДАНИХ і зробив гірше: перша точка стрибнула на +4 230 ₴.
-//     Причина в тому, що 06:10 — не єдиний час запису: needsCatchUp жене
-//     прогін і при старті демона, тобто серед дня, і знімок за D тоді
-//     містить операції самого D. Час доби в знімка ненадійний за
-//     будовою, і жоден сталий зсув його не виправить.
-//
-//     Тому крива лишається як є, а картка каже вголос: середина
-//     намальована з добових знімків і може відставати від внеску на день.
-//     Кінець кривої від цього не страждає — останню точку дає документ.
-func rivalActual(snaps []store.Snapshot, doc *state.Doc, level string, days []domain.Date) []float64 {
-	out := make([]float64, 0, len(days))
-	last, si := 0.0, 0
-	for _, d := range days {
-		for si < len(snaps) && snaps[si].Date <= d {
-			last = float64(snapshotLevelUAH(snaps[si], level)) / 100
-			si++
-		}
-		out = append(out, last)
-	}
-	out[len(out)-1] = docLevelUAH(doc, level)
-	return out
-}
-
-// fillAccrued дописує накопичені купони й відсотки знімкам, старшим за цю
-// колонку (0063): рахує їх на день знімка з лотів, вкладів і курсу того дня.
-//
-// Без них крива й відкриття вікна були б нижчими за справжні, а в день, коли
-// колонка зʼявилась, крива стрибала б на весь накопичений купон — на
-// заробіток, якого того дня не було. Нуль перераховується теж: виміряний так
-// нулем і лишиться.
-func fillAccrued(src *sources, snaps []store.Snapshot) {
+// З журналів, тими самими позиціями, що й «Машина часу», а не з добових знімків.
+// Знімок каже, що застосунок ЗНАВ того дня, а рух суперники дістають днем, яким
+// його датовано: занесена згодом історія у вчорашніх знімках відсутня, і вся вона
+// читалась би заробітком. А знімок, зроблений серед дня, куплене того дня вже
+// містить — і в суперників воно лягло б двічі.
+func levelOn(src *sources, items []timelineItem, level string, on domain.Date) float64 {
 	uah := src.day
 	uah.report = money.UAH
-	for i := range snaps {
-		sn := &snaps[i]
-		if sn.AccruedUAH > 0 {
+	var sum int64
+	for _, it := range items {
+		if level != LevelAll && (it.band == kindNPF || it.band == bandOutside) {
 			continue
 		}
-		sn.AccruedUAH = 0
-		for _, l := range src.lots {
-			acc, err := domain.EstimateAccrued(src.pays, l.ISIN, sn.Date)
-			if err != nil || acc == nil {
-				continue
-			}
-			// Кінець дня знімка — початок наступного (HolderQty).
-			qty := domain.HolderQty(l, src.sales, sn.Date.AddDays(1))
-			sn.AccruedUAH += uah.conv(domain.MinorForQty(acc.Amount(), qty, l.ISIN), acc.Currency().Code, sn.Date)
-		}
-		for _, d := range src.termDeposits {
-			if d.Earmarked() || (d.ClosedDate != "" && !sn.Date.Before(d.ClosedDate)) {
-				continue
-			}
-			d.ClosedDate = "" // до дня розірвання вклад був звичайним діючим
-			sn.AccruedUAH += uah.conv(d.AccruedNet(sn.Date), d.Currency, sn.Date)
+		for cur, v := range it.hs.value(on) {
+			sum += uah.conv(v, cur, on)
 		}
 	}
+	return float64(sum) / 100
 }
 
-// snapshotLevelUAH / docLevelUAH — рівень грошей із двох різних джерел, і
-// формула в них ОДНА на обидва.
-//
-// Знімок і документ — це те саме питання на різні дати, тож розійтись їм
-// не можна: розбіжність виглядала б стрибком кривої в останній точці, а
-// не помилкою.
+// snapshotPortfolioUAH / docLevelUAH — портфель із двох різних джерел, і формула
+// в них ОДНА на обидва: знімок і документ — це те саме питання на різні дати.
 //
 // Накопичене — частина портфеля на обох рівнях: папір купують разом із
 // купоном, тож у внесеному він сидить, і без нього в моїй сумі суперник був би
@@ -502,13 +432,6 @@ func fillAccrued(src *sources, snaps []store.Snapshot) {
 // і окремо стоїть лише купон.
 func snapshotPortfolioUAH(sn store.Snapshot) int64 {
 	return sn.NominalUAHEq + max(0, sn.AccruedUAH) + sn.FundsUAH + sn.DepositsUAH
-}
-
-func snapshotLevelUAH(sn store.Snapshot, level string) int64 {
-	if level == LevelAll {
-		return snapshotCapitalUAH(sn)
-	}
-	return snapshotPortfolioUAH(sn)
 }
 
 func docLevelUAH(doc *state.Doc, level string) float64 {

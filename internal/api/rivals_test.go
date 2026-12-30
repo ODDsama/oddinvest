@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
-	"slices"
 	"testing"
 	"time"
 
@@ -30,8 +29,8 @@ func getRivals(t *testing.T, base, level string) engine.RivalsResp {
 
 // openWindow — перший добовий знімок, від якого починається порівняння.
 //
-// Без нього порівнювати нема з чим за побудовою: своєї кривої застосунок
-// до першого знімка не має. Тому знімок стоїть у КОЖНОМУ тесті нижче — це
+// Без нього порівнювати нема з чим за побудовою: вікно починається з нього.
+// Тому знімок стоїть у КОЖНОМУ тесті нижче — це
 // не декорація набору, а умова існування відповіді.
 func openWindow(t *testing.T, st *store.Store, on domain.Date, sn store.Snapshot) {
 	t.Helper()
@@ -218,16 +217,16 @@ func TestRivalsPortfolioCountsAccrued(t *testing.T) {
 	}
 }
 
-// Знімки, старші за колонку накопиченого, не дають стрибка: купон і відсотки
-// вкладу на їхній день рахуються з лотів і вкладів. Доти крива й відкриття вікна були без нього, а від
-// дня міграції — із ним, і весь накопичений купон читався заробітком одного дня.
-func TestRivalsOldSnapshotsKnowAccrued(t *testing.T) {
+// Мої гроші на кожен день — з журналів, а не зі знімків. Перший знімок порожній, хоч
+// папір і вклад куплено давніше (занесли їх згодом), а другий зроблено серед дня і
+// куплене того дня вже містить. Від знімків перше читалось би заробітком, а друге
+// лягло б супернику двічі.
+func TestRivalsCountMoneyByItsDates(t *testing.T) {
 	srv, st := testServer(t)
 	seed(t, st)
 	twoRatePoints(t, st, "USD", 400000, 400000)
 	today := domain.NewDate(time.Now())
-	// Найстаріший знімок — того ж дня, що й купівля: лот у ньому вже є.
-	old, migrated := today.AddDays(-20), today.AddDays(-10)
+	old, first := today.AddDays(-40), today.AddDays(-20)
 	if resp, body := do(t, "POST", srv.URL+"/api/lots",
 		`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000.00","buy_date":"`+string(old)+`","channel":"nord"}`); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("лот: %d %s", resp.StatusCode, body)
@@ -237,32 +236,38 @@ func TestRivalsOldSnapshotsKnowAccrued(t *testing.T) {
 	if _, err := st.AddTermDeposit(t.Context(), dep); err != nil {
 		t.Fatal(err)
 	}
+	fundOp(t, st, first.AddDays(1), domain.FundBuy, 1_000_00)
+	openWindow(t, st, first, store.Snapshot{})
+	openWindow(t, st, first.AddDays(1), store.Snapshot{NominalUAHEq: 10_000_00, DepositsUAH: 5_000_00, FundsUAH: 1_000_00, AccruedUAH: -1})
+
 	pays, err := st.PaymentsFor(t.Context(), []string{"UA4000227748"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	accrued := func(on domain.Date) int64 {
+	// Тіло 10 000 + 5 000 і накопичене на день on, грн.
+	held := func(on domain.Date) float64 {
 		acc, err := domain.EstimateAccrued(pays, "UA4000227748", on)
-		if err != nil || acc.Amount() <= 0 {
-			t.Fatalf("купон на %s: %v, %v", on, acc, err)
+		if err != nil || acc.Amount() <= 0 || dep.AccruedNet(on) <= 0 {
+			t.Fatalf("накопичене на %s: купон %v, вклад %d, %v", on, acc, dep.AccruedNet(on), err)
 		}
-		return 10*acc.Amount() + dep.AccruedNet(on)
+		return 15_000 + float64(10*acc.Amount()+dep.AccruedNet(on))/100
 	}
-	if dep.AccruedNet(migrated) <= 0 {
-		t.Fatal("відсотків вкладу немає — тест їх не перевіряє")
-	}
-	for on, known := range map[domain.Date]int64{old: -1, today.AddDays(-11): -1, migrated: accrued(migrated)} {
-		openWindow(t, st, on, store.Snapshot{NominalUAHEq: 10_000_00, DepositsUAH: 5_000_00, AccruedUAH: known})
-	}
+	open := held(first.AddDays(-1))
 	for _, level := range []string{engine.LevelPortfolio, engine.LevelAll} {
 		rv := getRivals(t, srv.URL, level)
-		if want := 15_000 + float64(accrued(old))/100; math.Abs(rv.OpenUAH.Major()-want) > 0.01 {
-			t.Errorf("%s: відкриття %v, а з накопиченим %.2f", level, rv.OpenUAH, want)
-		}
-		// Крива росте на день купона й відсотків, а не на все накопичене.
-		i := slices.Index(rv.Days, string(migrated))
-		if step, day := rv.Actual[i].Minor()-rv.Actual[i-1].Minor(), accrued(migrated)-accrued(migrated.AddDays(-1)); step != day {
-			t.Errorf("%s: у день міграції крива стрибнула на %d коп., а купон наріс на %d", level, step, day)
+		for _, c := range []struct {
+			what      string
+			got, want float64
+		}{
+			{"відкриття", rv.OpenUAH.Major(), open},
+			{"зайшло в гру", rv.InUAH.Major(), open + 1_000},
+			{"перший день", rv.Actual[0].Major(), held(first)},
+			{"день купівлі фонду", rv.Actual[1].Major(), held(first.AddDays(1)) + 1_000},
+			{"проти матраца", rv.Row(domain.RivalUAHCash).DiffUAH.Major(), held(today) - open},
+		} {
+			if math.Abs(c.got-c.want) > 0.02 {
+				t.Errorf("%s, %s: %.2f, чекали %.2f", level, c.what, c.got, c.want)
+			}
 		}
 	}
 }

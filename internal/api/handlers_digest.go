@@ -84,7 +84,7 @@ func (s *Server) handleDigest(w http.ResponseWriter, r *http.Request) {
 	from := today.AddDays(-days)
 	out := digestResp{Days: days}
 
-	snaps, err := s.snapshotsTill(ctx, today, now)
+	snaps, err := s.snapshotsTill(ctx, from.AddDays(1), today, now)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
