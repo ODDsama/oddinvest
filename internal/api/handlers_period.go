@@ -205,6 +205,8 @@ func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 	}
 	for _, e := range rows {
 		switch {
+		case e.FromReserve:
+			// Папір за готівку резерву доходу не витратив.
 		case e.Kind == engine.FlowIncome:
 			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.Amount})
 		case e.Kind == engine.FlowPurchase:

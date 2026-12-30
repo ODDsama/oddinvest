@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +31,8 @@ type lotJSON struct {
 	IsReserve bool             `json:"is_reserve"`
 	// ReserveSince — порожньо: резерв від дня купівлі.
 	ReserveSince string `json:"reserve_since,omitempty"`
+	// FromReserve — з якого місця резерву взято гроші; порожньо — за нові.
+	FromReserve string `json:"from_reserve,omitempty"`
 }
 
 type lotReq struct {
@@ -46,6 +49,8 @@ type lotReq struct {
 	IsReserve bool `json:"is_reserve"`
 	// ReserveSince — від якого дня (0080); порожньо — від купівлі.
 	ReserveSince string `json:"reserve_since"`
+	// FromReserve — лише в нового лота: куплено за готівку резерву.
+	FromReserve *fromReserveReq `json:"from_reserve"`
 }
 
 // lotFromReq — розбір тіла запиту в лот. Спільний для POST і PUT: інакше
@@ -54,67 +59,87 @@ type lotReq struct {
 //
 // id — який лот правлять, 0 — новий: у правки свої відмови (lotKeepsSales), а
 // про те, що не змінилось, вона не перепитує.
-func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, error) {
+//
+// Рух — зняття готівки резерву на новий лот, nil — куплено за нові гроші.
+func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, *store.ReserveOp, error) {
 	ctx := r.Context()
 	var out domain.Lot
 	isin := strings.ToUpper(strings.TrimSpace(req.ISIN))
 	if isin == "" {
-		return out, errors.New("впиши ISIN паперу")
+		return out, nil, errors.New("впиши ISIN паперу")
 	}
 	if req.Qty <= 0 {
-		return out, errors.New("кількість має бути більшою за нуль")
+		return out, nil, errors.New("кількість має бути більшою за нуль")
 	}
 	bd, err := domain.ParseDate(req.BuyDate)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	today := domain.NewDate(time.Now())
 	var since domain.Date
 	if req.IsReserve && req.ReserveSince != "" && req.ReserveSince != req.BuyDate {
 		if since, err = domain.ParseDate(req.ReserveSince); err != nil {
-			return out, err
+			return out, nil, err
 		}
 		if since.Before(bd) || since.After(today) {
-			return out, errors.New("дата переведення в резерв має бути від дня купівлі до сьогодні")
+			return out, nil, errors.New("дата переведення в резерв має бути від дня купівлі до сьогодні")
 		}
 	}
 	price, fee, err := s.bondPrice(ctx, isin, req.Currency, req.Rate, req.Price, req.Fee)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	lot := domain.Lot{ID: id, ISIN: isin, Qty: req.Qty, PricePerBond: price, Fee: fee,
 		BuyDate: bd, Channel: req.Channel, Note: req.Note, IsReserve: req.IsReserve, ReserveSince: since}
 	b, err := s.st.GetBond(ctx, isin)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	ask, err := checkLot(lot, b, today)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
+	cost, err := domain.LotCost(lot)
+	if err != nil {
+		return out, nil, err
+	}
+	var from *store.ReserveOp
+	var short doubts
 	if id != 0 {
 		saved, err := s.lotByID(ctx, id)
 		if err != nil {
-			return out, err
+			return out, nil, err
 		}
 		sales, err := s.st.ListSales(ctx)
 		if err != nil {
-			return out, err
+			return out, nil, err
 		}
 		if err := lotKeepsSales(lot, saved, sales); err != nil {
-			return out, err
+			return out, nil, err
 		}
 		if b, err = s.st.GetBond(ctx, saved.ISIN); err != nil {
-			return out, err
+			return out, nil, err
 		}
 		was, _ := checkLot(saved, b, today) //nolint:errcheck // відмови нова версія лота вже пройшла
 		ask = ask.except(was)
+		if short, err = s.respendReserve(ctx, spendKey{lot: id}, cost); err != nil {
+			return out, nil, err
+		}
+	} else {
+		if req.FromReserve != nil && strings.TrimSpace(req.Rate) != "" {
+			// Заплачено гривнею, а лот тримає лише валютну вартість: зняття за
+			// нею не мало б звідки взяти гривневу суму після правки.
+			return out, nil, engine.BadRequestf("за курсом брокера заплачено гривнею — запиши лот за нові гроші, а гривню зніми в журналі резерву")
+		}
+		if from, short, err = s.spendReserve(ctx, req.FromReserve, cost, bd); err != nil {
+			return out, nil, err
+		}
 	}
 	rate, err := s.rateDoubts(ctx, price.Currency().Code, req.Rate, bd)
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
-	return lot, append(ask, rate...).ask(r)
+	return lot, from, slices.Concat(ask, rate, short).ask(r)
 }
 
 func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +148,7 @@ func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	lot, err := s.lotFromReq(r, req, 0)
+	lot, from, err := s.lotFromReq(r, req, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -132,7 +157,7 @@ func (s *Server) handleAddLot(w http.ResponseWriter, r *http.Request) {
 	// папір, що стояв першим, опинився б п'ятим (шапка engine/decisions.go).
 	now := time.Now()
 	snap := s.TakeDecisionSnapshot(r.Context(), now, store.BuyBond, lot.ISIN)
-	id, err := s.st.AddLot(r.Context(), lot)
+	id, err := s.st.AddLotFrom(r.Context(), lot, from)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -159,7 +184,7 @@ func (s *Server) handleUpdateLot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	lot, err := s.lotFromReq(r, req, id)
+	lot, _, err := s.lotFromReq(r, req, id)
 	if err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
@@ -238,10 +263,16 @@ func (s *Server) handleListLots(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	spent, err := s.spentFrom(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	out := make([]lotJSON, 0, len(lots))
 	for _, l := range lots {
 		out = append(out, lotJSON{l.ID, l.ISIN, l.Qty, domain.RemainingQtyNow(l, sales),
-			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve, string(l.ReserveSince)})
+			engine.UnitMoneyJSON(l.PricePerBond, l.ISIN), engine.ToMoneyJSON(l.Fee), string(l.BuyDate), l.Channel, l.Note, l.IsReserve, string(l.ReserveSince),
+			spent[spendKey{lot: l.ID}]})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

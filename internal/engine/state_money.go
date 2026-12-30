@@ -48,6 +48,7 @@ func flowInputsOf(src *sources, today domain.Date) (flowInputs, error) {
 		fundOps: src.fundOps, npfAccounts: src.npfAccounts, npfOps: src.npfOps,
 		deposits: src.termDeposits,
 		pools:    pools,
+		spent:    reserveSpent(src.reserveOps),
 		today:    today,
 	}, err
 }
@@ -82,7 +83,7 @@ func externalMoves(src *sources, today domain.Date) ([]moneyMove, error) {
 // стану будує журнал раз і віддає його кільком фазам.
 func externalMovesFrom(flows []instrFlow, src *sources) []moneyMove {
 	out := instrumentMoves(flows)
-	for _, op := range src.reserveOps {
+	for _, op := range src.reserveMoves() {
 		out = append(out, moneyMove{Date: op.Date, Amount: op.Amount, Currency: op.Currency, Aside: true})
 	}
 	for _, op := range src.goalOps {

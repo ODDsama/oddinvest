@@ -1467,6 +1467,8 @@ form {
 form:has([name="currency"] option:checked:is([value=""], [value="UAH"])) .fx-rate,
 form:has([name="lot_id"] option:checked:is([value=""], [data-cur="UAH"])) .fx-rate { display: none; }
 label { display: flex; flex-direction: column; gap: var(--oi-gap-xs); font-size: var(--oi-fs-sm); color: var(--oi-muted); }
+/* Правило вище перемагає [hidden] браузера, а поле «Гроші» ховається саме ним. */
+label[hidden] { display: none; }
 /* Поле, під яким випадає список підказок. .suggest позиціюється
    абсолютно, тож йому потрібен позиціонований предок — саме це, і нічого
    більше, тут і сказано. */

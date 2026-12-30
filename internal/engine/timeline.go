@@ -58,6 +58,7 @@ const (
 // Події стрічки, яких немає серед видів руху з position_history.go.
 const (
 	eventMoved     = "moved"     // лот портфеля переведено в резерв
+	eventDrawn     = "drawn"     // куплено за готівку резерву
 	eventMatures   = "matures"   // повернеться тіло паперу чи вкладу
 	eventDebt      = "debt"      // останній платіж розстрочки
 	eventMilestone = "milestone" // проміжна ціль капіталу
@@ -241,13 +242,19 @@ func timelinePast(items []timelineItem, conv historyConv, today domain.Date) []t
 			case moveEarned:
 				rows[i].income += v
 			}
+			// Гроші, що перейшли між портфелем і резервом, ніхто не вносив і
+			// не забирав: дві ноги — одна подія, і називає її куплене, а не
+			// резерв.
 			switch {
-			case !mv.moved && mv.Kind != moveEarned:
-				rows[i].eventMinor[[2]string{mv.Kind, it.label}] += v
+			case mv.Kind == moveEarned:
 			case mv.moved && mv.Kind == moveRemoved:
-				// Ніхто нічого не продавав і не вносив: дві ноги переведення
-				// — одна подія, і називає її папір, а не резерв.
 				rows[i].eventMinor[[2]string{eventMoved, it.label}] += v
+			case mv.moved:
+			case mv.fromReserve && mv.Kind == moveAdded:
+				rows[i].eventMinor[[2]string{eventDrawn, it.label}] += v
+			case mv.fromReserve:
+			default:
+				rows[i].eventMinor[[2]string{mv.Kind, it.label}] += v
 			}
 		}
 	}

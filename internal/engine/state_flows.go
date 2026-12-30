@@ -57,9 +57,13 @@ type instrFlow struct {
 	// продавав і не купував: папір той самий, змінилось лише, чий він. Звіт
 	// мусить це розрізняти, інакше вихід лота з портфеля зменшує «куплено».
 	Moved bool
+	// FromReserve — оплачено готівкою резерву (reserve_spend.go): поруч у його
+	// журналі стоїть рівне зняття.
+	FromReserve bool
 	// New — для покупки: скільки з неї НОВИХ грошей (мінорні, ≥ 0). Зазвичай
 	// −Amount; у купівлі-нозі конвертації фонду — лише доплата понад
-	// виручку продаж-ноги (domain.FundBuyNew). Читає «дохід без діла».
+	// виручку продаж-ноги (domain.FundBuyNew), а за готівку резерву — нуль.
+	// Читає «дохід без діла».
 	New   int64
 	Label string
 	// Origin — лише в ніг переведення лота в резерв (paceMoves).
@@ -92,7 +96,14 @@ type flowInputs struct {
 	npfOps      []domain.NPFOp
 	deposits    []domain.Deposit
 	pools       earmarkPools
+	spent       map[earmarkDraw]bool // reserveSpent
 	today       domain.Date
+}
+
+// lotSpent — лот куплено за готівку резерву; id половини переведеного лота
+// теж годиться (takeReserveLots).
+func (in flowInputs) lotSpent(id int64) bool {
+	return in.spent[earmarkDraw{lot: max(id, -id)}]
 }
 
 // instrumentFlows — журнал руху на межі інструмента, за датою не
@@ -132,8 +143,12 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 			return nil, cerr
 		}
 		bought[l.ID], lotQty[l.ID] = lotOrigin{l.BuyDate, cost.Amount()}, l.Qty
-		add(instrFlow{Instr: "bond", Date: l.BuyDate, Amount: -cost.Amount(), Currency: cost.Currency().Code,
-			Kind: flowPurchase, New: cost.Amount(), Label: l.ISIN})
+		f := instrFlow{Instr: "bond", Date: l.BuyDate, Amount: -cost.Amount(), Currency: cost.Currency().Code,
+			Kind: flowPurchase, New: cost.Amount(), Label: l.ISIN}
+		if in.lotSpent(l.ID) {
+			f.New, f.FromReserve = 0, true
+		}
+		add(f)
 	}
 	// Портфельна половина переведеного лота має відʼємний id (takeReserveLots).
 	origin := func(lotID, qty int64) lotOrigin {
@@ -144,6 +159,9 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 	// Папери резерву: зайшло лише те, що понад пул, а виплати й продаж у
 	// пулі й лишаються — те саме правило, що у вкладів резерву нижче.
 	for _, l := range in.reserveLots {
+		if l.ReserveSince == "" && in.lotSpent(l.ID) {
+			continue // гроші були в резерві й лишились у ньому
+		}
 		cost, cerr := domain.LotCost(l)
 		if cerr != nil {
 			return nil, cerr
@@ -226,19 +244,25 @@ func instrumentFlows(in flowInputs) ([]instrFlow, error) {
 	// понад пул. Виплати таких вкладів у пулі й лишаються — їх рахує
 	// подушка чи ціль, тож і руху назовні немає.
 	for _, dep := range in.deposits {
-		debit := func(on domain.Date, amount, fromPool int64, label string) {
-			if amount -= fromPool; amount > 0 {
-				add(instrFlow{Instr: "deposit", Date: on, Amount: -amount, Currency: dep.Currency,
-					Kind: flowPurchase, New: amount, Label: label,
-					Reserve: dep.IsReserve, GoalID: dep.GoalID})
+		debit := func(on domain.Date, amount int64, draw earmarkDraw, label string) {
+			f := instrFlow{Instr: "deposit", Date: on, Currency: dep.Currency, Kind: flowPurchase, Label: label,
+				Reserve: dep.IsReserve, GoalID: dep.GoalID, FromReserve: in.spent[draw]}
+			if f.Reserve && f.FromReserve {
+				return // гроші були в резерві й лишились у ньому
+			}
+			if amount -= in.pools.drawn[draw]; amount > 0 {
+				if f.Amount = -amount; !f.FromReserve {
+					f.New = amount
+				}
+				add(f)
 			}
 		}
 		if !dep.OpenDate.After(in.today) {
-			debit(dep.OpenDate, dep.Principal, in.pools.fromPool(dep.ID, 0), "вклад "+dep.Bank)
+			debit(dep.OpenDate, dep.Principal, earmarkDraw{dep: dep.ID}, "вклад "+dep.Bank)
 		}
 		for _, t := range dep.Topups {
 			if !t.Date.After(in.today) {
-				debit(t.Date, t.Amount, in.pools.fromPool(dep.ID, t.ID), "поповнення вкладу "+dep.Bank)
+				debit(t.Date, t.Amount, earmarkDraw{dep: dep.ID, topup: t.ID}, "поповнення вкладу "+dep.Bank)
 			}
 		}
 		if dep.Earmarked() {

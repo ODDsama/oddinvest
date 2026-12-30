@@ -11,6 +11,7 @@ package engine
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
@@ -39,6 +40,9 @@ type FlowEvent struct {
 	// діла» така покупка закриває, як і звичайна; готівка під матрацом і лот,
 	// переведений із портфеля, — ні.
 	Bought bool
+	// FromReserve — покупку оплачено готівкою резерву: доходу, що чекає, вона не
+	// закриває.
+	FromReserve bool
 }
 
 const (
@@ -87,7 +91,8 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	}
 	for _, f := range flows {
 		if f.aside() {
-			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved}, -f.Amount, f.Currency)
+			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved, FromReserve: f.FromReserve},
+				-f.Amount, f.Currency)
 			continue
 		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
@@ -99,12 +104,13 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 		case f.Moved:
 			kind = FlowMoved
 		}
-		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal}, f.Amount, f.Currency)
+		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal, FromReserve: f.FromReserve},
+			f.Amount, f.Currency)
 	}
-	for _, op := range src.reserveOps {
+	for _, op := range src.reserveMoves() {
 		label := "у резерв"
 		if op.Amount < 0 {
-			label = "з резерву"
+			label = strings.TrimSpace("з резерву " + src.reserveSpentOn(op))
 		}
 		add(FlowEvent{Date: op.Date, Kind: FlowOutside, Label: label}, op.Amount, op.Currency)
 	}

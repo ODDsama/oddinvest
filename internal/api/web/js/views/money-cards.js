@@ -21,12 +21,13 @@ import { opsGrid, rowActions, actionsCol } from "../grid.js";
 import {
   money as moneyField, text as textField, date as dateField,
   note as noteField,
-  pct as pctField, check as checkField,
+  pct as pctField, check as checkField, selectOf,
   formHTML,
 } from "../fields.js";
 import { refSelect, refSuggest, refValue } from "../refs.js";
 import { wireCrud } from "../crud.js";
 import { routeFor, seg } from "../routes.js";
+import { spotName } from "../master.js";
 import { disclosure } from "../disclosure.js";
 
 // ---------- РЕЗЕРВ («МАТРАЦ») ----------
@@ -299,6 +300,41 @@ export const placeCell = (o) => (o.bank
   ? esc(o.bank) + (o.place ? ` <span class="muted">${esc(o.place)}</span>` : "")
   : esc(o.place || ""));
 
+/** «Гроші» нового лота, вкладу чи поповнення: нові або готівка резерву. З нею
+ *  зняття з резерву сервер пише сам, разом із купівлею, і веде за нею далі.
+ *
+ *  На правці поля немає: звідки гроші, кажуть раз, а передумати можна, видаливши
+ *  зняття в журналі резерву. */
+export const reserveCashField = () => selectOf("from_reserve", "Гроші", [["", "нові"]]);
+
+/** Місця з готівкою у валюті запису; жодного — поля не видно. currencyOf(form)
+ *  каже, у чому платять, — порожньо, коли це ще не відомо. */
+export function wireReserveCash(ctx, form, currencyOf) {
+  const sel = form && form.elements.from_reserve;
+  if (!sel) return;
+  const sync = () => {
+    const cur = currencyOf(form);
+    const spots = (((ctx.summary || {}).reserve || {}).holdings || [])
+      .filter((h) => h.currency === cur && h.amount > 0);
+    const was = sel.value;
+    sel.innerHTML = [["", "нові"], ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
+      `з резерву: ${spotName(h)} · ${fmtCur(h.amount, cur)}`])]
+      .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+    sel.value = was;
+    if (sel.selectedIndex < 0) sel.value = "";
+    sel.parentElement.hidden = !spots.length;
+  };
+  form.addEventListener("input", sync);
+  sync();
+}
+
+export const reserveCashBody = (f) => (f.from_reserve && f.from_reserve.value
+  ? JSON.parse(f.from_reserve.value) : undefined);
+
+/** Чим закінчується питання перед видаленням запису, купленого за резерв. */
+export const reserveCashGone = (...rows) => (rows.some((r) => r.from_reserve)
+  ? " Зняття з резерву зникне теж: гроші повернуться в нього." : "");
+
 /** Поля руху резерву — один список і для запису, і для правки. at — місце
  *  (state.ReserveHolding), на яке новий рух стає одразу.
  *
@@ -402,8 +438,10 @@ export function reserveJournalHTML(ops) {
           : (o.loan_id ? `Позичив (${pct(o.loan_rate_pct || 0)})` : "Узяв")) },
       { key: "amount", label: "Сума", num: true, cell: (o) => fmtMoney(o.amount) },
       { key: "place", label: "Місце", cell: (o) => placeCell(o)
-        + (o.note ? ` <span class="muted">${esc(o.note)}</span>` : "") },
-      actionsCol("reserve", { label: (o) => "рух резерву від " + o.date }),
+        + (o.spent_on || o.note ? ` <span class="muted">${esc(o.spent_on || o.note)}</span>` : "") },
+      // Зняття на купівлю правиться разом із нею, тож ✎ у нього немає.
+      { ...actionsCol("reserve"), cell: (o) => rowActions("reserve", o.id,
+        { edit: !o.spent_on, label: "рух резерву від " + o.date }) },
     ],
     rows: list,
     caption: "Рухи резерву: дата, напрям, сума, місце",
@@ -411,6 +449,10 @@ export function reserveJournalHTML(ops) {
   })}
   </div>`;
 }
+
+export const reserveDeleteQuestion = (o) => (o.spent_on
+  ? `Видалити зняття ${o.spent_on}? Сам запис лишиться, але вже як за нові гроші.`
+  : `Видалити рух резерву від ${o.date}?`);
 
 /** Папери резерву (0078): що лежить у брокера й за скільки він їх викупить.
  *  Дій тут немає: лот правиться й продається на сторінці свого паперу, і

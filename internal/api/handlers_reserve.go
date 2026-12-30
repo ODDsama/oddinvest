@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,6 +115,117 @@ func (s *Server) reserveLoanFromReq(ctx context.Context, req reserveReq, opID in
 	return l, nil
 }
 
+// fromReserveReq — місце готівки резерву (reserve.holdings), з якого взято
+// гроші на новий лот, вклад чи поповнення.
+type fromReserveReq struct {
+	Bank  string `json:"bank"`
+	Place string `json:"place"`
+}
+
+// spendKey — на що пішло зняття; у поповнення названий і його вклад.
+type spendKey struct{ lot, dep, topup int64 }
+
+// spendReserve — зняття готівки резерву на новий запис вартістю cost і питання,
+// чи її там вистачає. from == nil — запис за нові гроші.
+//
+// Готівка — зі стану, як в askReserve, але саме ЦЬОГО місця: людина щойно
+// вибрала його зі списку, де поруч стояла сума.
+func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *money.Money, on domain.Date) (*store.ReserveOp, doubts, error) {
+	if from == nil {
+		return nil, nil, nil
+	}
+	op := store.ReserveOp{Date: on, Amount: -cost.Amount(), Currency: cost.Currency().Code,
+		Bank: strings.TrimSpace(from.Bank), Place: strings.TrimSpace(from.Place)}
+	have, err := s.cashAt(ctx, op)
+	if err != nil {
+		return nil, nil, err
+	}
+	if have <= 0 {
+		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op), op.Currency)
+	}
+	return &op, cashDoubts(op, have, op.Amount), nil
+}
+
+// respendReserve — чи вистачить готівки на нову вартість запису, купленого за
+// неї раніше: його зняття піде за правкою (store.updateSpending). Запис за нові
+// гроші питань не має.
+func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money) (doubts, error) {
+	ops, err := s.st.ListReserveOps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, op := range ops {
+		if !op.Spends() || op.LotID != key.lot || op.DepositID != key.dep {
+			continue
+		}
+		// Разом із вкладом у нову валюту переїхали б і його поповнення.
+		if op.Currency != cost.Currency().Code {
+			return nil, engine.BadRequestf("оплачено готівкою резерву в %s — іншої валюти не постави, доки не видалиш зняття в журналі резерву", op.Currency)
+		}
+		more := -cost.Amount() - op.Amount
+		if op.TopupID != key.topup || more >= 0 {
+			continue
+		}
+		have, err := s.cashAt(ctx, op)
+		if err != nil {
+			return nil, err
+		}
+		return cashDoubts(op, have, more), nil
+	}
+	return nil, nil
+}
+
+// cashAt — готівка резерву там, звідки бере op.
+func (s *Server) cashAt(ctx context.Context, op store.ReserveOp) (int64, error) {
+	doc, err := s.BuildState(ctx, time.Now())
+	if err != nil || doc.Reserve == nil {
+		return 0, err
+	}
+	for _, h := range doc.Reserve.Holdings {
+		if h.Bank == op.Bank && h.Place == op.Place && h.Currency == op.Currency {
+			return h.Amount.Minor(), nil
+		}
+	}
+	return 0, nil
+}
+
+func cashDoubts(op store.ReserveOp, have, delta int64) doubts {
+	if have+delta >= 0 {
+		return nil
+	}
+	return doubts{fmt.Sprintf("Готівки резерву тут (%s) %s, а після запису стане %s.", spotName(op),
+		engine.MoneyText(money.New(have, op.Currency)), engine.MoneyText(money.New(have+delta, op.Currency)))}
+}
+
+// spotName — місце руху для людини.
+func spotName(op store.ReserveOp) string { return cmp.Or(op.Bank, op.Place, "без місця") }
+
+// spentFrom — з якого місця резерву оплачено кожен запис.
+func (s *Server) spentFrom(ctx context.Context) (map[spendKey]string, error) {
+	ops, err := s.st.ListReserveOps(ctx)
+	out := map[spendKey]string{}
+	for _, op := range ops {
+		if op.Spends() {
+			out[spendKey{op.LotID, op.DepositID, op.TopupID}] = spotName(op)
+		}
+	}
+	return out, err
+}
+
+// spentOn — на що пішло зняття; порожньо — звичайний рух.
+func (s *Server) spentOn(ctx context.Context, ops []store.ReserveOp) (map[int64]string, error) {
+	lots, err := s.st.ListLots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	deps, err := s.st.ListTermDeposits(ctx)
+	out := map[int64]string{}
+	for _, op := range ops {
+		out[op.ID] = engine.ReserveSpentOn(op, lots, deps)
+	}
+	return out, err
+}
+
 func (s *Server) handleAddReserveOp(w http.ResponseWriter, r *http.Request) {
 	var req reserveReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -190,6 +302,10 @@ func (s *Server) handleUpdateReserveOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	op.ID = id
+	if err := s.ownReserveOp(r.Context(), id); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	if err := s.askReserve(r, op); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -199,6 +315,24 @@ func (s *Server) handleUpdateReserveOp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ownReserveOp — рух правиться сам. Зняття на купівлю — її частина: виправлене
+// окремо, воно розійшлося б із тим, скільки за неї заплачено.
+func (s *Server) ownReserveOp(ctx context.Context, id int64) error {
+	ops, err := s.st.ListReserveOps(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(ops, func(op store.ReserveOp) bool { return op.ID == id && op.Spends() })
+	if i < 0 {
+		return nil
+	}
+	on, err := s.spentOn(ctx, ops[i:i+1])
+	if err != nil {
+		return err
+	}
+	return engine.BadRequestf("це зняття %s — виправ сам запис, і сума з датою підуть за ним. Якщо гроші були не звідси, видали зняття: запис лишиться як за нові", on[id])
 }
 
 func (s *Server) handleDeleteReserveOp(w http.ResponseWriter, r *http.Request) {
@@ -245,12 +379,20 @@ func (s *Server) handleListReserveOps(w http.ResponseWriter, r *http.Request) {
 		LoanDue     string  `json:"loan_due,omitempty"`
 		// Позика, яку гасить це поповнення.
 		RepaysLoanID int64 `json:"repays_loan_id,omitempty"`
+		// SpentOn — «на UA…»: зняття записане разом із купівлею й само не
+		// правиться.
+		SpentOn string `json:"spent_on,omitempty"`
+	}
+	on, err := s.spentOn(r.Context(), ops)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
 	out := make([]opJSON, 0, len(ops))
 	for _, op := range ops {
 		row := opJSON{ID: op.ID, Date: string(op.Date),
 			Amount: engine.ToMoneyJSON(money.New(op.Amount, op.Currency)),
-			Bank:   op.Bank, Place: op.Place, Note: op.Note, RepaysLoanID: op.LoanID}
+			Bank:   op.Bank, Place: op.Place, Note: op.Note, RepaysLoanID: op.LoanID, SpentOn: on[op.ID]}
 		if l, ok := loanOf[op.ID]; ok {
 			row.LoanID, row.LoanRatePct, row.LoanDue = l.ID, float64(l.RateBP)/100, l.DueDate
 		}
@@ -376,7 +518,9 @@ func (s *Server) handleAddReserveLoan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Позикою може стати лише ЗНЯТТЯ. Поповнення, оголошене позикою, не
-	// означає нічого: подушка на нього не впала, повертати нічого.
+	// означає нічого: подушка на нього не впала, повертати нічого. Зняття на
+	// купівлю теж ні: воно зникає разом із нею, а повернення позики
+	// лишились би без того, що вони гасять.
 	ops, err := s.st.ListReserveOps(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -385,12 +529,12 @@ func (s *Server) handleAddReserveLoan(w http.ResponseWriter, r *http.Request) {
 	var found bool
 	for _, op := range ops {
 		if op.ID == req.OpID {
-			found = op.Amount < 0
+			found = op.Amount < 0 && !op.Spends()
 			break
 		}
 	}
 	if !found {
-		writeErr(w, http.StatusBadRequest, errors.New("позикою може стати лише зняття з резерву"))
+		writeErr(w, http.StatusBadRequest, errors.New("позикою може стати лише зняття з резерву, і не те, що пішло на купівлю"))
 		return
 	}
 	loan, err := s.reserveLoanFromReq(r.Context(),

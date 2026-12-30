@@ -353,7 +353,7 @@ func rivalFlows(ctx context.Context, src *sources, level string, ar *asOfRates, 
 	if level != LevelAll {
 		return out, nil
 	}
-	for _, o := range src.reserveOps {
+	for _, o := range src.reserveMoves() {
 		if err := add(o.Date, o.Amount, o.Currency); err != nil {
 			return nil, err
 		}

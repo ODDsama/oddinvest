@@ -9,6 +9,7 @@ import { refSelect, refSuggest, refValue, refAttr, wireRefs, wireSuggest } from 
 import { wireCrud, inlineEdit } from "../crud.js";
 import { CURRENCIES, isExternalBond } from "../constants.js";
 import { seg } from "../routes.js";
+import { reserveCashField, reserveCashBody, reserveCashGone, wireReserveCash } from "./money-cards.js";
 
 
 /** Поля лота — один список і для купівлі, і для правки.
@@ -30,6 +31,7 @@ export const lotFields = (ctx, row = null) => [
     value: row ? row.price_per_bond.currency : "",
   }),
   fxRate(),
+  row && row.id ? "" : reserveCashField(),
   dateField("buy_date", "Дата купівлі", row ? { value: row.buy_date } : {}),
   refSelect(ctx, { name: "channel", ref: "broker", value: row ? row.channel || "" : "" }),
   // Властивість УГОДИ, а не паперу: той самий ISIN буває і в портфелі, і в
@@ -63,6 +65,14 @@ export const lotBody = (f) => ({
   is_reserve: f.is_reserve.checked,
   reserve_since: f.reserve_since ? f.reserve_since.value : "",
   note: f.note.value.trim(),
+  from_reserve: reserveCashBody(f),
+});
+
+/** Місця резерву — у валюті паперу. З курсом брокера платять гривнею, а лот
+ *  лишається у валюті, тож таке зняття записують окремо. */
+export const wireLotCash = (ctx, form) => wireReserveCash(ctx, form, (f) => {
+  const cur = refValue(f, "currency");
+  return cur !== "UAH" && f.rate.value.trim() ? "" : cur;
 });
 
 // Аргумента lots тут більше немає: брокер приходить полем-посиланням, а
@@ -82,9 +92,8 @@ export function bondBuyFormHTML(ctx, prefill = null) {
   return formHTML({ id: "lotForm", fields: lotFields(ctx, row), submit: "Додати" })
     + `<div class="muted mt-sm" id="bondInfo"></div>
       <div class="note" id="lotReserveHint"${row && row.is_reserve ? "" : " hidden"}>Папір ляже в резерв за
-        ціною викупу — тією, за якою цей брокер продає його сьогодні. Береш на нього гроші, що вже лежать у резерві, — запиши їх зняття окремим рухом,
-        інакше вони порахуються двічі. Виняток — купони, погашення й виручка попередніх таких паперів:
-        у того самого брокера вони підуть у покупку самі.</div>`;
+        ціною викупу — тією, за якою цей брокер продає його сьогодні. Купони, погашення й виручка
+        попередніх таких паперів у цього брокера підуть у покупку самі, хіба що вибереш гроші з резерву.</div>`;
 }
 
 /** Поля продажу. lots потрібні для випадайки лота — це та сама
@@ -164,7 +173,7 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
     resource: "lots", form: "#lotForm", title: "Лот", rows: lots,
     fields: lotFields, body: lotBody,
     confirm: (row) => "Видалити лот #" + row.id + " (" + esc(row.isin) + ")?"
-      + (row.qty !== row.remaining ? " Продажі з нього теж зникнуть." : ""),
+      + (row.qty !== row.remaining ? " Продажі з нього теж зникнуть." : "") + reserveCashGone(row),
     msg: { add: "Лот додано", edit: "Лот виправлено", del: "Лот видалено" },
     open: lotOpen,
   });
@@ -185,6 +194,7 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
   buyForm.elements.is_reserve.addEventListener("change", (e) => {
     main.querySelector("#lotReserveHint").hidden = !e.target.checked;
   });
+  wireLotCash(ctx, buyForm);
   const isinInput = buyForm.elements.isin;
   isinInput.addEventListener("change", async () => {
     const isin = isinInput.value.trim();
@@ -193,7 +203,10 @@ export function wireBonds(ctx, main, lots = [], sales = []) {
     try {
       const b = await ctx.api("GET", "bonds/" + encodeURIComponent(isin));
       if (!b || !b.nominal) return;
-      if (CURRENCIES.includes(b.nominal.currency)) buyForm.currency.value = b.nominal.currency;
+      if (CURRENCIES.includes(b.nominal.currency)) {
+        buyForm.currency.value = b.nominal.currency;
+        buyForm.currency.dispatchEvent(new Event("input", { bubbles: true })); // «Гроші» — у цій валюті
+      }
       // ОЗДП торгуються далеко від номіналу: 1 $ у полі ціни був би вигадкою.
       const ext = isExternalBond(b.isin);
       buyForm.price_per_bond.placeholder = ext ? "0.70345" : "995.00";

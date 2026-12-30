@@ -715,9 +715,9 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			}
 			whose, id := "резерву", fmt.Sprintf("earmark-matured:reserve:%s:%s", k.bank, k.cur)
 			// Папір пул теж бере, але лише в резерв: у цілей паперів немає.
-			orBond := " чи купи там папір у резерв"
+			orBond, elsewhere := " чи купи там папір у резерв", " Для іншої установи вибери їх у полі «Гроші»."
 			if k.goal != 0 {
-				whose, orBond = "цілі «"+goalName[k.goal]+"»", ""
+				whose, orBond, elsewhere = "цілі «"+goalName[k.goal]+"»", "", ""
 				id = fmt.Sprintf("earmark-matured:goal-%d:%s:%s", k.goal, k.bank, k.cur)
 			}
 			title := fmt.Sprintf("Вклад %s у %s погашено — %s лежать готівкою", whose, k.bank,
@@ -735,7 +735,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 				Title: title,
 				Why: "Гроші лишились " + whose + ", а не стали вільними для паперів. Відкрий у тій самій " +
 					"установі новий вклад того самого призначення" + orBond + " — ці гроші застосунок " +
-					"уже рахує, окремий рух не потрібен. Або лиши їх готівкою.",
+					"уже рахує, окремий рух не потрібен." + elsewhere + " Або лиши їх готівкою.",
 				Action: actOpenDeposit,
 			})
 		}

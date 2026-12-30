@@ -23,7 +23,9 @@
 // ПУЛ І ЖУРНАЛ — ОДНА КУПА ГРОШЕЙ. Гроші погашеного вкладу забирають звичайним
 // зняттям «з nord», і пул про нього мусить знати: інакше наступний вклад у
 // nord «брав» би те, чого там уже немає, і нові гроші зникали б із резерву на
-// ту саму суму. Тому дає він не більше, ніж справді лишилось у цьому місці.
+// ту саму суму. Тому дає він не більше, ніж справді лишилось у цьому місці, а
+// записові, оплаченому готівкою резерву, — нічого: його зняття вже повне
+// (reserve_spend.go).
 //
 // Гаманець (state_builder.go) і рух грошей (CashEvents) беруть пул з однієї
 // функції — інакше звірка гаманців розійшлася б рівно на пул.
@@ -64,11 +66,6 @@ type earmarkPools struct {
 	lastIn map[earmarkKey]domain.Date
 }
 
-// fromPool — частина списання, яку покрив пул.
-func (p earmarkPools) fromPool(dep, topup int64) int64 {
-	return p.drawn[earmarkDraw{dep: dep, topup: topup}]
-}
-
 // buildEarmarkPools — пул за хронологією подій earmarked-вкладів і паперів
 // резерву (reserve_bonds.go): їхні купони, погашення й виручка лишаються
 // резервом, а нова купівля в того самого брокера спершу бере з пулу.
@@ -86,6 +83,7 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 		draw   earmarkDraw
 	}
 	var events []event
+	spent := reserveSpent(src.reserveOps)
 	// taken — на скільки журнал цього місця пішов у мінус до кінця дня on:
 	// стільки з пулу вже забрано.
 	taken := func(k earmarkKey, on domain.Date) int64 {
@@ -111,8 +109,8 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 			return earmarkPools{}, err
 		}
 		// Переведений лот грошей резерву не бере: він приніс у резерв себе.
-		if l.ReserveSince == "" && !l.BuyDate.After(today) {
-			events = append(events, event{on: l.BuyDate, key: k, amount: -cost.Amount(), draw: earmarkDraw{lot: l.ID}})
+		if draw := (earmarkDraw{lot: l.ID}); l.ReserveSince == "" && !l.BuyDate.After(today) && !spent[draw] {
+			events = append(events, event{on: l.BuyDate, key: k, amount: -cost.Amount(), draw: draw})
 		}
 		cfs, err := domain.FuturePayments(src.pays, []domain.Lot{l}, src.sales, "1970-01-01")
 		if err != nil {
@@ -139,14 +137,12 @@ func buildEarmarkPools(src *sources, arrived func(string, domain.Date) bool,
 			continue
 		}
 		k := earmarkKeyOf(d)
-		if !d.OpenDate.After(today) {
-			events = append(events, event{on: d.OpenDate, key: k, amount: -d.Principal,
-				draw: earmarkDraw{dep: d.ID}})
+		if draw := (earmarkDraw{dep: d.ID}); !d.OpenDate.After(today) && !spent[draw] {
+			events = append(events, event{on: d.OpenDate, key: k, amount: -d.Principal, draw: draw})
 		}
 		for _, t := range d.Topups {
-			if !t.Date.After(today) {
-				events = append(events, event{on: t.Date, key: k, amount: -t.Amount,
-					draw: earmarkDraw{dep: d.ID, topup: t.ID}})
+			if draw := (earmarkDraw{dep: d.ID, topup: t.ID}); !t.Date.After(today) && !spent[draw] {
+				events = append(events, event{on: t.Date, key: k, amount: -t.Amount, draw: draw})
 			}
 		}
 		payout := func(cf domain.CashflowItem) {

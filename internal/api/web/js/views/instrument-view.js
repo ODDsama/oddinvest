@@ -51,7 +51,7 @@ import { bondBuyFormHTML, bondSaleFormHTML, wireBonds } from "./bonds.js";
 import { depositFormHTML } from "./deposits.js";
 import { npfDetailHTML } from "../npf.js";
 import {
-  reserveTilesHTML, reserveBondsHTML, reserveOffersHTML, wireReserveOffers, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody,
+  reserveTilesHTML, reserveBondsHTML, reserveOffersHTML, wireReserveOffers, reserveJournalHTML, reserveFormHTML, reserveFields, reserveBody, reserveDeleteQuestion,
   reserveLoanEditFields, reserveLoanBody,
 } from "./money-cards.js";
 import { reserveFillHTML, wireBought, loadReinvest } from "./now-view.js";
@@ -438,7 +438,7 @@ export async function reservePane(ctx, main) {
 
 const wireReserveOps = (ctx, main, ops) => wireCrud(ctx, main, {
   resource: "reserve", form: "#resForm", title: "Рух резерву", rows: ops,
-  fields: reserveFields, body: reserveBody,
+  fields: reserveFields, body: reserveBody, confirm: reserveDeleteQuestion,
   msg: {
     add: "Рух резерву записано", edit: "Рух резерву виправлено",
     del: "Рух видалено",

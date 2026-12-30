@@ -43,6 +43,8 @@ type termDepositReq struct {
 	ClosedDate   string `json:"closed_date"`
 	ClosedAmount string `json:"closed_amount"`
 	Note         string `json:"note"`
+	// FromReserve — лише в нового вкладу: відкрито за готівку резерву.
+	FromReserve *fromReserveReq `json:"from_reserve"`
 }
 
 // parsePercentBP: "16.5" -> 1650. Ставки й податок вводяться відсотками,
@@ -188,6 +190,8 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 		ID     int64            `json:"id"`
 		Date   string           `json:"date"`
 		Amount engine.MoneyJSON `json:"amount"`
+		// FromReserve — як у лота: з якого місця резерву взято гроші.
+		FromReserve string `json:"from_reserve,omitempty"`
 	}
 	type row struct {
 		ID        int64            `json:"id"`
@@ -217,6 +221,7 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 		ClosedDate   string           `json:"closed_date,omitempty"`
 		ClosedAmount engine.MoneyJSON `json:"closed_amount,omitempty"`
 		Note         string           `json:"note,omitempty"`
+		FromReserve  string           `json:"from_reserve,omitempty"`
 		Topups       []topupJSON      `json:"topups,omitempty"`
 		// NetPct — ставка після податку, але ДО знецінення: номінальний
 		// двійник до RealPct. Поруч уже є RatePct, але це ставка з
@@ -245,12 +250,18 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 			goalNames[g.ID] = g.Name
 		}
 	}
+	spent, err := s.spentFrom(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	out := make([]row, 0, len(deps))
 	for _, d := range deps {
 		tj := make([]topupJSON, 0, len(d.Topups))
 		for _, t := range d.Topups {
 			tj = append(tj, topupJSON{ID: t.ID, Date: string(t.Date),
-				Amount: engine.ToMoneyJSON(money.New(t.Amount, d.Currency))})
+				Amount:      engine.ToMoneyJSON(money.New(t.Amount, d.Currency)),
+				FromReserve: spent[spendKey{dep: d.ID, topup: t.ID}]})
 		}
 		dr := row{
 			ID: d.ID, Bank: d.Bank,
@@ -269,6 +280,7 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 			ClosedDate:    string(d.ClosedDate),
 			ClosedAmount:  engine.ToMoneyJSON(money.New(d.ClosedAmount, d.Currency)),
 			Note:          d.Note, Topups: tj,
+			FromReserve: spent[spendKey{dep: d.ID}],
 		}
 		// EffectiveNetRate — та сама формула, що й у реінвест-помічнику:
 		// ставка мінус податок, далі знецінення. Доти вона стояла тут і
@@ -285,7 +297,8 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// topupFromReq — розбір поповнення разом із вкладом, до якого воно йде.
+// topupFromReq — розбір поповнення: id 0 — нове, і тоді з ним іде зняття
+// готівки резерву, якщо гроші звідти.
 //
 // Спільний для створення й правки, як lotFromReq для лота: валюта, дата в межах
 // строку вкладу й сума мусять означати те саме в обох.
@@ -293,38 +306,49 @@ func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 // Статус повертається окремо, бо гілки тут різні за природою: невідомий
 // вклад — 404, а невалідна сума — 400, і зводити їх до одного коду
 // означало б збіднити відповідь.
-func (s *Server) topupFromReq(r *http.Request, depID int64) (domain.DepositTopup, domain.Deposit, int, error) {
+func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositTopup, *store.ReserveOp, int, error) {
 	var req struct {
-		Date   string `json:"date"`
-		Amount string `json:"amount"`
+		Date        string          `json:"date"`
+		Amount      string          `json:"amount"`
+		FromReserve *fromReserveReq `json:"from_reserve"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return domain.DepositTopup{}, domain.Deposit{}, http.StatusBadRequest, err
+		return domain.DepositTopup{}, nil, http.StatusBadRequest, err
 	}
 	// Валюта поповнення = валюта вкладу; тягнемо вклад, щоб її знати.
 	dep, err := s.depositByID(r.Context(), depID)
 	if errors.Is(err, store.ErrNotFound) {
-		return domain.DepositTopup{}, dep, http.StatusNotFound, err
+		return domain.DepositTopup{}, nil, http.StatusNotFound, err
 	}
 	if err != nil {
-		return domain.DepositTopup{}, dep, http.StatusInternalServerError, err
+		return domain.DepositTopup{}, nil, http.StatusInternalServerError, err
 	}
 	d, err := pastDate("дата поповнення", req.Date)
 	if err != nil {
-		return domain.DepositTopup{}, dep, http.StatusBadRequest, err
+		return domain.DepositTopup{}, nil, http.StatusBadRequest, err
 	}
 	if err := topupFits(dep, d); err != nil {
-		return domain.DepositTopup{}, dep, http.StatusBadRequest, err
+		return domain.DepositTopup{}, nil, http.StatusBadRequest, err
 	}
 	amt, err := domain.ParseDecimalToMinor(req.Amount, dep.Currency)
 	if err != nil {
-		return domain.DepositTopup{}, dep, http.StatusBadRequest, fmt.Errorf("сума: %w", err)
+		return domain.DepositTopup{}, nil, http.StatusBadRequest, fmt.Errorf("сума: %w", err)
 	}
 	if amt <= 0 {
-		return domain.DepositTopup{}, dep, http.StatusBadRequest,
+		return domain.DepositTopup{}, nil, http.StatusBadRequest,
 			errors.New("сума поповнення має бути більшою за нуль")
 	}
-	return domain.DepositTopup{DepositID: depID, Date: d, Amount: amt}, dep, http.StatusOK, nil
+	var from *store.ReserveOp
+	var short doubts
+	if cost := money.New(amt, dep.Currency); id != 0 {
+		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost)
+	} else {
+		from, short, err = s.spendReserve(r.Context(), req.FromReserve, cost, d)
+	}
+	if err == nil {
+		err = short.ask(r)
+	}
+	return domain.DepositTopup{ID: id, DepositID: depID, Date: d, Amount: amt}, from, http.StatusBadRequest, err
 }
 
 // handleAddDepositTopup — POST /api/term-deposits/{id}/topups.
@@ -335,12 +359,12 @@ func (s *Server) handleAddDepositTopup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	t, _, code, err := s.topupFromReq(r, depID)
+	t, from, code, err := s.topupFromReq(r, depID, 0)
 	if err != nil {
 		writeErr(w, code, err)
 		return
 	}
-	id, err := s.st.AddDepositTopup(r.Context(), t)
+	id, err := s.st.AddDepositTopupFrom(r.Context(), t, from)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -364,12 +388,11 @@ func (s *Server) handleUpdateDepositTopup(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	t, _, code, err := s.topupFromReq(r, depID)
+	t, _, code, err := s.topupFromReq(r, depID, tid)
 	if err != nil {
 		writeErr(w, code, err)
 		return
 	}
-	t.ID = tid
 	if err := s.st.UpdateDepositTopup(r.Context(), t); err != nil {
 		writeStoreErr(w, err, http.StatusBadRequest)
 		return
@@ -398,8 +421,13 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := termDepositFromReq(req)
+	var from *store.ReserveOp
+	var short doubts
 	if err == nil {
-		err = depositDoubts(d).ask(r)
+		from, short, err = s.spendReserve(r.Context(), req.FromReserve, money.New(d.Principal, d.Currency), d.OpenDate)
+	}
+	if err == nil {
+		err = append(depositDoubts(d), short...).ask(r)
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -409,7 +437,7 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 	// вклад. Знімок до запису, з тієї ж причини, що й у лоті.
 	now := time.Now()
 	snap := s.TakeDecisionSnapshot(r.Context(), now, store.BuyDeposit, d.Bank)
-	id, err := s.st.AddTermDeposit(r.Context(), d)
+	id, err := s.st.AddTermDepositFrom(r.Context(), d, from)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -449,7 +477,12 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := depositDoubts(d).except(depositDoubts(saved)).ask(r); err != nil {
+	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := append(depositDoubts(d).except(depositDoubts(saved)), short...).ask(r); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

@@ -1,0 +1,211 @@
+package engine
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	money "github.com/Rhymond/go-money"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/store"
+)
+
+// fromSpot — зняття готівки на запис вартістю minor.
+func fromSpot(on domain.Date, minor int64, bank, place string) *store.ReserveOp {
+	return &store.ReserveOp{Date: on, Amount: -minor, Currency: money.UAH, Bank: bank, Place: place}
+}
+
+// Резерв від перекладання не міняється, хоч би звідки взялась готівка: із
+// журналу, з пулу погашеного вкладу чи з обох в одному місці, — і хоч би що далі
+// зробили із записом. Жодна гривня не рахується двічі й жодна не зникає.
+//
+// Перевіряється послідовністю, бо поодинці сходилось і хибне: зняття з nord
+// лишало пул nord «повним», і наступний вклад брав із нього те, чого вже немає.
+func TestReserveSwapKeepsReserve(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	must := func(id int64, err error) int64 {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	later := today.AddDays(200)
+	// Готівка: 20 000 журналом у nord, 10 000 у пулі nord, 100 000 у пулі ПРУТ.
+	must(st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-90), Amount: 20_000_00, Currency: money.UAH, Bank: "nord"}))
+	must(st.AddTermDeposit(ctx, reserveDeposit("nord", 10_000_00, today.AddDays(-100), today.AddDays(-20))))
+	must(st.AddTermDeposit(ctx, reserveDeposit("ПРУТ", 100_000_00, today.AddDays(-100), today.AddDays(-20))))
+
+	check := func(when string, reserve, own int64, spots map[string]int64) {
+		t.Helper()
+		doc := mustState(t, e)
+		if got := doc.ReserveUAH.Minor(); got != reserve || doc.CapitalUAH.Minor() != reserve {
+			t.Errorf("%s: резерв %d, капітал %d, чекали %d", when, got, doc.CapitalUAH.Minor(), reserve)
+		}
+		got := map[string]int64{}
+		for _, h := range doc.Reserve.Holdings {
+			got[h.Bank] += h.Amount.Minor()
+		}
+		if len(got) != len(spots) {
+			t.Errorf("%s: місця %v, чекали %v", when, got, spots)
+		}
+		for bank, want := range spots {
+			if got[bank] != want {
+				t.Errorf("%s: у %s %d, чекали %d", when, bank, got[bank], want)
+			}
+		}
+		log, err := e.CashEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum := SummarizeCash(log, "1970-01-01", today); sum.Own() != own || sum.Outside != own {
+			t.Errorf("%s: внесено %d, з них у резерв %d, чекали %d", when, sum.Own(), sum.Outside, own)
+		}
+		src, err := e.loadSources(ctx, today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := historyOf(src, "reserve", today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := h.value(today)[money.UAH]; v != reserve {
+			t.Errorf("%s: історія резерву закінчується на %d, чекали %d", when, v, reserve)
+		}
+		var put int64
+		for _, mv := range h.moves {
+			switch mv.Kind {
+			case moveAdded:
+				put += mv.minor
+			case moveRemoved:
+				t.Errorf("%s: з резерву ніби забрали %d (%s)", when, mv.minor, mv.Label)
+			}
+		}
+		if put != own {
+			t.Errorf("%s: в історії внесено %d, чекали %d", when, put, own)
+		}
+	}
+	const start = 130_000_00
+	check("на початку", start, start, map[string]int64{"nord": 30_000_00, "ПРУТ": 100_000_00})
+
+	// 25 000 з nord в іншу установу: журналу не вистачає, решта — з пулу. Повний
+	// пул самої ПРУТ не береться — людина сказала, звідки гроші.
+	big := reserveDeposit("ПРУТ", 25_000_00, today.AddDays(-10), later)
+	big.ID = must(st.AddTermDepositFrom(ctx, big, fromSpot(big.OpenDate, big.Principal, "nord", "")))
+	check("вклад в іншій установі", start, start, map[string]int64{"nord": 5_000_00, "ПРУТ": 100_000_00})
+
+	// «Нові» гроші в nord спершу беруть те, що від погашеного там лишилось, —
+	// і не більше.
+	second := reserveDeposit("nord", 4_000_00, today.AddDays(-9), later)
+	must(st.AddTermDeposit(ctx, second))
+	check("наступний вклад у nord", start, start, map[string]int64{"nord": 1_000_00, "ПРУТ": 100_000_00})
+	third := reserveDeposit("nord", 3_000_00, today.AddDays(-8), later)
+	must(st.AddTermDeposit(ctx, third))
+	check("і ще один", start+2_000_00, start+2_000_00, map[string]int64{"ПРУТ": 100_000_00})
+
+	// Папір за гроші іншої установи пул свого брокера не чіпає.
+	lot := reserveLot(today.AddDays(-5))
+	lot.ID = must(st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 10_105_00, "ПРУТ", "")))
+	drift := buyback(t, e, lot, today) - 10_105_00 // комісія й різниця ціни викупу
+	check("папір", start+2_000_00+drift, start+2_000_00, map[string]int64{"ПРУТ": 89_895_00})
+
+	// Поповнення й правки: зняття йде за записом.
+	top := domain.DepositTopup{DepositID: big.ID, Date: today.AddDays(-4), Amount: 5_000_00}
+	top.ID = must(st.AddDepositTopupFrom(ctx, top, fromSpot(top.Date, top.Amount, "ПРУТ", "")))
+	check("поповнення", start+2_000_00+drift, start+2_000_00, map[string]int64{"ПРУТ": 84_895_00})
+	if top.Amount = 9_895_00; st.UpdateDepositTopup(ctx, top) != nil {
+		t.Fatal("правка поповнення")
+	}
+	check("більше поповнення", start+2_000_00+drift, start+2_000_00, map[string]int64{"ПРУТ": 80_000_00})
+	if big.Principal = 15_000_00; st.UpdateTermDeposit(ctx, big) != nil {
+		t.Fatal("правка вкладу")
+	}
+	// На nord повернулось 10 000, і третій вклад уже не потребував нових.
+	check("менший вклад", start+drift, start, map[string]int64{"nord": 8_000_00, "ПРУТ": 80_000_00})
+
+	// Видалене повертає гроші туди, звідки їх узято.
+	if err := st.DeleteTermDeposit(ctx, big.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("вклад видалено", start+drift, start, map[string]int64{"nord": 23_000_00, "ПРУТ": 89_895_00})
+	if err := st.DeleteLot(ctx, lot.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("папір видалено", start, start, map[string]int64{"nord": 23_000_00, "ПРУТ": 100_000_00})
+}
+
+// Купівля портфеля за готівку резерву сьогодні: «Цей місяць», «Рух грошей»,
+// журнал і стрічка кажуть одне — в інструменти зайшло, з резерву вийшло,
+// нових грошей нуль, а дохід, що чекає, чекає й далі.
+func TestReserveSwapOnScreens(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-200), Amount: 90_000_00, Currency: money.UAH, Bank: "nord"}); err != nil {
+		t.Fatal(err)
+	}
+	own := reserveLot(today.AddDays(-30)) // купон уже прийшов і чекає
+	own.IsReserve = false
+	if _, err := st.AddLot(ctx, own); err != nil {
+		t.Fatal(err)
+	}
+	was := mustState(t, e)
+	if was.UninvestedUAH.Minor() != 800_00 {
+		t.Fatalf("дохід чекає %d — купона немає, тест нічого не перевіряє", was.UninvestedUAH.Minor())
+	}
+	lot := reserveLot(today)
+	lot.IsReserve = false
+	if _, err := st.AddLotFrom(ctx, lot, fromSpot(today, 10_105_00, "nord", "")); err != nil {
+		t.Fatal(err)
+	}
+	doc := mustState(t, e)
+	for what, d := range map[string][2]int64{
+		"внесено за місяць": {doc.MonthDepositedUAH.Minor() - was.MonthDepositedUAH.Minor(), 0},
+		"в інструменти":     {doc.MonthContributedUAH.Minor() - was.MonthContributedUAH.Minor(), 10_105_00},
+		"у резерв і цілі":   {doc.MonthOutsideUAH.Minor() - was.MonthOutsideUAH.Minor(), -10_105_00},
+		"куплено":           {doc.MonthInvestedUAH.Minor() - was.MonthInvestedUAH.Minor(), 10_105_00},
+		"резерв":            {doc.ReserveUAH.Minor() - was.ReserveUAH.Minor(), -10_105_00},
+		"дохід чекає":       {doc.UninvestedUAH.Minor() - was.UninvestedUAH.Minor(), 0},
+	} {
+		if d[0] != d[1] {
+			t.Errorf("%s: %+d, чекали %+d", what, d[0], d[1])
+		}
+	}
+	log, err := e.CashEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := SummarizeCash(log, today, today)
+	if day.Own() != 0 || day.Contrib() != 10_105_00 || len(day.Rows) != 2 {
+		t.Errorf("рух грошей за день: своїх %d, в інструменти %d, %+v", day.Own(), day.Contrib(), day.Rows)
+	}
+	const label = "з резерву на " + reserveISIN
+	if day.Rows[0].Label != label && day.Rows[1].Label != label {
+		t.Errorf("зняття не каже, на що пішло: %+v", day.Rows)
+	}
+	jr, err := e.Journal(ctx, time.Now(), JournalQuery{Kind: "reserve", Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jr.Rows) != 2 || jr.Rows[0].Name != "на "+reserveISIN {
+		t.Errorf("журнал: %+v", jr.Rows)
+	}
+	tl, err := e.Timeline(ctx, time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := tl.Points[tl.Today]
+	events := map[string]int64{}
+	for _, ev := range p.Events {
+		events[ev.Kind+" "+ev.Label] = ev.Amount.Minor()
+	}
+	if events["drawn "+reserveISIN] != 10_105_00 || events["removed резерв"] != 0 {
+		t.Errorf("події місяця: %v", events)
+	}
+	// Внесене на стрічці — те саме, що без переходу: 90 000 і перша купівля
+	// мінус купон.
+	if want := int64(90_000_00 + 10_105_00 - 800_00); p.Put.Minor() != want {
+		t.Errorf("внесено на стрічці %d, чекали %d", p.Put.Minor(), want)
+	}
+}

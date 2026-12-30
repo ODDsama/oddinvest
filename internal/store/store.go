@@ -225,6 +225,12 @@ func affectedOne(res sql.Result, what string) error {
 }
 
 func (s *Store) AddLot(ctx context.Context, l domain.Lot) (int64, error) {
+	return s.AddLotFrom(ctx, l, nil)
+}
+
+// AddLotFrom — лот разом зі зняттям готівки резерву, за яку його куплено
+// (reserve_spend.go); from == nil — за нові гроші.
+func (s *Store) AddLotFrom(ctx context.Context, l domain.Lot, from *ReserveOp) (int64, error) {
 	fee := int64(0)
 	if l.Fee != nil {
 		fee = l.Fee.Amount()
@@ -233,15 +239,11 @@ func (s *Store) AddLot(ctx context.Context, l domain.Lot) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO lots
+	return s.addSpending(ctx, from, "lot_id", `INSERT INTO lots
 		(portfolio_id, isin, qty, price_per_bond, currency, buy_date, broker_id, note, fee, is_reserve, reserve_since)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 		s.pid, l.ISIN, l.Qty, l.PricePerBond.Amount(), l.PricePerBond.Currency().Code,
 		string(l.BuyDate), broker, l.Note, fee, boolInt(l.IsReserve), string(l.ReserveSince))
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 // UpdateLot переписує лот, зберігаючи id. Саме зі збереженням id: продажі
@@ -259,15 +261,17 @@ func (s *Store) UpdateLot(ctx context.Context, l domain.Lot) error {
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE lots SET
+	cost, err := domain.LotCost(l)
+	if err != nil {
+		return err
+	}
+	return s.updateSpending(ctx, "лот", `UPDATE reserve_ops SET date=?, amount=?, currency=? WHERE lot_id=? AND portfolio_id=?`,
+		[]any{string(l.BuyDate), -cost.Amount(), cost.Currency().Code, l.ID, s.pid},
+		`UPDATE lots SET
 		isin=?, qty=?, price_per_bond=?, currency=?, buy_date=?, broker_id=?, note=?, fee=?, is_reserve=?, reserve_since=?
 		WHERE id=? AND portfolio_id=?`,
 		l.ISIN, l.Qty, l.PricePerBond.Amount(), l.PricePerBond.Currency().Code,
 		string(l.BuyDate), broker, l.Note, fee, boolInt(l.IsReserve), string(l.ReserveSince), l.ID, s.pid)
-	if err != nil {
-		return err
-	}
-	return affectedOne(res, "лот")
 }
 
 func (s *Store) DeleteLot(ctx context.Context, id int64) error {
@@ -449,7 +453,14 @@ type ReserveOp struct {
 	// дає reserve_loans.op_id). Нуль замість *int64 навмисно: id
 	// 0 не існує, тож зайвий рівень непрямості нічого не розрізняє.
 	LoanID int64
+	// На що пішло зняття (0082): лот, вклад чи поповнення вкладу. Заповнені
+	// лише в записаного разом із купівлею (Spends); у поповнення відомий і
+	// вклад, до якого воно йде.
+	LotID, DepositID, TopupID int64
 }
+
+// Spends — зняття записане разом із купівлею й живе за нею: само не правиться.
+func (r ReserveOp) Spends() bool { return r.LotID != 0 || r.DepositID != 0 }
 
 func (s *Store) AddReserveOp(ctx context.Context, r ReserveOp) (int64, error) {
 	// Чужа позика — ErrNotFound, як і чужа ціль у вкладу: DeleteReserveLoan
@@ -516,8 +527,10 @@ func (s *Store) DeleteReserveOp(ctx context.Context, id int64) error {
 
 func (s *Store) ListReserveOps(ctx context.Context) ([]ReserveOp, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT o.id, o.date, o.amount, o.currency, COALESCE(b.name, ''),
-		o.place, o.note, o.loan_id
+		o.place, o.note, o.loan_id,
+		COALESCE(o.lot_id, 0), COALESCE(o.deposit_id, t.deposit_id, 0), COALESCE(o.topup_id, 0)
 		FROM reserve_ops o LEFT JOIN brokers b ON b.id = o.broker_id
+		LEFT JOIN deposit_topups t ON t.id = o.topup_id
 		WHERE o.portfolio_id=? ORDER BY o.date, o.id`, s.pid)
 	if err != nil {
 		return nil, err
@@ -528,7 +541,8 @@ func (s *Store) ListReserveOps(ctx context.Context) ([]ReserveOp, error) {
 		var r ReserveOp
 		var dt string
 		var loan sql.NullInt64
-		if err := rows.Scan(&r.ID, &dt, &r.Amount, &r.Currency, &r.Bank, &r.Place, &r.Note, &loan); err != nil {
+		if err := rows.Scan(&r.ID, &dt, &r.Amount, &r.Currency, &r.Bank, &r.Place, &r.Note, &loan,
+			&r.LotID, &r.DepositID, &r.TopupID); err != nil {
 			return nil, err
 		}
 		r.Date = domain.Date(dt)
@@ -1426,6 +1440,11 @@ func goalRef(id int64) any {
 }
 
 func (s *Store) AddTermDeposit(ctx context.Context, d domain.Deposit) (int64, error) {
+	return s.AddTermDepositFrom(ctx, d, nil)
+}
+
+// AddTermDepositFrom — вклад за готівку резерву, як AddLotFrom.
+func (s *Store) AddTermDepositFrom(ctx context.Context, d domain.Deposit, from *ReserveOp) (int64, error) {
 	broker, err := s.brokerRef(ctx, d.Bank)
 	if err != nil {
 		return 0, err
@@ -1438,7 +1457,7 @@ func (s *Store) AddTermDeposit(ctx context.Context, d domain.Deposit) (int64, er
 			return 0, err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO term_deposits
+	return s.addSpending(ctx, from, "deposit_id", `INSERT INTO term_deposits
 		(portfolio_id, broker_id, currency, principal, rate_bp, open_date, maturity_date,
 		 payout, capitalized, tax_bp, closed_date, closed_amount, note, replenishable,
 		 is_reserve, revocable, goal_id)
@@ -1447,10 +1466,6 @@ func (s *Store) AddTermDeposit(ctx context.Context, d domain.Deposit) (int64, er
 		string(d.Payout), boolInt(d.Capitalized), d.TaxBP, string(d.ClosedDate), d.ClosedAmount,
 		d.Note, boolInt(d.Replenishable), boolInt(d.IsReserve), boolInt(d.Revocable),
 		goalRef(d.GoalID))
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 func (s *Store) UpdateTermDeposit(ctx context.Context, d domain.Deposit) error {
@@ -1466,7 +1481,9 @@ func (s *Store) UpdateTermDeposit(ctx context.Context, d domain.Deposit) error {
 			return err
 		}
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE term_deposits SET
+	return s.updateSpending(ctx, "вклад", `UPDATE reserve_ops SET date=?, amount=?, currency=? WHERE deposit_id=? AND portfolio_id=?`,
+		[]any{string(d.OpenDate), -d.Principal, d.Currency, d.ID, s.pid},
+		`UPDATE term_deposits SET
 		broker_id=?, currency=?, principal=?, rate_bp=?, open_date=?, maturity_date=?,
 		payout=?, capitalized=?, tax_bp=?, closed_date=?, closed_amount=?, note=?,
 		replenishable=?, is_reserve=?, revocable=?, goal_id=? WHERE id=? AND portfolio_id=?`,
@@ -1474,10 +1491,6 @@ func (s *Store) UpdateTermDeposit(ctx context.Context, d domain.Deposit) error {
 		string(d.Payout), boolInt(d.Capitalized), d.TaxBP, string(d.ClosedDate), d.ClosedAmount,
 		d.Note, boolInt(d.Replenishable), boolInt(d.IsReserve), boolInt(d.Revocable),
 		goalRef(d.GoalID), d.ID, s.pid)
-	if err != nil {
-		return err
-	}
-	return affectedOne(res, "вклад")
 }
 
 func (s *Store) DeleteTermDeposit(ctx context.Context, id int64) error {
@@ -1543,17 +1556,18 @@ func (s *Store) listAllDepositTopups(ctx context.Context) (map[int64][]domain.De
 }
 
 func (s *Store) AddDepositTopup(ctx context.Context, t domain.DepositTopup) (int64, error) {
+	return s.AddDepositTopupFrom(ctx, t, nil)
+}
+
+// AddDepositTopupFrom — поповнення за готівку резерву, як AddLotFrom.
+func (s *Store) AddDepositTopupFrom(ctx context.Context, t domain.DepositTopup, from *ReserveOp) (int64, error) {
 	// Чужий вклад — не наш рядок, а не «не знайдено»: id приходить від клієнта.
 	if err := s.ownsRow(ctx, "term_deposits", t.DepositID); err != nil {
 		return 0, err
 	}
-	res, err := s.db.ExecContext(ctx,
+	return s.addSpending(ctx, from, "topup_id",
 		`INSERT INTO deposit_topups (portfolio_id, deposit_id, date, amount) VALUES (?,?,?,?)`,
 		s.pid, t.DepositID, string(t.Date), t.Amount)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 // UpdateDepositTopup переписує поповнення, зберігаючи id і вклад.
@@ -1567,13 +1581,10 @@ func (s *Store) AddDepositTopup(ctx context.Context, t domain.DepositTopup) (int
 // змінити його валюту, а сума вже записана в мінорних одиницях старої.
 // Це не правка, а нове поповнення, і робиться воно двома діями.
 func (s *Store) UpdateDepositTopup(ctx context.Context, t domain.DepositTopup) error {
-	res, err := s.db.ExecContext(ctx,
+	return s.updateSpending(ctx, "поповнення вкладу", `UPDATE reserve_ops SET date=?, amount=? WHERE topup_id=? AND portfolio_id=?`,
+		[]any{string(t.Date), -t.Amount, t.ID, s.pid},
 		`UPDATE deposit_topups SET date=?, amount=? WHERE id=? AND portfolio_id=?`,
 		string(t.Date), t.Amount, t.ID, s.pid)
-	if err != nil {
-		return err
-	}
-	return affectedOne(res, "поповнення вкладу")
 }
 
 func (s *Store) DeleteDepositTopup(ctx context.Context, id int64) error {

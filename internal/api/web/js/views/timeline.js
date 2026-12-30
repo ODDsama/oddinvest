@@ -53,6 +53,7 @@ const EVENT = {
   removed: (e) => ["Повернулось", e.label],
   payout: (e) => ["Виплата", e.label],
   moved: (e) => ["Переведено в резерв", e.label],
+  drawn: (e) => ["З резерву", e.label],
   matures: (e) => ["Погашення", e.label],
   debt: (e) => ["Останній платіж", e.label],
   milestone: (e) => ["Проміжна ціль", e.label],

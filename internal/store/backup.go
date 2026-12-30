@@ -371,6 +371,12 @@ type BackupReserveOp struct {
 	// FK тут двобічний (reserve_loans.op_id → reserve_ops.id), і жоден
 	// порядок вставки не задовольняє обидва боки одразу.
 	LoanID int64 `json:"loan_id,omitempty"`
+	// На що пішло зняття (0082). Без посилання відновлений рух став би
+	// звичайним: правка купівлі його вже не вела б, а темп рахував би
+	// перекладене внеском. Старі дампи полів не мають — рухи в них такі й є.
+	LotID     int64 `json:"lot_id,omitempty"`
+	DepositID int64 `json:"deposit_id,omitempty"`
+	TopupID   int64 `json:"topup_id,omitempty"`
 }
 
 // BackupReserveLoan — позика в самого себе. Тіла й дати тут немає: вони є
@@ -937,11 +943,13 @@ func (s *Store) exportAll(ctx context.Context) (*Backup, error) {
 		return nil, err
 	}
 	if err := s.scan(ctx, `SELECT o.id,o.date,o.amount,o.currency,COALESCE(b.name,''),o.place,o.note,
-		COALESCE(o.loan_id,0) FROM reserve_ops o LEFT JOIN brokers b ON b.id=o.broker_id
+		COALESCE(o.loan_id,0),COALESCE(o.lot_id,0),COALESCE(o.deposit_id,0),COALESCE(o.topup_id,0)
+		FROM reserve_ops o LEFT JOIN brokers b ON b.id=o.broker_id
 		WHERE o.portfolio_id=? ORDER BY o.id`,
 		func(scan func(...any) error) error {
 			var r BackupReserveOp
-			if err := scan(&r.ID, &r.Date, &r.Amount, &r.Currency, &r.Bank, &r.Place, &r.Note, &r.LoanID); err != nil {
+			if err := scan(&r.ID, &r.Date, &r.Amount, &r.Currency, &r.Bank, &r.Place, &r.Note, &r.LoanID,
+				&r.LotID, &r.DepositID, &r.TopupID); err != nil {
 				return err
 			}
 			b.ReserveOps = append(b.ReserveOps, r)
@@ -1697,8 +1705,10 @@ func (s *Store) ImportAll(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("рух резерву %d: %w", r.ID, err)
 		}
 		if err := ids.insert(ctx, tx, "reserve_ops", r.ID,
-			`INSERT INTO reserve_ops (%sportfolio_id,date,amount,currency,broker_id,place,note) VALUES (%s?,?,?,?,?,?,?)`,
-			s.pid, r.Date, r.Amount, r.Currency, bank, r.Place, r.Note); err != nil {
+			`INSERT INTO reserve_ops (%sportfolio_id,date,amount,currency,broker_id,place,note,lot_id,deposit_id,topup_id)
+			 VALUES (%s?,?,?,?,?,?,?,?,?,?)`,
+			s.pid, r.Date, r.Amount, r.Currency, bank, r.Place, r.Note, nullID(ids.of("lots", r.LotID)),
+			nullID(ids.of("term_deposits", r.DepositID)), nullID(ids.of("deposit_topups", r.TopupID))); err != nil {
 			return fmt.Errorf("рух резерву %d: %w", r.ID, err)
 		}
 	}

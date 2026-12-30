@@ -17,7 +17,7 @@ import { routeFor } from "../routes.js";
 import { CONTRIB, GOAL_REACHED, contribTriad, toGoalText } from "../contrib.js";
 import { openEdit } from "../forms.js";
 import { wireRefs, wireSuggest } from "../refs.js";
-import { lotFields, lotBody, lotOpen } from "./bonds.js";
+import { lotFields, lotBody, lotOpen, wireLotCash } from "./bonds.js";
 
 // Поради помічника тягнуться раз на прохід; читає їх форма «Купив».
 let reinvest = [];
@@ -111,7 +111,7 @@ export async function openBought(ctx, isin) {
   await openEdit(ctx, {
     title: `Купив: ${esc(r.label || isin)}`,
     fields: lotFields(ctx, row),
-    wire: (f) => { wireRefs(f); wireSuggest(ctx, f); },
+    wire: (f) => { wireRefs(f); wireSuggest(ctx, f); wireLotCash(ctx, f); },
     submit: "Записати покупку",
   }, (f) => {
     const body = lotBody(f);

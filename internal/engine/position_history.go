@@ -66,6 +66,9 @@ type HistoryMove struct {
 	// moved — нога переведення лота в резерв (instrFlow.Moved): для самої
 	// позиції це внесок чи вихід, а для портфеля цілком — ні те, ні інше.
 	moved bool
+	// fromReserve — нога купівлі за готівку резерву (reserve_spend.go): сама
+	// купівля або зняття на неї.
+	fromReserve bool
 }
 
 // HistoryPoint — стан на кінець дня.
@@ -220,10 +223,12 @@ func historyOf(src *sources, item string, today domain.Date) (historySource, err
 			}
 		}
 	case "reserve":
-		moves := make([]HistoryMove, 0, len(src.reserveOps))
-		for _, op := range src.reserveOps {
-			moves = append(moves, cashMove(op.Date, op.Amount, op.Currency,
-				cmp.Or(op.Note, op.Bank, op.Place)))
+		var moves []HistoryMove
+		for _, op := range src.reserveMoves() {
+			mv := cashMove(op.Date, op.Amount, op.Currency,
+				cmp.Or(src.reserveSpentOn(op), op.Note, op.Bank, op.Place))
+			mv.fromReserve = op.Spends()
+			moves = append(moves, mv)
 		}
 		earned, err := reserveBondEarned(src, domain.Arrived(src.statuses, today), today)
 		if err != nil {
@@ -288,7 +293,7 @@ func historyMoves(in flowInputs) ([]HistoryMove, error) {
 			kind = moveRemoved
 		}
 		out = append(out, HistoryMove{day: f.Date, Kind: kind, Label: f.Label,
-			minor: amount, Currency: f.Currency, moved: f.Moved})
+			minor: amount, Currency: f.Currency, moved: f.Moved, fromReserve: f.FromReserve})
 	}
 	return out, nil
 }
@@ -305,7 +310,7 @@ func goneBy(src *sources, isin string, maturity, today domain.Date) func(on doma
 }
 
 func bondHistory(src *sources, isin string, today domain.Date) (historySource, error) {
-	in := flowInputs{arrived: domain.Arrived(src.statuses, today), today: today}
+	in := flowInputs{arrived: domain.Arrived(src.statuses, today), spent: reserveSpent(src.reserveOps), today: today}
 	mine := map[int64]bool{}
 	// Папір, що є лише в резерві, показує свою історію сам по собі, як і
 	// вклад резерву (depositHistory). Є і там, і там — питання про портфель:
@@ -453,7 +458,7 @@ func npfHistory(src *sources, name string, today domain.Date) (historySource, er
 func depositHistory(src *sources, d domain.Deposit, today domain.Date) (historySource, error) {
 	d.IsReserve, d.GoalID = false, 0
 	moves, err := historyMoves(flowInputs{arrived: domain.Arrived(src.statuses, today), today: today,
-		deposits: []domain.Deposit{d}})
+		spent: reserveSpent(src.reserveOps), deposits: []domain.Deposit{d}})
 	if err != nil {
 		return historySource{}, err
 	}
@@ -510,7 +515,7 @@ func savingsHistory(src *sources, moves []HistoryMove, bonds []domain.Lot, owns 
 		return historySource{}, err
 	}
 	external, err := historyMoves(flowInputs{arrived: arrived, today: today, deposits: deps,
-		reserveLots: bonds, pools: pools})
+		reserveLots: bonds, pools: pools, spent: reserveSpent(src.reserveOps)})
 	if err != nil {
 		return historySource{}, err
 	}

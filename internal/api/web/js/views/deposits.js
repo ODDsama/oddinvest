@@ -14,6 +14,7 @@ import { wireCrud } from "../crud.js";
 import { opsGrid, actionsCol } from "../grid.js";
 import { disclosure } from "../disclosure.js";
 import { PAYOUT_LABEL } from "../constants.js";
+import { reserveCashField, reserveCashBody, reserveCashGone, wireReserveCash } from "./money-cards.js";
 
 
 // Виплата відсотків — скінченний список, і підписи до нього вже живуть у
@@ -38,6 +39,7 @@ export const depositFields = (ctx, row = null) => [
   moneyField("principal", "Тіло", {
     ph: "100000.00", required: true, value: row ? row.principal.amount : "",
   }),
+  row ? "" : reserveCashField(),
   pctField("rate_pct", "Ставка, %", {
     ph: "16.5", required: true, value: row ? row.rate_pct : "",
   }),
@@ -100,6 +102,7 @@ export const depositBody = (f, closed = {}) => ({
   note: f.note.value.trim(),
   closed_date: closed.date || "",
   closed_amount: closed.amount || "",
+  from_reserve: reserveCashBody(f),
 });
 
 // Те саме тіло, зібране не з форми, а з уже завантаженого запису: ним
@@ -129,7 +132,7 @@ function depositDeleteQuestion(row) {
   const tail = n
     ? ` Разом із ним зникне поповнень: ${n}.`
     : "";
-  return `Видалити вклад «${row.bank || "#" + row.id}»?${tail}`;
+  return `Видалити вклад «${row.bank || "#" + row.id}»?${tail}${reserveCashGone(row, ...(row.topups || []))}`;
 }
 
 export function depositFormHTML(ctx) {
@@ -144,11 +147,13 @@ export const topupFields = (ctx, row = null, dep = null) => [
     required: true,
     value: row ? row.amount.amount : (dep ? dep.principal.amount : ""),
   }),
+  row ? "" : reserveCashField(),
 ];
 
 export const topupBody = (f) => ({
   date: f.date.value,
   amount: f.amount.value.trim(),
+  from_reserve: reserveCashBody(f),
 });
 
 /** Форма поповнення одного вкладу. Атрибут із номером вкладу — на самій
@@ -218,6 +223,7 @@ export function wireDeposits(ctx, main, deposits = []) {
     confirm: depositDeleteQuestion,
     msg: { add: "Вклад додано", edit: "Вклад виправлено", del: "Вклад видалено" },
   });
+  wireReserveCash(ctx, main.querySelector("#termDepForm"), (f) => refValue(f, "currency"));
 
   // Перемикач «поповнюваний» просто на рядку: це властивість вкладу, яку
   // дізнаєшся вже після відкриття, і відкривати заради неї модалку було б
@@ -242,13 +248,16 @@ export function wireDeposits(ctx, main, deposits = []) {
   // Поповнення — вкладений ресурс, тож ім'я в розмітці несе ще й номер
   // вкладу: інакше проводка першого вкладу підв'язала б кнопки всіх.
   (deposits || []).forEach((d) => {
+    const form = `[data-topup-form="${d.id}"]`;
+    wireReserveCash(ctx, main.querySelector(form), () => d.principal.currency);
     wireCrud(ctx, main, {
       resource: "topups:" + d.id, title: "Поповнення", rows: d.topups || [],
       path: (id) => "term-deposits/" + d.id + "/topups/" + id,
       createPath: "term-deposits/" + d.id + "/topups",
-      form: `[data-topup-form="${d.id}"]`,
+      form,
       fields: (c, row) => topupFields(c, row, d),
       body: topupBody,
+      confirm: (row) => `Видалити поповнення від ${row.date}?${reserveCashGone(row)}`,
       msg: {
         add: "Поповнення додано", edit: "Поповнення виправлено",
         del: "Поповнення видалено",

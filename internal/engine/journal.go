@@ -238,7 +238,7 @@ func journalRecords(src *sources, added map[string]map[int64]string) ([]JournalR
 	}
 	for _, o := range src.reserveOps {
 		amount, in, what := saved(o.Amount, "у резерв", "з резерву")
-		add("reserve_ops", o.ID, amount, o.Currency, JournalRow{Date: o.Date, Kind: "reserve",
+		add("reserve_ops", o.ID, amount, o.Currency, JournalRow{Date: o.Date, Kind: "reserve", Name: src.reserveSpentOn(o),
 			What: what, Place: cmp.Or(o.Bank, o.Place), In: in, Note: o.Note, Item: "reserve"})
 	}
 	goals := map[int64]string{}
