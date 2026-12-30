@@ -1224,6 +1224,26 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
   .grid-table > tbody > tr > td[data-prio="3"] { display: table-cell; }
 }
 
+/* Календар виплат на телефоні: «Отримано» четвертою колонкою ховалось за краєм
+   екрана, а по нього сюди й приходять. Рядок стає двома: назва й сума, під ними
+   дата й кнопка. */
+@media (max-width: 639px) {
+  .pay-table, .pay-table > tbody, .pay-table > tbody > tr > td { display: block; }
+  .pay-table > thead { display: none; }
+  .pay-table > tbody > tr {
+    display: grid;
+    grid-template: "what amount" auto "date acts" auto / minmax(0, 1fr) auto;
+    gap: var(--oi-gap-xs) var(--oi-gap-sm);
+    padding: var(--oi-gap-sm) 0;
+    border-bottom: var(--oi-rule) solid var(--oi-rule-hair);
+  }
+  .pay-table > tbody > tr > td { padding: 0; border-bottom: none; }
+  .pay-table > tbody > tr > td[data-col="what"] { grid-area: what; }
+  .pay-table > tbody > tr > td[data-col="amount"] { grid-area: amount; }
+  .pay-table > tbody > tr > td[data-col="date"] { grid-area: date; color: var(--oi-muted); font-size: var(--oi-fs-sm); }
+  .pay-table > tbody > tr > td[data-col="acts"] { grid-area: acts; justify-self: end; }
+}
+
 /* --- три яруси таблиці позицій ---
  *
  * Сенс єдиної таблиці — побачити портфель ОДНИМ поглядом (див. коментар

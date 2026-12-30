@@ -7,7 +7,7 @@
 // бібліотекою карток; складає їх views/plan-view.js.
 
 import {
-  esc, today, dayShift, humanMonths, monthYear,
+  esc, today, dayShift, dayMonth, humanMonths, monthYear,
   uah0, uah2 as fmtUAH, money as fmtMoney, TODAY_FX,
 } from "../format.js";
 import { eq } from "../currency.js";
@@ -131,6 +131,18 @@ export function capitalChartHTML(ctx) {
 // архів.
 const CAL_KEY = "oddinvest.calRange";
 const UNCONFIRMED_DAYS = 90;
+// Чим є виплата не паперу. Вид — у префіксі ключа (domain: deposit:, fund:, npf:):
+// купона в них не буває, а слово «купон» під вкладом читалось як помилка.
+const PAY_WORD = {
+  deposit: { 1: "відсотки" }, fund: { 1: "дивіденд" }, npf: { 1: "виплата", 2: "виплата" },
+};
+const payKind = (c) => (/^(deposit|fund|npf):/.exec(c.isin) || [])[1];
+// Фонд і пенсійний стоять тут оцінкою, і «Отримано» в неї немає: справжній запис —
+// операція з виписки, а позначка лише відкривала б розкладку вигаданої суми.
+const estimated = (c) => ["fund", "npf"].includes(payKind(c));
+const payHTML = (c) => `<span class="pill ${PAY_CLASS[c.type] || ""}">${
+  (PAY_WORD[payKind(c)] || {})[c.type] || PAY_TYPES[c.type] || c.type}</span>${
+  estimated(c) ? ` <span class="fine-xs muted">оцінка</span>` : ""}`;
 // Гроші резерву чи цілі й те, на що фонд докупив сертифікати сам (kept_in): куди
 // йдуть і де лишились. У розкладку їм не можна — вони записались би туди вдруге.
 const KEPT = {
@@ -198,11 +210,11 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         «перевкладено» більше немає: чи пішли гроші в діло, застосунок бачить сам із твоїх покупок.</div>
       ${opsGrid({
     cols: [
-      { key: "date", label: "Дата", cell: (c) => esc(c.date) },
+      { key: "date", label: "Коли", cell: (c) => esc(dayMonth(c.date)) },
       // Ключ вкладу чи фонду («deposit:<id>») — внутрішній: на екран іде label.
-      { key: "isin", label: "ISIN", cell: (c) => esc(c.label || c.isin) },
-      { key: "type", label: "Тип", cell: (c) => `<span class="pill ${
-        PAY_CLASS[c.type] || ""}">${PAY_TYPES[c.type] || c.type}</span>` },
+      // Тип — поруч із назвою, а відмітка — там, де кнопка: дві окремі колонки
+      // виштовхували суму й «Отримано» за край телефона.
+      { key: "what", label: "Що", cell: (c) => `${esc(c.label || c.isin)} ${payHTML(c)}` },
       // Погашення приходить разом з останнім купоном одним рядком: скільки з
       // нього тіла, каже сервер. Коли прийшло саме тіло — повторювати нема що.
       { key: "amount", label: "Сума", num: true, cell: (c) => fmtMoney(c.amount)
@@ -211,13 +223,8 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         + (c.kept_in ? `<div class="sub-xs">${c.own
           ? `${c.kept_in === "fund" ? "на рахунок" : "з них у портфель"} ${fmtMoney(c.own.amount)}, решта ` : ""}${
           KEPT[c.kept_in][0]}</div>` : "") },
-      // Старі бази можуть іще нести «reinvested» (міграція 0017 зводить
-      // його до «received», але дамп, зроблений до неї, — ні), тож читаємо
-      // обидва як одне: гроші надійшли.
-      { key: "status", label: "Статус", cell: (c) => (c.status
-        ? `<span class="pill recv">отримано</span>` : `<span class="muted">—</span>`) },
       { key: "acts", label: "", cls: "row-actions nowrap", cell: (c) => {
-        if (c.date > now) return "";
+        if (!c.status && (estimated(c) || c.date > now)) return "";
         // Уже позначено — лишається одна дія: зняти позначку. Раз вона
         // рухає гроші, помилковий клік має бути оборотним.
         // Розкладати — лише портфельне: own, коли частина рядка вже чиясь.
@@ -228,13 +235,17 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
           data-amt="${esc(String(m.amount || ""))}" data-cur="${esc(m.currency || "UAH")}"
           data-principal="${esc(part.principal ? part.principal.amount : "")}"
           data-kept="${esc(c.kept_in || "")}"`;
+        // Старі бази можуть іще нести «reinvested» (міграція 0017 зводить
+        // його до «received», але дамп, зроблений до неї, — ні), тож читаємо
+        // обидва як одне: гроші надійшли.
         return c.status
-          ? `<button class="sm quiet" ${attrs} data-st="none">Скасувати</button>`
+          ? `<span class="pill recv">отримано</span> <button class="sm quiet" ${attrs} data-st="none">Скасувати</button>`
           : `<button class="sm" ${attrs} data-st="received">Отримано</button>`;
       } },
     ],
     rows,
-    caption: "Виплати: дата, папір, тип, сума, статус",
+    caption: "Виплати: коли, що, сума, відмітка",
+    cls: "pay-table",
     empty: mode === "past" ? "Виплат у минулому ще не було." : "Попереду виплат немає.",
   })}
       <div class="sub-xs">Куди піде кожне надходження —
