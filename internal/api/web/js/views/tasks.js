@@ -46,8 +46,8 @@ const ACTIONS = {
   "fill-reserve": { to: "portfolio/reserve/record", label: "Записати рух" },
   // Задача цілі несе ref («goal:<id>») — і веде в панель запису САМЕ цієї
   // цілі. Без ref (такої задачі зараз немає, але токен той самий) —
-  // спільна панель «Записати нове».
-  "fill-goal": { to: "portfolio/all/record", label: "Записати рух", pane: "record" },
+  // форма цілі на «Записати нове», а над нею посилання на заведені.
+  "fill-goal": { to: "portfolio/all/record/goal", label: "Записати рух", pane: "record" },
   // Рахунок — із ref задачі («npf:<назва>»): у кого їх два, той інакше
   // потрапляв у форму першого й міг записати внесок не туди.
   "record-npf": { to: "portfolio/@first:npf/record", label: "Записати внесок", pane: "record" },

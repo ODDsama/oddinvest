@@ -18,8 +18,9 @@
 // відповідає рівно на «з чим порівняти», і в таблиці позицій була б блоком
 // не про її питання.
 
+import { esc } from "../format.js";
 import { empty } from "../components.js";
-import { routeFor } from "../routes.js";
+import { routeFor, seg } from "../routes.js";
 import { wireCrud } from "../crud.js";
 import { wireRefs } from "../refs.js";
 import { wireDisclosures } from "../disclosure.js";
@@ -30,6 +31,7 @@ import {
   fxWindowHTML,
 } from "./money-cards.js";
 import { setFundOps, wireFundOps, fundStatementHTML, fundOpFormHTML } from "../fund-ops.js";
+import { npfAccounts, npfOpFormHTML } from "../npf.js";
 import { pref, setPref } from "../uistate.js";
 import { goalCreateFormHTML, goalFields, goalBody } from "./goals.js";
 import {
@@ -235,6 +237,35 @@ export async function compare(ctx, main) {
   wireDisclosures(main);
 }
 
+// Що можна записати: ключ і підпис. Ключ — хвіст адреси (ANCHORS у routes.js) і
+// водночас вид рядка «Портфеля».
+const RECORDS = [["bond", "Папір"], ["fund", "Фонд"], ["deposit", "Вклад"],
+  ["npf", "НПФ"], ["reserve", "Резерв"], ["goal", "Ціль"]];
+const RECORD_KEY = "oddinvest.recordKind";
+
+/** Показати одну форму з шести. Решта лишається в сторінці схованою, тож
+ *  набране в ній чекає, доки до неї повернуться. */
+export function showRecord(root, kind) {
+  root.querySelectorAll("[data-form]").forEach((el) => { el.hidden = el.dataset.form !== kind; });
+  root.querySelectorAll("[data-pick]").forEach((a) => {
+    if (a.dataset.pick === kind) a.setAttribute("aria-current", "true");
+    else a.removeAttribute("aria-current");
+  });
+}
+
+/** Внесок — у конкретний рахунок, тож форма на кожен. Майже завжди він один. */
+function npfRecordHTML(ctx) {
+  if (!npfAccounts().length) {
+    return `<div class="card">${empty("Пенсійного рахунку ще немає",
+      "Спершу заведи його в довідниках: там задаються ставка, податок і дата доступу.",
+      { href: routeFor("settings/refs/main"), label: "Довідники" })}</div>`;
+  }
+  return npfAccounts().map((acc) => `<div class="card"><h2>Внесок у ${esc(acc.name)}</h2>
+    ${npfOpFormHTML(ctx, acc)}
+    <div class="sub">Журнал внесків і ЧВОПА —
+      <a class="lnk" href="#/portfolio/${seg("npf:" + acc.name)}/record">на сторінці рахунку</a>.</div></div>`).join("");
+}
+
 /** «Записати нове» — вхід для позиції, якої в списку ще НЕМАЄ.
  *
  *  Без цієї панелі майстер-список замикав би застосунок на вже купленому:
@@ -242,36 +273,46 @@ export async function compare(ctx, main) {
  *  цього виду. Класична курка з яйцем, і саме вона й з'явилась би, якби
  *  всі форми жили тільки в позиціях.
  *
+ *  ОДНА ФОРМА З ВИБОРОМ (рішення власника 2026-12-29). Доти п'ять форм стояли
+ *  підряд, і на телефоні до резерву доводилось гортати чотири екрани. Яку
+ *  показати: ту, яку назвала адреса; після запису — ту саму; без назви —
+ *  останню, яку вибрали руками. Прихід за посиланням вибором не є: інакше
+ *  «+ Записати» завтра відкривав би ціль лише тому, що вчора її завели.
+ *
  *  ЖОДНОЇ НОВОЇ ФОРМИ ТУТ НЕ ЗАВОДИТЬСЯ. Це ті самі bondBuyFormHTML,
- *  depositFormHTML, fundOpFormHTML і reserveFormHTML, які записують ті самі
- *  сутності з панелей позицій; різниця лише в тому, що сюди приходять, коли
- *  позиції ще немає. Друга форма на ту саму сутність розійшлася б із першою
- *  при найпершій правці полів.
+ *  depositFormHTML, fundOpFormHTML, npfOpFormHTML і reserveFormHTML, які
+ *  записують ті самі сутності з панелей позицій; різниця лише в тому, що сюди
+ *  приходять, коли позиції ще немає. Друга форма на ту саму сутність розійшлася
+ *  б із першою при найпершій правці полів.
  *
  *  Фонд тут Є — для брокера, чиї операції вносять руками. Доти його не було:
  *  журнал вела виписка єдиного брокера з фондами, і два джерела правди
  *  розійшлися б тихо. Довід чинний, але тепер він про брокера, а не про всі
  *  фонди (brokers.entry, 0072): брокера «виписка» у формі немає в списку, і
- *  сервер такий запис відхиляє.
- *
- *  НПФ тут немає: пенсійний внесок мусить цілитись у конкретний рахунок,
- *  тобто його форма належить рядку цього рахунку, а не зведенню. */
+ *  сервер такий запис відхиляє. */
 export async function record(ctx, main) {
   const d = ctx.positions || await loadPositionsData(ctx);
-  const hasNPF = ((ctx.summary || {}).npf || []).length > 0;
-  main.innerHTML = `
-    <div class="card"><h2>Купівля ОВДП</h2>${bondBuyFormHTML(ctx)}</div>
-    <div class="card"><h2>Відкрити вклад</h2>${depositFormHTML(ctx)}
-      <div class="sub">Поповнення й дострокове закриття — у рядку самого вкладу.</div></div>
-    <div class="card"><h2>Операція з фондом</h2>${fundOpFormHTML(ctx)}</div>
-    <div class="card"><h2>Рух резерву</h2>${reserveFormHTML(ctx)}</div>
-    ${goalCreateFormHTML(ctx)}
-    <div class="card">${empty("НПФ записується не тут",
-    "Пенсійний внесок мусить цілитись у конкретний рахунок, "
-    + "тобто його форма належить рядку цього рахунку.")}
-      <div class="sub">${hasNPF
-    ? `Внесок у НПФ — <a class="lnk" href="${routeFor("portfolio/@first:npf/record")}">у рядку рахунку</a>.`
-    : `Пенсійного рахунку ще немає — <a class="lnk" href="${routeFor("settings/refs/main")}">заведи його в довідниках</a>.`}</div></div>`;
+  const shown = main.querySelector("[data-form]:not([hidden])");
+  const at = ctx.anchor || (shown ? shown.dataset.form : "");
+  const keys = RECORDS.map(([k]) => k);
+  const kind = keys.includes(at) ? at : pref(RECORD_KEY, keys, "bond");
+  const forms = {
+    bond: `<div class="card"><h2>Купівля паперу</h2>${bondBuyFormHTML(ctx)}</div>`,
+    fund: `<div class="card"><h2>Операція з фондом</h2>${fundOpFormHTML(ctx)}</div>`,
+    deposit: `<div class="card"><h2>Відкрити вклад</h2>${depositFormHTML(ctx)}
+      <div class="sub">Поповнення й дострокове закриття — на сторінці самого вкладу.</div></div>`,
+    npf: npfRecordHTML(ctx),
+    reserve: reserveFormHTML(ctx),
+    goal: goalCreateFormHTML(ctx),
+  };
+  main.innerHTML = `<nav class="pick" aria-label="Що записати">${RECORDS.map(([k, label]) =>
+    `<a href="${routeFor("portfolio/all/record/" + k)}" data-pick="${k}">${label}</a>`).join("")}</nav>
+    <div class="sub mb">Продаж — на сторінці паперу · картка —
+      <a class="lnk" href="${routeFor("plan/debts/reconcile")}">Борги → Звірка</a></div>
+    ${RECORDS.map(([k]) => `<div data-form="${k}">${forms[k]}</div>`).join("")}`;
+  showRecord(main, kind);
+  main.querySelectorAll("[data-pick]").forEach((a) =>
+    a.addEventListener("click", () => setPref(RECORD_KEY, a.dataset.pick)));
 
   // Ті самі проводки, що й у панелях позицій: форми ті самі, тож і
   // слухачі ті самі. Усі вони терплять відсутність своєї цілі, тож

@@ -709,6 +709,34 @@ main:focus { outline: none; }
   text-decoration-color: var(--oi-accent);
   text-underline-offset: 6px;
 }
+/* Вибір форми на «Записати нове». Капсулою, а не третім підкресленим рядом:
+   над нею вже дві навігації, а це перемикач усередині сторінки. Шість рівних
+   часток, а не ширина за текстом, — так ряд вміщається й на 360px, і кожна
+   лишається повною ціллю дотику. */
+.pick {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  max-width: 560px;
+  margin-bottom: var(--oi-gap-sm);
+  padding: 3px;
+  border: var(--oi-rule) solid var(--oi-border);
+  border-radius: var(--oi-radius);
+}
+.pick > a {
+  display: grid;
+  place-items: center;
+  min-height: var(--oi-touch);
+  border-radius: var(--oi-radius-sm);
+  color: var(--oi-muted);
+  font-size: var(--oi-fs-sm);
+  text-decoration: none;
+}
+.pick > a:hover { color: var(--oi-text); }
+.pick > a[aria-current] {
+  background: var(--oi-accent);
+  color: var(--oi-on-accent);
+  font-weight: var(--oi-fw-medium);
+}
 /* Рядок, у якого панель одна, рейки не має — лишається сама лінійка.
    Рейка з одного елемента показувала б вибір там, де вибору немає. */
 .panes.solo { gap: 0; padding-bottom: 0; }

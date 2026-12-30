@@ -136,8 +136,16 @@ export const ANCHORS = {
   // «Що заходить» несе форму потоку, форму часток і форму замка — і
   // посилання «додай перше джерело доходу» мусить сказати, яку саме.
   planflow: "#planFlowForm",
-  // «Записати нове» несе пʼять форм, і задача «перевклади» називає одну.
-  deposit: "#termDepForm",
+  // «Записати нове» — шість форм під одним вибором (record у portfolio-view.js),
+  // і посилання називає свою. Ключі — ті самі види, що в рядків «Портфеля»:
+  // «@first:<вид>», якого ще немає, веде саме до такої форми (app.js,
+  // _resolveItem).
+  bond: '[data-form="bond"]',
+  fund: '[data-form="fund"]',
+  deposit: '[data-form="deposit"]',
+  npf: '[data-form="npf"]',
+  reserve: '[data-form="reserve"]',
+  goal: '[data-form="goal"]',
   // «Що зрушить мету» — третя картка «Припущень», під двома формами.
   levers: "#levers",
 };
@@ -149,7 +157,7 @@ export const ANCHORS = {
 // поповнення, а «Записати нове» (куди ця назва вела доти) сама каже, що
 // поповнюють у рядку вкладу.
 const FORM_ROUTE = {
-  buy: "portfolio/all/record",
+  buy: "portfolio/all/record/bond",
   topup: "portfolio/@first:deposit/have",
   planflow: "plan/inflow/main/planflow",
 };

@@ -319,9 +319,15 @@ export function goalOpFormHTML(ctx, g, raw) {
 const rawOf = (raw, id) =>
   (raw || []).find((r) => String(r.id) === String(id)) || null;
 
-/** Форма створення нової цілі — для панелі «Записати нове». */
+/** Форма створення нової цілі — для панелі «Записати нове».
+ *
+ *  Над нею — посилання на живі цілі: «Ціль» вибирають і тоді, коли просто
+ *  відклали гроші, а це рух на сторінці самої цілі. */
 export function goalCreateFormHTML(ctx) {
+  const live = ((ctx.summary || {}).goals || []).filter((g) => !g.done_date);
   return `<div class="card"><h2 class="h-row">Нова ціль накопичення ${infoBtn("goals")}</h2>
+    ${live.length ? `<div class="sub mb">Відклав на вже заведену? Запиши на її сторінці: ${live.map((g) =>
+    `<a class="lnk" href="#/portfolio/goal:${g.id}/record">${esc(g.name)}</a>`).join(" · ")}</div>` : ""}
     ${formHTML({ id: "goalForm2", fields: goalFields(ctx), submit: "Завести" })}
     <div class="note">Сума задається В ТІЙ валюті, у якій названа ціль: авто коштує
       $20 000, і саме ця сума є ціллю — гривневий еквівалент застосунок порахує сам і
@@ -336,7 +342,7 @@ export function goalsEmptyHTML() {
     "Цілей накопичення ще немає",
     "Ціль — це названа сума на названу річ: авто, будинок, ремонт. Від резерву "
     + "відрізняється тим, що її ВИТРАТЯТЬ у названу дату, тож у неї є сума й дедлайн.",
-    { href: routeFor("portfolio/all/record"), label: "Завести ціль" })}</div>`;
+    { href: routeFor("portfolio/all/record/goal"), label: "Завести ціль" })}</div>`;
 }
 
 // ---------- ПАНЕЛЬ ----------

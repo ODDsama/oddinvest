@@ -22,6 +22,7 @@ import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
+import { record, showRecord } from "./internal/api/web/js/views/portfolio-view.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
 import { bindBackup, bindCatalog } from "./internal/api/web/js/views/settings-view.js";
 
@@ -403,6 +404,50 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
   const marks = Array.from({ length: n }, (_, i) => ({ id: i + 1, fund_id: 1, date: `${YEAR}-01-0${i + 1}`, price: 10 }));
   const html = fundPricePanelHTML(ctxOf(), { id: 1, name: "Фонд А", currency: "UAH" }, marks, [], null);
   if (!html.includes(`${want} · остання`)) bad.push(`ціна сертифіката: немає «${want}»`);
+}
+
+// --- «Записати нове» ---
+// Форм шість, видно одну: ту, яку назвала адреса, після запису — ту саму, а без
+// назви — останню, вибрану руками. Решта лишається в сторінці з усім набраним.
+{
+  const box = new Map();
+  globalThis.localStorage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v), removeItem: (k) => box.delete(k) };
+  class Tag extends EventTarget {
+    constructor(dataset) { super(); this.dataset = dataset; this.hidden = false; this.attrs = {}; }
+    setAttribute(k, v) { this.attrs[k] = v; }
+    removeAttribute(k) { delete this.attrs[k]; }
+  }
+  class RecordPage {
+    forms = []; picks = [];
+    set innerHTML(html) {
+      this.html = html;
+      this.forms = [...html.matchAll(/data-form="(\w+)"/g)].map((m) => new Tag({ form: m[1] }));
+      this.picks = [...html.matchAll(/data-pick="(\w+)"/g)].map((m) => new Tag({ pick: m[1] }));
+    }
+    querySelector(q) { return q === "[data-form]:not([hidden])" ? this.forms.find((f) => !f.hidden) || null : null; }
+    querySelectorAll(q) { return { "[data-form]": this.forms, "[data-pick]": this.picks }[q] || []; }
+    get seen() {
+      return `${this.forms.filter((f) => !f.hidden).map((f) => f.dataset.form)}|${
+        this.picks.filter((a) => a.attrs["aria-current"]).map((a) => a.dataset.pick)}`;
+    }
+  }
+  const open = async (main, anchor = "") => {
+    await record(ctxOf({}, { anchor, positions: {}, api: async () => [], summary: { goals: [{ id: 7, name: "Ремонт" }] } }), main);
+    return main.seen;
+  };
+  const main = new RecordPage();
+  same("записати нове, уперше", await open(main), "bond|bond");
+  main.picks.find((a) => a.dataset.pick === "reserve").dispatchEvent(new Event("click"));
+  same("записати нове, вибір памʼятається", await open(new RecordPage()), "reserve|reserve");
+  same("записати нове, посилання сильніше за вибір", await open(main, "goal"), "goal|goal");
+  same("записати нове, після запису форма та сама", await open(main), "goal|goal");
+  same("записати нове, а посилання вибором не стало", await open(new RecordPage()), "reserve|reserve");
+  same("записати нове, невідома форма", await open(new RecordPage(), "нема-такої"), "reserve|reserve");
+  const fund = main.forms.find((f) => f.dataset.form === "fund");
+  showRecord(main, "fund");
+  same("записати нове, перемикання", `${main.seen}, форма ${main.forms.includes(fund) ? "та сама" : "нова"}`, "fund|fund, форма та сама");
+  if (main.html.split("Рух резерву").length !== 2) bad.push("записати нове: «Рух резерву» стоїть двічі");
+  if (!main.html.includes('href="#/portfolio/goal:7/record">Ремонт')) bad.push("записати нове: до сторінки заведеної цілі посилання немає");
 }
 
 // Після запису сторінка не малюється наново, а назва й кількість у шапці — теж дані.

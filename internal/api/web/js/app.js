@@ -389,7 +389,7 @@ export class OddInvestApp extends HTMLElement {
       // Та сама сторінка з іншим якорем: перемальовувати нема чого.
       window.scrollTo({ top: this._place, behavior: "instant" });
     }
-    if (r.anchor) this._reveal(r.anchor);
+    if (r.anchor) this._reveal(r.anchor, changed);
   }
 
   _markEntry() { window.history.replaceState({ entry: this._entry }, ""); }
@@ -397,10 +397,19 @@ export class OddInvestApp extends HTMLElement {
   // Розкрити ланцюг згорнутих секцій, довести до форми й поставити курсор
   // у перше поле. Якір без форми — ключ самої секції: «Журнал» веде так до
   // проданого паперу. Наслідок маршруту, а не окремий шлях виконання.
-  _reveal(anchor) {
+  // arrived — сторінку щойно відкрито, а не змінено якір на вже відкритій.
+  _reveal(anchor, arrived = false) {
     const el = ANCHORS[anchor] ? this.shadowRoot.querySelector(ANCHORS[anchor])
       : [...this.shadowRoot.querySelectorAll("[data-fold]")].find((d) => d.dataset.fold === anchor);
     if (!el) return;
+    // Форма з вибору «Записати нове»: вона й так угорі сторінки, гортати нема
+    // куди. Курсор у поле — лише тому, кого привело сюди посилання: хто
+    // перемикає форми, той ще вибирає, і телефон не мусить відкривати клавіатуру.
+    if (el.dataset.form) {
+      portfolio.showRecord(this.shadowRoot, el.dataset.form);
+      if (arrived) el.querySelector("input, select")?.focus({ preventScroll: true });
+      return;
+    }
     // Циклом, а не одним closest: секція може лежати в секції, і
     // відкрити треба весь ланцюг, інакше зовнішня лишить внутрішню
     // невидимою. Слухач toggle від wireDisclosures на цьому спрацює й
@@ -1354,8 +1363,10 @@ export class OddInvestApp extends HTMLElement {
       const hit = rows.find((r) => r.kind === kind);
       // Виду без жодної позиції не існує як рядка — тоді ведемо в
       // зведення. Стара сторінка виду в цьому місці показувала порожній
-      // стан; «Портфель цілком» каже те саме чесніше.
+      // стан; «Портфель цілком» каже те саме чесніше. А хто йшов записати,
+      // дістає форму саме цього виду, а не останню вибрану.
       this._item = hit ? hit.id : "all";
+      if (!hit && this._pane === "record") this._anchor = kind;
       return true;
     }
     // Сторінка резерву є й без рядка: порожнього резерву в списку немає, а
@@ -1381,8 +1392,9 @@ export class OddInvestApp extends HTMLElement {
       }
       this._item = "all";
       // Саме «Позиції», а не та сама панель зведення: «Записати» в нього —
-      // п'ять форм, і людина опинялась перед ними замість свого списку.
+      // порожня форма, і людина опинялась перед нею замість свого списку.
       this._pane = "positions";
+      this._anchor = "";
       return true;
     }
     return false;
@@ -1454,7 +1466,7 @@ export class OddInvestApp extends HTMLElement {
     if (!broken && this._resolveItem(this._allRows, warm)) {
       const panes = panesFor(this._tab, this._item) || [];
       if (!panes.some((p) => p.key === this._pane)) this._pane = panes[0].key;
-      window.location.replace(`#/${this._tab}/${seg(this._item)}/${this._pane}`);
+      window.location.replace(`#/${[this._tab, seg(this._item), this._pane, this._anchor].filter(Boolean).join("/")}`);
       // Це вже інша сторінка: зі своєю шапкою і згори.
       warm = false;
       this._place = undefined;

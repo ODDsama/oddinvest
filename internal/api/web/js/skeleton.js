@@ -66,7 +66,7 @@ const SHAPES = {
   "portfolio/positions": () => tiles(4) + table(8),
   "portfolio/growth": () => chart() + table(6),
   "portfolio/have": () => table(8),
-  "portfolio/record": () => card(6) + card(6),
+  "portfolio/record": () => card(6),
   "plan/main": () => card(2) + card(4) + table(4),
 };
 

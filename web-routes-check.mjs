@@ -30,7 +30,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 
-import { parseRoute, routeFor, routeKnown, markerKind } from
+import { ANCHORS, parseRoute, routeFor, routeKnown, markerKind } from
   "./internal/api/web/js/routes.js";
 import { PATHS, TABS, HOME, panesFor } from "./internal/api/web/js/nav.js";
 import { applyOrder } from "./internal/api/web/js/navorder.js";
@@ -250,6 +250,28 @@ for (const [item, warm, to, want] of [
       + `  — мало бути ${to}, «${want}»`);
   }
 }
+
+// ---------------------------------------------------------------------
+// 7. Форми «Записати нове»
+// ---------------------------------------------------------------------
+//
+// Шість форм під одним вибором, і посилання називає свою: «Завести ціль» мусить
+// відкрити ціль, хоч би що там вибирали востаннє. Виду, якого в портфелі ще
+// немає, рядка теж немає, тож «перший вклад → записати» веде до форми вкладу.
+for (const kind of ["bond", "fund", "deposit", "npf", "reserve", "goal"]) {
+  const addr = `portfolio/all/record/${kind}`;
+  const r = parseRoute(routeFor(addr));
+  if (!routeKnown(addr) || r.pane !== "record" || r.anchor !== kind || ANCHORS[kind] !== `[data-form="${kind}"]`) {
+    bad.push(`форма  ${addr} → ${[r.tab, r.item, r.pane, r.anchor].join("/")}`);
+  }
+  const app = Object.assign(Object.create(OddInvestApp.prototype),
+    { _tab: "portfolio", _item: `@first:${kind}`, _pane: "record", _anchor: "" });
+  app._resolveItem([{ id: "all", kind: "all" }], false);
+  if (`${app._item}/${app._pane}/${app._anchor}` !== `all/record/${kind}`) {
+    bad.push(`перший рядок виду ${kind}, якого ще немає → ${app._item}/${app._pane}/${app._anchor}`);
+  }
+}
+if (routeFor("buy") !== "#/portfolio/all/record/bond") bad.push(`«Записати покупку» → ${routeFor("buy")}`);
 
 // ---------------------------------------------------------------------
 

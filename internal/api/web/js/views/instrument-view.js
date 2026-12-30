@@ -358,12 +358,12 @@ function panePaneHTML(ctx, spec, d) {
 const EMPTY = {
   bond: {
     text: "Папери з'являться тут після першої покупки.",
-    action: { href: routeFor("portfolio/@first:bond/record"), label: "Записати покупку" },
+    action: { href: routeFor("buy"), label: "Записати покупку" },
   },
   fund: {
     text: "Сертифікати з'являться тут після першої операції: виписка — для брокера, "
       + "який її дає, запис руками — для решти.",
-    action: { href: routeFor("portfolio/all/record"), label: "Записати операцію" },
+    action: { href: routeFor("portfolio/all/record/fund"), label: "Записати операцію" },
   },
   npf: {
     text: "Пенсійний рахунок з'явиться тут, коли буде заведений у довідниках.",
@@ -371,7 +371,7 @@ const EMPTY = {
   },
   deposit: {
     text: "Вклади з'являться тут після першого відкритого.",
-    action: { href: routeFor("portfolio/@first:deposit/record"), label: "Відкрити вклад" },
+    action: { href: routeFor("portfolio/all/record/deposit"), label: "Відкрити вклад" },
   },
 };
 
