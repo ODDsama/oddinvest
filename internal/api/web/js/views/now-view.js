@@ -10,7 +10,7 @@
 // склад і історія — у «Портфель», потоки й прогнози — у «Майбутнє».
 
 import {
-  esc, monthYearGen, pct, plural, today,
+  esc, dayMonth, pct, plural, today,
   uah2 as fmtUAH, signedUAH2 } from "../format.js";
 import { tile, progressBar } from "../components.js";
 import { routeFor } from "../routes.js";
@@ -281,7 +281,7 @@ export function planTileSub(ctx, doc) {
   if (t.reached) return `<div class="sub t-ok">${GOAL_REACHED}</div>`;
   const ev = doc && nearestPlanEvent(doc, today());
   return ev
-    ? `<div class="sub">${monthYearGen(ev.date)} — ${esc(ev.label)}</div>`
+    ? `<div class="sub">${dayMonth(ev.date)} — ${esc(ev.label)}</div>`
     : `<div class="sub">задай <a class="lnk" href="${routeFor("policy/strategy/main")}">мету
       капіталу</a>, щоб побачити, чи цього досить</div>`;
 }
