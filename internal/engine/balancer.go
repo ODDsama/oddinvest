@@ -306,7 +306,8 @@ func balancerRows(doc *state.Doc, lines []allocLine, rates fx.Rates, amount, lev
 			row.Key = r.Currency
 		}
 		row.UAH = state.Major(bought[row.Key], money.UAH)
-		if total := doc.CapitalUAH.Major(); total+spent > 0 {
+		// Знаменник — той самий, від якого порахована CurrentPct (Capital.ShareBaseUAH).
+		if total := r.TargetUAH.Major() * 100 / r.TargetPct; total+spent > 0 {
 			row.AfterPct = domain.Round2((r.CurrentPct/100*total + bought[row.Key]) / (total + spent) * 100)
 		}
 		curs = append(curs, row)

@@ -95,20 +95,29 @@ func (c Capital) ExposureUAH(cur string) float64 {
 		c.GoalsByCur[cur].Major() + c.NPFByCur[cur].Major()
 }
 
-// SharePct — частка валюти в капіталі, %, від 0 до 100.
+// ShareBaseUAH — від чого міряються валютні частки й цілі, грн-екв.: капітал, а
+// коли якась валюта в мінусі — те, що лежить у решті.
 //
 // ГОТІВКА В ОДНІЙ ВАЛЮТІ БУВАЄ ВІДʼЄМНОЮ: гривню з резерву зняли раніше, ніж
 // записали, що вона туди прийшла. Капітал тоді менший за те, що справді лежить у
 // решті валют, і поділ на нього давав «USD 281 %», а сама відʼємна валюта — «−6 %».
-// Мінус — не гроші, що десь лежать, тож частки він не має, а решта ділиться від
-// того, що є.
-func (c Capital) SharePct(cur string) float64 {
-	whole := c.TotalUAH()
-	for _, other := range []string{money.UAH, money.USD, money.EUR} {
-		whole -= min(0, c.ExposureUAH(other))
+//
+// Знаменник один на частку й на цільову суму (buildRebalance): з двома той самий
+// рядок казав «19 % із 20 %» і поруч «зібрано».
+func (c Capital) ShareBaseUAH() float64 {
+	base := c.TotalUAH()
+	for _, cur := range []string{money.UAH, money.USD, money.EUR} {
+		base -= min(0, c.ExposureUAH(cur))
 	}
-	if whole <= 0 {
+	return base
+}
+
+// SharePct — частка валюти в капіталі, %, від 0 до 100. Мінус — не гроші, що десь
+// лежать, тож частки він не має.
+func (c Capital) SharePct(cur string) float64 {
+	base := c.ShareBaseUAH()
+	if base <= 0 {
 		return 0
 	}
-	return max(0, c.ExposureUAH(cur)) * 100 / whole
+	return max(0, c.ExposureUAH(cur)) * 100 / base
 }

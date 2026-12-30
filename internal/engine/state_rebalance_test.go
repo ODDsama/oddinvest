@@ -396,3 +396,25 @@ func TestDepositsShowAsReferenceRowWithoutTarget(t *testing.T) {
 		t.Errorf("транзит на рядку вкладів %.2f ₴, очікували 40 000", dep.TransitUAH.Major())
 	}
 }
+
+// Гривня резерву в мінусі: частка й цільова сума того самого рядка міряються від
+// одного знаменника. Доки їх було два, доларів ставало 18 % із 20 %, а бракувало нуль.
+func TestRebalanceRowAgreesWithNegativeCash(t *testing.T) {
+	cash := map[string]state.Money{money.UAH: state.Major(-20_000, money.UAH), money.USD: state.Major(18_000, money.UAH)}
+	set := &state.SettingsDoc{USDTargetSharePct: pct(20)}
+	out := buildRebalance(rebalanceInput{
+		Capital: state.Capital{BondsUAH: state.Major(82_000, money.UAH), ReserveUAH: state.Major(-2_000, money.UAH),
+			BondsByCur: map[string]state.Money{money.EUR: state.Major(82_000, money.UAH)}, ReserveByCur: cash},
+		Settings: set, Rates: fx.Rates{money.USD: 400_000},
+	})
+	usd := out.Rebalance[0]
+	if usd.CurrentPct != 18 || usd.TargetUAH.Major() != 20_000 || usd.DeficitUAH.Major() != 2_000 || usd.FillPct != 90 {
+		t.Errorf("рядок USD: зараз %v %%, ціль %v ₴, бракує %v ₴, зібрано %v %%; чекали 18, 20000, 2000, 90",
+			usd.CurrentPct, usd.TargetUAH.Major(), usd.DeficitUAH.Major(), usd.FillPct)
+	}
+	_, curs := balancerRows(&state.Doc{Settings: set, CapitalUAH: state.Major(80_000, money.UAH), Rebalance: []state.RebalanceRow{usd}},
+		[]allocLine{{Kind: "bond", Currency: money.USD, TotalUAH: state.Major(20_000, money.UAH)}}, nil, 20_000, 1)
+	if got := curs[0].AfterPct; got != 31.67 { // (18 000 + 20 000) / (100 000 + 20 000)
+		t.Errorf("після купівлі на 20 000 ₴ частка USD %v %%, чекали 31.67", got)
+	}
+}

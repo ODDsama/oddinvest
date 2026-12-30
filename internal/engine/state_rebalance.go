@@ -317,7 +317,7 @@ func buildRebalance(in rebalanceInput) rebalancePhase {
 		}
 		curUAH := cap.ExposureUAH(cur)
 		currentPct := cap.SharePct(cur)
-		targetUAH := totalMajor * (*tp) / 100
+		targetUAH := cap.ShareBaseUAH() * (*tp) / 100
 		deficitUAH := math.Max(0, targetUAH-curUAH)
 		// Одиниця входу з ПРІОРИТЕТОМ облігації: якщо найдешевший папір
 		// вписується в цільову частку — радимо його (безподатковий купон,
