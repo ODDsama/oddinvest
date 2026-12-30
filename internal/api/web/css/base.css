@@ -1267,7 +1267,9 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
    на них не діє), тож в одній області вони лягли б одна на одну. */
 .pos-table > tbody > tr:not(.detail-row) {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  /* Назва не вужча за своє найдовше слово: інакше підпис дохідності забирав
+     усю ширину, і назва друкувалась поверх числа. Переноситься підпис. */
+  grid-template-columns: auto minmax(min-content, 1fr) auto;
   grid-template-areas:
     "kind name  yield"
     "kind value term"
