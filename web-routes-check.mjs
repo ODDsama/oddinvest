@@ -242,8 +242,10 @@ for (const [item, warm, to, want] of [
 ]) {
   let said = "";
   const app = Object.assign(Object.create(OddInvestApp.prototype),
-    { _tab: "portfolio", _item: item, _pane: "record", _toast: (m) => { said = m; } });
+    { _tab: "portfolio", _item: item, _pane: "record", _anchor: "price", _toast: (m) => { said = m; } });
   app._resolveItem([{ id: "all", kind: "all" }], warm);
+  // Форма, до якої вела закладка, — тієї позиції: у списку її немає.
+  if (app._item === "all" && app._anchor) bad.push(`зниклий рядок  ${item}: адреса досі кличе до форми «${app._anchor}»`);
   const at = `${app._item}/${app._pane}`;
   if (at !== to || said !== want) {
     bad.push(`зниклий рядок  ${item}${warm ? " після запису" : ""} → ${at}, тост «${said}»`
@@ -271,14 +273,17 @@ for (const kind of ["bond", "fund", "deposit", "npf", "reserve", "goal"]) {
     bad.push(`перший рядок виду ${kind}, якого ще немає → ${app._item}/${app._pane}/${app._anchor}`);
   }
 }
-if (routeFor("buy") !== "#/portfolio/all/record/bond") bad.push(`«Записати покупку» → ${routeFor("buy")}`);
+for (const [form, to] of [["buy", "portfolio/all/record/bond"], ["topup", "portfolio/@first:deposit/record"]]) {
+  if (routeFor(form) !== `#/${to}`) bad.push(`форма  ${form} → ${routeFor(form)}  — мало бути ${to}`);
+}
 
 // Вклад, заповнений із задачі, — та сама форма: перемкнути її й вернутись «назад»
 // мусить лишити вписане, тобто нічого не малювати наново. Інше джерело — інша форма.
 {
-  const forms = [["bond", ""], ["deposit", "deposit:12"]].map(([form, from]) => ({ dataset: { form, from }, hidden: false, querySelector: () => null }));
+  let drawn = 0, typing = 0;
+  const forms = [["bond", ""], ["deposit", "deposit:12"]].map(([form, from]) =>
+    ({ dataset: { form, from }, hidden: false, querySelector: () => ({ focus() { typing++; } }) }));
   const main = { getAttribute: () => "false", focus() {} };
-  let drawn = 0;
   const app = Object.assign(Object.create(OddInvestApp.prototype), {
     _tab: "portfolio", _item: "all", _pane: "record", _painted: true, _places: new Map(),
     _setMaster() {}, _loadPage() { drawn++; },
@@ -290,6 +295,8 @@ if (routeFor("buy") !== "#/portfolio/all/record/bond") bad.push(`«Записа�
     drawn = 0;
     await app._route();
     const got = forms.filter((f) => !f.hidden).map((f) => f.dataset.form).join();
+    // Хто перемикає форми, той ще вибирає: курсор у полі відкрив би клавіатуру телефона.
+    if (typing) bad.push(`перемикання на ${anchor}: курсор став у поле`);
     if (drawn !== times || (seen && got !== seen)) bad.push(`«назад» до ${anchor} → видно ${got}, намальовано наново ${drawn}  — мало бути ${seen}, ${times}`);
   }
 }

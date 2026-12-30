@@ -19,7 +19,7 @@ import { refSelect } from "./internal/api/web/js/refs.js";
 import { httpTransport } from "./internal/api/web/js/transport.js";
 import { lotBody, wireLotCash } from "./internal/api/web/js/views/bonds.js";
 import { depositFormHTML, depositPrefill, wireDeposits } from "./internal/api/web/js/views/deposits.js";
-import { goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
+import { goalOpFormHTML, goalsEmptyHTML } from "./internal/api/web/js/views/goals.js";
 import { positionPane, reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { reserveCashBody, reserveDeleteQuestion, wireReserveCash } from "./internal/api/web/js/views/money-cards.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
@@ -373,8 +373,10 @@ class Select {
   };
   const add = formOf({ currency: { value: "UAH" }, bank: { value: "Банк А" }, is_reserve: { checked: false }, goal_id: { value: "7" }, open_date: { value: "" },
     maturity_date: { value: "" } });
-  const topup = formOf({ date: { value: "" } }), page = { "#termDepForm": add, '[data-topup-form="3"]': topup };
-  const deposits = [{ id: 3, bank: "Банк А", goal_id: 7, principal: uah("5000.00") }];
+  const topup = formOf({ date: { value: "" } }), late = formOf({ date: { value: "" } });
+  const page = { "#termDepForm": add, '[data-topup-form="3"]': topup, '[data-topup-form="4"]': late };
+  const deposits = [{ id: 3, bank: "Банк А", goal_id: 7, principal: uah("5000.00") },
+    { id: 4, bank: "Банк В", is_reserve: true, principal: uah("5000.00"), maturity_date: `${YEAR - 1}-06-01` }];
   wireDeposits(ctx, { querySelector: (sel) => page[sel] || null, querySelectorAll: () => [] }, deposits);
   for (const [what, form] of [["новий вклад цілі", add], ["поповнення вкладу цілі", topup]]) {
     same(`гроші, ${what}`, form.sel.text, "спершу 300,00 ₴ погашеного тут, решта нові");
@@ -384,6 +386,7 @@ class Select {
     if (form.hint.textContent.includes("додай потім")) bad.push(`гроші, ${what} до погашення: радить повернути те, чого запис не взяв`);
   }
   // Готівки в резерві зараз немає, а забутий вклад її брав і вже повернув.
+  same("гроші, забуте поповнення вкладу резерву", late.sel.options.map((o) => o.text).join(" | "), "нові | з резерву: Банк В · вклад їх уже повернув");
   const forgotten = (when, reserve = true) => {
     Object.assign(add.is_reserve, { checked: reserve });
     Object.assign(add.maturity_date, { value: when });
@@ -419,6 +422,9 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const open = async (pane) => {
     const main = { querySelector: () => null, querySelectorAll: () => [] };
     await positionPane(ctxOf({}, { item: "deposit:3", key: "3", pane, positions: { positions: [], lots: [], sales: [], deposits } }), main);
+    if (pane === "record" && !main.innerHTML.split('id="termDepForm"')[1].includes('value="5000.00"')) {
+      bad.push("вклад, «Записати»: форма нового не знає, чиї це гроші");
+    }
     return ['data-topup-form="3"', 'data-close-form="3"', 'id="termDepForm"'].map((f) => main.innerHTML.indexOf(f));
   };
   const [topup, close, fresh] = await open("record");
@@ -442,6 +448,16 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
 }
 
+// --- порожньо ---
+// Кнопка порожньої сторінки каже, що саме записати, тож і форма за нею — та сама, а
+// не остання вибрана.
+for (const [kind, label] of [["bond", "Записати покупку"], ["fund", "Записати операцію"], ["deposit", "Відкрити вклад"], ["goal", "Завести ціль"]]) {
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  if (kind === "goal") main.innerHTML = goalsEmptyHTML();
+  else await positionPane(ctxOf({}, { item: `${kind}:1`, key: "1", pane: "have", positions: { positions: [], lots: [], sales: [], deposits: [] } }), main);
+  same(`порожньо, «${label}»`, (main.innerHTML.match(new RegExp(`href="([^"]*)"[^>]*>${label}`)) || [])[1], `#/portfolio/all/record/${kind}`);
+}
+
 // --- пенсійний рахунок ---
 // Рахунків буває два, і на сторінці кожного — лише його форма: внесок, записаний у
 // форму сусіда, ліг би не туди.
@@ -457,14 +473,17 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
 // Форма — на сторінці фонду, хоч би хто вів його журнал: виписка приносить ціну
 // лише в день купівлі. І не в згорнутому: задача кличе саме до неї.
 for (const [who, entry] of [["виписка", "statement"], ["руки", ""]]) {
-  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  const wired = [];
+  const main = { querySelector: () => null, querySelectorAll: (q) => { wired.push(q); return []; } };
   setFundOps([{ id: 1, fund: "Фонд А", kind: "buy", date: `${YEAR}-01-05`, qty: 5, amount: uah("50.00"), broker: "Брокер А" }]);
-  await positionPane(ctxOf({}, { item: "fund:Фонд А", key: "Фонд А", pane: "record", positions: {},
+  await positionPane(ctxOf({ "fund-prices": [{ id: 9, fund_id: 4, date: `${YEAR}-02-05`, price: 11 }] }, { item: "fund:Фонд А", key: "Фонд А", pane: "record", positions: {},
     brokers: [{ id: 1, name: "Брокер А", entry }], fundCatalog: [{ id: 4, name: "Фонд А", currency: "UAH" }],
     summary: { funds: [{ fund: "Фонд А", qty: 5, last_price: 10, last_price_date: `${YEAR}-01-05` }] } }), main);
   const [seen] = main.innerHTML.split("<details");
   if (!seen.includes('data-fundprice-form="4"')) bad.push(`фонд, журнал веде ${who}: форми ціни на «Записати» немає`);
   if (seen.includes('id="fundOpForm"') === (entry === "statement")) bad.push(`фонд, журнал веде ${who}: форма операції не та`);
+  if (!main.innerHTML.includes("1 позначка · остання")) bad.push(`фонд, журнал веде ${who}: записаних позначок не видно`);
+  if (!wired.some((q) => q.includes("data-fundprice-form"))) bad.push(`фонд, журнал веде ${who}: форма ціни нічого не записує`);
   if (main.innerHTML.split('data-fundprice-form="4"').length !== 2) bad.push(`фонд, журнал веде ${who}: форм ціни дві`);
 }
 
@@ -558,6 +577,7 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
     return main.seen;
   };
   const main = new RecordPage();
+  setNPF({ accounts: [{ id: 5, name: "НПФ А" }] });
   let said = "";
   globalThis.window = { location: { hash: "#/portfolio/all/record" }, history: { state: null, replaceState: (_, __, to) => { said = to; } } };
   same("записати нове, уперше", await open(main), "bond|bond");
@@ -577,6 +597,7 @@ for (const [n, want] of [[1, "1 позначка"], [3, "3 позначки"], [
     same(`новий вклад із задачі, ${when}`, `${await open(from, anchor)} ${(from.html.match(/value="512.50"/) || ["порожня сума"])[0]}`,
       'deposit|deposit value="512.50"');
   }
+  if (!main.html.includes('data-npfop-form="5"')) bad.push("записати нове: форми пенсійного внеску немає");
   if (main.html.split("Рух резерву").length !== 2) bad.push("записати нове: «Рух резерву» стоїть двічі");
   if (!main.html.includes('href="#/portfolio/goal:7/record">Ремонт')) bad.push("записати нове: до сторінки заведеної цілі посилання немає");
 }
