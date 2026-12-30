@@ -49,12 +49,12 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Виплати вже немає (папір продано чи видалено деінде) — позначка лягла б
 		// у порожнечу під «Позначено отриманим».
-		pays, _, err := s.Calendar(r.Context(), d, domain.NewDate(time.Now()))
+		pays, err := s.Calendar(r.Context(), d, domain.NewDate(time.Now()))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
-		if !slices.ContainsFunc(pays, func(p domain.CashflowItem) bool { return p.ISIN == req.ISIN && p.Date == d }) {
+		if !slices.ContainsFunc(pays, func(p engine.CalendarItem) bool { return p.ISIN == req.ISIN && p.Date == d }) {
 			writeStoreErr(w, fmt.Errorf("виплата: %w", store.ErrNotFound), http.StatusBadRequest)
 			return
 		}

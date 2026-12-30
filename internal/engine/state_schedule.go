@@ -247,9 +247,42 @@ func summarizeIncome(sch schedule, rates fx.Rates, today domain.Date) incomeSumm
 	return out
 }
 
-// calendar — розклад виплат від from (GET /api/calendar) разом із
-// позначками «Отримано» за ключем ISIN|дата.
-func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]domain.CashflowItem, map[string]string, error) {
+// Чиї гроші виплати, коли вони не портфельні.
+const (
+	keptReserve = "reserve"
+	keptGoal    = "goal"
+)
+
+// CalendarItem — виплата розкладу разом із тим, чого сам потік не знає.
+type CalendarItem struct {
+	domain.CashflowItem
+	Status string // позначка «Отримано»
+	// Kept — скільки з Amount належить резерву чи цілі, KeptIn — кому саме.
+	// Ці гроші там і лишаються (earmark_pool.go), тож розкладати можна лише
+	// решту: інакше вони записались би в резерв удруге.
+	Kept   int64
+	KeptIn string
+}
+
+// PayoutPart — сума й скільки з неї є поверненням тіла: рівно те, що про
+// надходження питає розкладка.
+type PayoutPart struct {
+	Amount MoneyJSON `json:"amount"`
+	// Principal — у самого купона поля немає.
+	Principal *MoneyJSON `json:"principal,omitempty"`
+}
+
+func NewPayoutPart(amount, body int64, cur string) PayoutPart {
+	p := PayoutPart{Amount: ToMoneyJSON(money.New(amount, cur))}
+	if body > 0 {
+		b := ToMoneyJSON(money.New(body, cur))
+		p.Principal = &b
+	}
+	return p
+}
+
+// calendar — розклад виплат від from (GET /api/calendar).
+func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]CalendarItem, error) {
 	// Розклад збирає buildSchedule — та сама функція, що й для зведення.
 	// Доти цей обробник мав власного збирача: облігації плюс вклади, і
 	// фонди повз нього. На живих даних REIT платив 10 числа щомісяця, у
@@ -261,13 +294,36 @@ func (e *Engine) Calendar(ctx context.Context, from, today domain.Date) ([]domai
 	// оцінених дивідендів у минулому не буває, там фактичні операції.
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	hold := domain.NewHoldings(src.lots, src.sales, src.bonds, src.fundOps,
 		src.fundPrices, src.payoutDays(), today, domain.Arrived(src.statuses, today))
 	sch, err := buildSchedule(src, hold, from, today, scheduleFundMonths)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return sch.Cashflow, src.statuses, nil
+	// Рядок одного ISIN змішаний: частина паперів портфельна, частина — резерв.
+	reserve, err := domain.FuturePayments(src.pays, src.reserveLots, src.sales, from)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CalendarItem, 0, len(sch.Cashflow))
+	for _, cf := range sch.Cashflow {
+		it := CalendarItem{CashflowItem: cf, Status: src.statuses[cf.ISIN+"|"+string(cf.Date)]}
+		for _, r := range reserve {
+			if r.ISIN == cf.ISIN && r.Date == cf.Date && r.Type == cf.Type {
+				it.Kept, it.KeptIn = r.Amount.Amount(), keptReserve
+			}
+		}
+		for _, d := range src.termDeposits {
+			if d.Earmarked() && d.SyntheticISIN() == cf.ISIN {
+				it.Kept, it.KeptIn = cf.Amount.Amount(), keptReserve
+				if d.GoalID != 0 {
+					it.KeptIn = keptGoal
+				}
+			}
+		}
+		out = append(out, it)
+	}
+	return out, nil
 }

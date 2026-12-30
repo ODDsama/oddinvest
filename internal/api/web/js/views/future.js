@@ -131,6 +131,9 @@ export function capitalChartHTML(ctx) {
 // архів.
 const CAL_KEY = "oddinvest.calRange";
 const UNCONFIRMED_DAYS = 90;
+// Гроші резерву чи цілі (kept_in): куди йдуть і де лишились. У розкладку їм не
+// можна — вони записались би туди вдруге.
+const KEPT = { reserve: ["у резерв", "у резерві"], goal: ["у ціль", "у цілі"] };
 const calRange = () => pref(CAL_KEY, ["ahead", "past"], "ahead");
 const calQuery = (mode) => {
   const now = today();
@@ -203,7 +206,9 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
       // нього тіла, каже сервер. Коли прийшло саме тіло — повторювати нема що.
       { key: "amount", label: "Сума", num: true, cell: (c) => fmtMoney(c.amount)
         + (c.principal && c.principal.amount !== c.amount.amount
-          ? `<div class="sub-xs">з них тіло ${fmtMoney(c.principal)}</div>` : "") },
+          ? `<div class="sub-xs">з них тіло ${fmtMoney(c.principal)}</div>` : "")
+        + (c.kept_in ? `<div class="sub-xs">${c.own
+          ? `з них у портфель ${fmtMoney(c.own.amount)}, решта ` : ""}${KEPT[c.kept_in][0]}</div>` : "") },
       // Старі бази можуть іще нести «reinvested» (міграція 0017 зводить
       // його до «received», але дамп, зроблений до неї, — ні), тож читаємо
       // обидва як одне: гроші надійшли.
@@ -213,11 +218,14 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         if (c.date > now) return "";
         // Уже позначено — лишається одна дія: зняти позначку. Раз вона
         // рухає гроші, помилковий клік має бути оборотним.
-        const m = typeof c.amount === "object" && c.amount
-          ? c.amount : { amount: c.amount, currency: c.currency };
+        // Розкладати — лише портфельне: own, коли частина рядка вже чиясь.
+        const part = c.kept_in ? c.own || {} : c;
+        const m = typeof part.amount === "object" && part.amount
+          ? part.amount : { amount: part.amount, currency: part.currency };
         const attrs = `data-isin="${esc(c.isin)}" data-date="${esc(c.date)}"
           data-amt="${esc(String(m.amount || ""))}" data-cur="${esc(m.currency || "UAH")}"
-          data-principal="${esc(c.principal ? c.principal.amount : "")}"`;
+          data-principal="${esc(part.principal ? part.principal.amount : "")}"
+          data-kept="${esc(c.kept_in || "")}"`;
         return c.status
           ? `<button class="sm quiet" ${attrs} data-st="none">Скасувати</button>`
           : `<button class="sm" ${attrs} data-st="received">Отримано</button>`;
@@ -244,7 +252,8 @@ export async function renderCalendar(ctx, main, { append = false } = {}) {
         await ctx.api("POST", "payments/status", { isin: d.isin, pay_date: d.date, status: d.st });
       } catch (err) { failed(ctx, err); return; }
       if (d.st === "none" || !d.amt) {
-        ctx.toast(d.st === "none" ? "Позначку знято" : "Позначено отриманим");
+        ctx.toast(d.st === "none" ? "Позначку знято" : "Позначено отриманим"
+          + (d.kept ? `: гроші лишились ${KEPT[d.kept][1]}` : ""));
         ctx.reload();
         return;
       }

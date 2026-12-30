@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
+	"github.com/ODDsama/oddinvest/internal/engine"
 	"github.com/ODDsama/oddinvest/internal/nbu"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -340,6 +342,105 @@ func TestCalendarJoinsSameDayPayments(t *testing.T) {
 	want[last] = strings.TrimSuffix(want[last], "}") + `,"status":"received"}`
 	if got := calendar(); !maps.Equal(got, want) {
 		t.Errorf("після відмітки %v,\nчекали %v", got, want)
+	}
+}
+
+// TestCalendarNamesWhatIsAlreadyKept — рядок каже, яка його частина належить
+// резерву чи цілі: «Отримано» пропонує розкласти лише решту. Уся сума в
+// розкладці записала б ті самі гроші в резерв удруге.
+func TestCalendarNamesWhatIsAlreadyKept(t *testing.T) {
+	ctx := context.Background()
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	const last, coupon, moved = "UA4000999991", "UA4000999992", "UA4000999993"
+	pay := func(isin string, d domain.Date, typ domain.PayType, minor int64) domain.Payment {
+		return domain.Payment{ISIN: isin, PayDate: d, Type: typ, PerBond: money.New(minor, money.UAH)}
+	}
+	bond := func(isin string, matures domain.Date) domain.Bond {
+		return domain.Bond{ISIN: isin, Nominal: money.New(1000_00, money.UAH), RateBP: 1600, Maturity: matures}
+	}
+	if err := st.ReplaceDirectory(ctx, []nbu.Security{
+		{Bond: bond(last, today), Payments: []domain.Payment{
+			pay(last, today, domain.PayCoupon, 80_00), pay(last, today, domain.PayRedemption, 1000_00)}},
+		{Bond: bond(coupon, today.AddDays(400)), Payments: []domain.Payment{
+			pay(coupon, today, domain.PayCoupon, 50_00)}},
+		{Bond: bond(moved, today.AddDays(400)), Payments: []domain.Payment{
+			pay(moved, today.AddDays(-30), domain.PayCoupon, 10_00), pay(moved, today, domain.PayCoupon, 10_00)}},
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []domain.Lot{
+		{ISIN: last, Qty: 1}, {ISIN: last, Qty: 3, IsReserve: true},
+		{ISIN: coupon, Qty: 2}, {ISIN: coupon, Qty: 3, IsReserve: true},
+		{ISIN: moved, Qty: 2, IsReserve: true, ReserveSince: today.AddDays(-20)},
+	} {
+		l.PricePerBond, l.BuyDate, l.Channel = money.New(1000_00, money.UAH), today.AddDays(-60), "nord"
+		if _, err := st.AddLot(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 500_000_00, Currency: money.UAH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dep []string
+	for _, d := range []domain.Deposit{{IsReserve: true}, {GoalID: goal}, {}} {
+		// 36 500 під 10 % на 100 днів — 1 000, мінус податок 20 % — 800.
+		d.Bank, d.Currency, d.Principal, d.RateBP, d.TaxBP = "ПРУТ", money.UAH, 36_500_00, 1000, 2000
+		d.OpenDate, d.MaturityDate, d.Payout = today.AddDays(-100), today, domain.PayoutEnd
+		if d.ID, err = st.AddTermDeposit(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		dep = append(dep, d.SyntheticISIN())
+	}
+
+	type part struct {
+		Amount    engine.MoneyJSON  `json:"amount"`
+		Principal *engine.MoneyJSON `json:"principal"`
+	}
+	sums := func(p *part) string {
+		if p == nil {
+			return "нічого"
+		}
+		if p.Principal == nil {
+			return p.Amount.Amount
+		}
+		return p.Amount.Amount + " з тілом " + p.Principal.Amount
+	}
+	var rows []struct {
+		part
+		Date   string `json:"date"`
+		ISIN   string `json:"isin"`
+		KeptIn string `json:"kept_in"`
+		Own    *part  `json:"own"`
+	}
+	_, body := do(t, "GET", srv.URL+"/api/calendar?from=1970-01-01&to="+string(today), "")
+	if err := json.Unmarshal([]byte(body), &rows); err != nil {
+		t.Fatalf("розбір: %v (%s)", err, body)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		s := sums(&r.part)
+		if r.KeptIn != "" || r.Own != nil {
+			s += "; " + r.KeptIn + ", своїх " + sums(r.Own)
+		}
+		got[r.ISIN+"|"+r.Date] = s
+	}
+	now := "|" + string(today)
+	want := map[string]string{
+		// 4 папери по 1 080, портфельний — один.
+		last + now: "4320.00 з тілом 4000.00; reserve, своїх 1080.00 з тілом 1000.00",
+		// Лише купон: 5 паперів по 50, портфельних — два.
+		coupon + now: "250.00; reserve, своїх 100.00",
+		// Переведений 20 днів тому: купон до того — портфелю, після — резерву.
+		moved + "|" + string(today.AddDays(-30)): "20.00",
+		moved + now:                              "20.00; reserve, своїх нічого",
+		dep[0] + now:                             "37300.00 з тілом 36500.00; reserve, своїх нічого",
+		dep[1] + now:                             "37300.00 з тілом 36500.00; goal, своїх нічого",
+		dep[2] + now:                             "37300.00 з тілом 36500.00",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("календар %v,\nчекали %v", got, want)
 	}
 }
 

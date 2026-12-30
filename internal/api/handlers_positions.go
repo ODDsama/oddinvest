@@ -224,36 +224,38 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 			to = d
 		}
 	}
-	cf, statuses, err := s.Calendar(ctx, from, today)
+	cf, err := s.Calendar(ctx, from, today)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	type cfJSON struct {
-		Date   string           `json:"date"`
-		ISIN   string           `json:"isin"`
-		Type   int              `json:"type"`
-		Amount engine.MoneyJSON `json:"amount"`
-		// Principal — скільки з Amount є поверненням тіла; у самого купона
-		// поля немає.
-		Principal *engine.MoneyJSON `json:"principal,omitempty"`
-		Status    string            `json:"status,omitempty"`
+		Date string `json:"date"`
+		ISIN string `json:"isin"`
+		Type int    `json:"type"`
+		// Уся сума: стільки прийде в банк.
+		engine.PayoutPart
+		// KeptIn — у рядку є гроші резерву («reserve») чи цілі («goal»). Own —
+		// решта, яку можна розкладати; немає поля — нема й решти.
+		KeptIn string             `json:"kept_in,omitempty"`
+		Own    *engine.PayoutPart `json:"own,omitempty"`
+		Status string             `json:"status,omitempty"`
 	}
 	// arrival — усе, що надійде за одним папером одного дня.
 	type arrival struct {
-		domain.CashflowItem
-		body int64
+		engine.CalendarItem
+		body, keptBody int64
 	}
 	var days []arrival
 	at := map[string]int{}
-	key := func(it domain.CashflowItem) string { return it.ISIN + "|" + string(it.Date) }
+	key := func(it engine.CalendarItem) string { return it.ISIN + "|" + string(it.Date) }
 	for _, item := range cf {
 		if to != "" && item.Date > to {
 			continue
 		}
-		a := arrival{CashflowItem: item}
+		a := arrival{CalendarItem: item}
 		if item.Type != domain.PayCoupon {
-			a.body = item.Amount.Amount()
+			a.body, a.keptBody = item.Amount.Amount(), item.Kept
 		}
 		i, seen := at[key(item)]
 		if !seen {
@@ -266,14 +268,17 @@ func (s *Server) handleCalendar(w http.ResponseWriter, r *http.Request) {
 		d.Type = max(d.Type, a.Type)
 		d.Amount = money.New(d.Amount.Amount()+a.Amount.Amount(), a.Amount.Currency().Code)
 		d.body += a.body
+		d.Kept += a.Kept
+		d.keptBody += a.keptBody
 	}
 	out := make([]cfJSON, 0, len(days))
 	for _, d := range days {
-		row := cfJSON{Date: string(d.Date), ISIN: d.ISIN, Type: int(d.Type),
-			Amount: engine.ToMoneyJSON(d.Amount), Status: statuses[key(d.CashflowItem)]}
-		if d.body > 0 {
-			p := engine.ToMoneyJSON(money.New(d.body, d.Amount.Currency().Code))
-			row.Principal = &p
+		cur := d.Amount.Currency().Code
+		row := cfJSON{Date: string(d.Date), ISIN: d.ISIN, Type: int(d.Type), KeptIn: d.KeptIn,
+			PayoutPart: engine.NewPayoutPart(d.Amount.Amount(), d.body, cur), Status: d.Status}
+		if own := d.Amount.Amount() - d.Kept; d.KeptIn != "" && own > 0 {
+			p := engine.NewPayoutPart(own, d.body-d.keptBody, cur)
+			row.Own = &p
 		}
 		out = append(out, row)
 	}
