@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -432,6 +433,61 @@ func TestPoolIgnoresNeighbours(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Скільки погашеного лежить в установі, каже документ — і рівно стільки новий
+// вклад бере раніше за нові гроші. Звичайна готівка журналу сюди не входить: її
+// запис сам не бере.
+func TestRepaidIsWhatTheNextDepositTakes(t *testing.T) {
+	ctx := context.Background()
+	st, e, today := reserveBondStore(t)
+	goal, err := st.AddGoal(ctx, store.Goal{Name: "Авто", TargetAmount: 900_000_00, Currency: money.UAH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deposit := func(g, minor int64, on, until domain.Date) {
+		t.Helper()
+		dep := reserveDeposit("nord", minor, on, until)
+		dep.IsReserve, dep.GoalID = g == 0, g
+		if _, err := st.AddTermDeposit(ctx, dep); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cash := func(minor int64) {
+		t.Helper()
+		if _, err := st.AddReserveOp(ctx, store.ReserveOp{Date: today.AddDays(-10), Amount: minor, Currency: money.UAH, Bank: "nord"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, reserve, goals, total int64) {
+		t.Helper()
+		doc := mustState(t, e)
+		at := func(minor int64) []state.RepaidCash {
+			if minor == 0 {
+				return nil
+			}
+			return []state.RepaidCash{{Bank: "nord", Currency: money.UAH, Amount: state.Minor(minor, money.UAH)}}
+		}
+		if !slices.Equal(doc.Reserve.Repaid, at(reserve)) || !slices.Equal(doc.Goals[0].Repaid, at(goals)) {
+			t.Errorf("%s: погашене резерву %+v, цілі %+v — чекали %d і %d", when, doc.Reserve.Repaid, doc.Goals[0].Repaid, reserve, goals)
+		}
+		if got := doc.ReserveUAH.Minor(); got != total {
+			t.Errorf("%s: резерв %d, чекали %d", when, got, total)
+		}
+	}
+	cash(1_000_00)
+	check("самий журнал", 0, 0, 1_000_00)
+	deposit(0, 10_000_00, today.AddDays(-100), today.AddDays(-20))
+	deposit(goal, 6_000_00, today.AddDays(-100), today.AddDays(-20))
+	check("два погашені", 10_000_00, 6_000_00, 11_000_00)
+	cash(-4_000_00) // з журналу 1 000, решта 3 000 — з погашеного
+	check("частину забрано", 7_000_00, 6_000_00, 7_000_00)
+	deposit(0, 5_000_00, today, today.AddDays(200))
+	check("перевкладено", 2_000_00, 6_000_00, 7_000_00)
+	deposit(0, 3_000_00, today, today.AddDays(200)) // 2 000 погашених і 1 000 нових
+	check("решта нові", 0, 6_000_00, 8_000_00)
+	deposit(goal, 6_000_00, today, today.AddDays(200))
+	check("ціль теж", 0, 0, 8_000_00)
 }
 
 // Вклад резерву чи цілі — відкладені гроші, а не куплений папір, і плитка

@@ -1154,6 +1154,8 @@ type Reserve struct {
 	// саме ця пара потрібна, щоб поповнити конкретне місце. Паперів і вкладів
 	// тут немає — у них свої рядки, і разом вони дали б ті самі гроші двічі.
 	Holdings []ReserveHolding `json:"holdings,omitempty"`
+	// Repaid — скільки з Holdings прийшло погашенням, а не рухом у журналі.
+	Repaid []RepaidCash `json:"repaid,omitempty"`
 	// YieldPct, YieldRealPct — річна НАПЕРЕД по всьому, що лежить зараз,
 	// зважено сумами: долар і євро — 0, гривня — мінус знецінення, папери й
 	// вклади — своя ставка. Саме її показує список: сусідні рядки теж про
@@ -1270,6 +1272,8 @@ type Goal struct {
 	ByCurrency map[string]Money `json:"by_currency,omitzero" money:"native"`
 	Places     map[string]Money `json:"places,omitzero"`
 	LastMove   string           `json:"last_move,omitempty"`
+	// Repaid — гроші погашених вкладів цілі, ще не перевкладені.
+	Repaid []RepaidCash `json:"repaid,omitempty"`
 	// FXMixed — гроші лежать не в тій валюті, у якій названа ціль.
 	FXMixed bool `json:"fx_mixed,omitempty"`
 	// DueDate порожня = ціль без дедлайну. Тоді немає ні MonthsLeft, ні
@@ -2737,6 +2741,16 @@ func payTypeStr(t domain.PayType) string {
 		return "early"
 	}
 	return "unknown"
+}
+
+// RepaidCash — гроші погашених вкладів і паперів, які ще лежать в установі
+// готівкою: новий запис того самого призначення тут бере їх першими
+// (engine/earmark_pool.go), і форма мусить це сказати до запису. Bank порожній —
+// установи у вкладу не було.
+type RepaidCash struct {
+	Bank     string `json:"bank,omitempty"`
+	Currency string `json:"currency"`
+	Amount   Money  `json:"amount" money:"native"`
 }
 
 // ReserveHolding — готівка резерву в одному місці й одній валюті. Bank і

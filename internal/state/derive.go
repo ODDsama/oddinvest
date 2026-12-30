@@ -65,6 +65,7 @@ type DeriveInput struct {
 	ReserveByCur    map[string]Money
 	ReservePlaces   map[string]Money
 	ReserveHoldings []ReserveHolding
+	ReserveRepaid   []RepaidCash
 	// ReserveReturn, ReserveReturnRealPct — engine/state_xirr.go, reserveReturn.
 	ReserveReturn        *TotalReturn
 	ReserveReturnRealPct *float64
@@ -353,7 +354,7 @@ func deriveReserve(doc *Doc, in DeriveInput) {
 	}
 	r := &Reserve{
 		UAH: doc.ReserveUAH, ByCurrency: in.ReserveByCur, Places: in.ReservePlaces,
-		Holdings: in.ReserveHoldings, Return: in.ReserveReturn, ReturnRealPct: in.ReserveReturnRealPct,
+		Holdings: in.ReserveHoldings, Repaid: in.ReserveRepaid, Return: in.ReserveReturn, ReturnRealPct: in.ReserveReturnRealPct,
 		YieldPct: in.ReserveYieldPct, YieldRealPct: in.ReserveYieldRealPct,
 		BondsUAH: in.ReserveBondsUAH, BondsYieldPct: in.ReserveBondsYieldPct, BondsYieldRealPct: in.ReserveBondsYieldRealPct,
 		LastMove: in.ReserveLastMove, MonthlyExpensesUAH: Major(monthlyExp, money.UAH),
@@ -458,6 +459,7 @@ type GoalInput struct {
 	// ByCurrency — у чому лежить зібране (нативно); Places — де (грн-екв.).
 	ByCurrency map[string]Money
 	Places     map[string]Money
+	Repaid     []RepaidCash
 	LastMove   string
 	DueDate    string
 	DoneDate   string
@@ -501,7 +503,7 @@ func deriveGoals(doc *Doc, in DeriveInput) {
 			ID: g.ID, Name: g.Name, Currency: g.Currency,
 			TargetNative: g.TargetNative, TargetUAH: g.TargetUAH,
 			CollectedNative: g.CollectedNative, CollectedUAH: g.CollectedUAH,
-			ByCurrency: g.ByCurrency, Places: g.Places, LastMove: g.LastMove,
+			ByCurrency: g.ByCurrency, Places: g.Places, Repaid: g.Repaid, LastMove: g.LastMove,
 			DueDate: g.DueDate, DoneDate: g.DoneDate,
 			ActualNative: g.ActualNative, ActualUAH: g.ActualUAH,
 			RatePct:  g.RatePct,

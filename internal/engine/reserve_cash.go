@@ -85,6 +85,21 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	return was, will, err
 }
 
+// repaid — скільки з пулу призначення (0 — резерв, інакше ціль) ще лежить у кожній
+// установі: стільки новий вклад чи папір резерву там візьме раніше за нові гроші.
+func (p earmarkPools) repaid(goal int64) []state.RepaidCash {
+	var out []state.RepaidCash
+	for k, v := range p.free {
+		if k.goal == goal && v > 0 {
+			out = append(out, state.RepaidCash{Bank: k.bank, Currency: k.cur, Amount: state.Minor(v, k.cur)})
+		}
+	}
+	slices.SortFunc(out, func(a, b state.RepaidCash) int {
+		return cmp.Or(cmp.Compare(a.Bank, b.Bank), cmp.Compare(a.Currency, b.Currency))
+	})
+	return out
+}
+
 // reserveYield — річна наперед по всьому резерву, зважена сумами. m — папери,
 // вже зважені (reserveBondsYield). Вклад без ставки не входить: невідома — не
 // нульова (те саме правило, що у вкладів портфеля). nil — резерву немає.

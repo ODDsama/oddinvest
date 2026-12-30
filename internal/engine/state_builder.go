@@ -1116,7 +1116,7 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 		DebtFloorUAH: state.Major(debtFloor, money.UAH),
 		Now:          now, Positions: positions, Rates: rates, Capital: capital,
 		Cashflow: cashflow, Ladder: ladder,
-		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(),
+		ReserveByCur: reserveByCur, ReservePlaces: reservePlaces, ReserveHoldings: held.rows(), ReserveRepaid: pools.repaid(0),
 		ReserveReturn: reserveReturn, ReserveReturnRealPct: reserveRealPct,
 		ReserveYieldPct: resPct, ReserveYieldRealPct: resReal,
 		ReserveBondsUAH: state.Major(resBondsUAH, money.UAH), ReserveBondsYieldPct: resBondsPct, ReserveBondsYieldRealPct: resBondsReal,
