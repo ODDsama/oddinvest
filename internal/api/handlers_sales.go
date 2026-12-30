@@ -62,7 +62,9 @@ func (s *Server) saleFromReq(r *http.Request, req saleReq, id int64) (domain.Sal
 	if err != nil {
 		return out, err
 	}
-	if b != nil && sd.After(b.Maturity) {
+	// Сам день погашення — теж пізно: гроші за весь лот уже прийшли, і продаж
+	// порахував би їх удруге.
+	if b != nil && !sd.Before(b.Maturity) {
 		return out, engine.BadRequestf("%s погашено %s, а продаж — %s", lot.ISIN, b.Maturity, sd)
 	}
 	ask := bondPriceDoubts(b, clean)

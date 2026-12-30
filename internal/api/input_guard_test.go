@@ -329,15 +329,21 @@ func TestRedeemedBondIsNotSold(t *testing.T) {
 	srv, _ := guardServer(t)
 	for _, c := range []guardCase{
 		{"купівля", "POST", "lots", `{"isin":"UA4000100000","qty":1,"price_per_bond":"1000","buy_date":"@-90"}`},
-		{"продаж у день погашення", "POST", "sales", `{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-30"}`},
+		{"продаж напередодні погашення", "POST", "sales", `{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-31"}`},
 	} {
 		if code, text, _ := guardReply(t, srv.URL, c); code != http.StatusCreated {
 			t.Fatalf("%s: %d %s", c.name, code, text)
 		}
 	}
-	if code, text, _ := guardReply(t, srv.URL, guardCase{"після", "PUT", "sales/2",
-		`{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-29"}`}); code != http.StatusBadRequest {
-		t.Errorf("продаж після погашення: %d %s", code, text)
+	for _, c := range []guardCase{
+		{"продаж у день погашення", "PUT", "sales/2", `{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-30"}`},
+		{"продаж після погашення", "PUT", "sales/2", `{"lot_id":2,"qty":1,"clean_per_bond":"1000","sale_date":"@-29"}`},
+		{"у резерв у день погашення", "POST", "lots",
+			`{"isin":"UA4000100000","qty":1,"price_per_bond":"1000","buy_date":"@-90","is_reserve":true,"reserve_since":"@-30"}`},
+	} {
+		if code, text, _ := guardReply(t, srv.URL, c); code != http.StatusBadRequest || !strings.Contains(text, "погашено") {
+			t.Errorf("%s: %d %s", c.name, code, text)
+		}
 	}
 }
 

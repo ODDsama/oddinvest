@@ -106,6 +106,9 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 	if err != nil {
 		return out, nil, err
 	}
+	if b != nil && since != "" && !since.Before(b.Maturity) {
+		return out, nil, engine.BadRequestf("%s погашено %s, а переведено в резерв — %s: переводити вже нічого", isin, b.Maturity, since)
+	}
 	cost, err := domain.LotCost(lot)
 	if err != nil {
 		return out, nil, err
