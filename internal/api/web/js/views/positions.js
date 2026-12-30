@@ -454,13 +454,15 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
   // і НАСКІЛЬКИ вона потрібна (щоб у тісноті прибрати найменш потрібну).
   // Пріоритет 1 — те, без чого рядок не має сенсу; 3 — те, що і так
   // повторюється в рядку деталей.
-  const rows = items.map((it) => {
+  const rows = items.map((it, i) => {
     const open = !!only || isOpen(OPEN_SCOPE, it.key);
-    const detailId = `pos-d-${it.key}`.replace(/[^\w-]/g, "-");
+    // Номером, а не назвою: кирилиця в id не лишається, і дві назви однієї
+    // довжини давали той самий id.
+    const detailId = `pos-d-${i}`;
     // Без розкриття каретки немає ВЗАГАЛІ, а не «є, але нічого не робить»:
     // кнопка, яка нікуди не веде, — гірше за її відсутність.
     const caret = rowDetail && !only
-      ? `<button class="caret${open ? " open" : ""}" data-exp="${it.key}"
+      ? `<button class="caret${open ? " open" : ""}" data-exp="${esc(it.key)}"
             aria-expanded="${open}" aria-controls="${detailId}"
             title="Показати, звідки взялася позиція">▸</button>`
       : "";
@@ -472,7 +474,7 @@ export function positionsTableHTML(ctx, positions, lots, sales, deposits, opts =
       ${realCell(it.pct, it.nominal, it.basis, it.rateParts)}
       <td data-col="term" data-label="Строк" data-prio="2">${it.term}</td>
       <td class="row-actions nowrap" data-col="acts">${it.actions}</td></tr>
-    ${rowDetail ? `<tr class="detail-row" id="${detailId}" data-detail="${it.key}"${
+    ${rowDetail ? `<tr class="detail-row" id="${detailId}" data-detail="${esc(it.key)}"${
   open ? "" : " hidden"}>
       <td colspan="${POS_COLS}">${it.detail}</td></tr>` : ""}`;
   }).join("");
@@ -507,7 +509,8 @@ export function wirePositions(ctx, main) {
   main.querySelectorAll("[data-exp]").forEach((b) =>
     b.addEventListener("click", () => {
       const key = b.dataset.exp;
-      const row = main.querySelector(`[data-detail="${key}"]`);
+      // Порівнянням, а не селектором: у назві рахунку чи фонду бувають лапки.
+      const row = [...main.querySelectorAll("[data-detail]")].find((r) => r.dataset.detail === key);
       if (!row) return;
       // hidden, а не style.display. Тут це не лише охайність: рядок
       // деталей у .pos-table має ТРИ яруси розкладки (картка-рядок до

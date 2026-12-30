@@ -22,7 +22,7 @@ import { closeFields } from "./internal/api/web/js/views/deposits.js";
 import { goalJournalHTML, goalOpFormHTML } from "./internal/api/web/js/views/goals.js";
 import { hrefOf } from "./internal/api/web/js/views/journal.js";
 import { reserveJournalHTML } from "./internal/api/web/js/views/money-cards.js";
-import { positionsTableHTML, goneHTML } from "./internal/api/web/js/views/positions.js";
+import { positionsTableHTML, goneHTML, wirePositions } from "./internal/api/web/js/views/positions.js";
 
 const uah = (amount) => ({ amount, currency: "UAH" });
 const lot = (id, isin, remaining) => ({ id, isin, qty: 10, remaining, price_per_bond: uah("1000.00"),
@@ -125,6 +125,24 @@ if (`${debt.item}/${debt.pane}` !== "debts/journal"
   for (const form of ["data-npfnav-form", "data-npfnavbulk-form"]) {
     if (page.includes(form) || !fold.includes(form)) bad.push(`НПФ: ${form} мала бути в розкритті`);
   }
+}
+// Назви з лапками: ключ рядка обрізався на першій, і ▸ другого рахунку розкривав
+// перший — з його формою внеску.
+{
+  const names = ['НПФ "Зоря"', 'НПФ "Мрія"'];
+  setNPF({ accounts: names.map((name, i) => ({ id: i + 1, name })), ops: [] });
+  const html = positionsTableHTML({ ...ctx, summary: { npf: names.map((name) => ({ name, currency: "UAH" })) } }, [], [], [], []);
+  const unesc = (s) => s.replace(/&quot;/g, '"');
+  const rows = [...html.matchAll(/<tr class="detail-row" id="([^"]*)" data-detail="([^"]*)"/g)].map((m) => ({ id: m[1], dataset: { detail: unesc(m[2]) }, hidden: true }));
+  const carets = [...html.matchAll(/data-exp="([^"]*)"\s+aria-expanded="false" aria-controls="([^"]*)"/g)].map((m) => ({ dataset: { exp: unesc(m[1]) }, for: m[2],
+    classList: { toggle() {} }, setAttribute() {}, addEventListener(_, fn) { this.press = fn; } }));
+  wirePositions(ctx, { querySelector: () => rows[0], querySelectorAll: (q) => (q === "[data-exp]" ? carets : rows) });
+  globalThis.localStorage = { getItem: () => null, setItem() {} };
+  carets[1]?.press();
+  if (carets.map((b) => b.dataset.exp).join() !== names.map((n) => `npf:${n}`).join() || rows[0].hidden === false || rows[1].hidden) {
+    bad.push(`назва з лапками: ▸ другого рахунку розкрив ${rows.filter((r) => !r.hidden).map((r) => r.dataset.detail) || "нічого"}`);
+  }
+  if (rows[0].id === rows[1].id || carets.some((b, i) => b.for !== rows[i].id)) bad.push(`назва з лапками: у двох рядків один id ${rows[0].id}`);
 }
 if (goneHTML({}, positions, [lots[0]], [], [deposits[0]])) bad.push("«Продані й погашені» є, хоч нічого не продано");
 if (!gone.includes('data-res="sales" data-edit="7"')) bad.push("продаж: лот і нотатку виправити нічим");

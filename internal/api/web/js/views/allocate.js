@@ -296,7 +296,7 @@ export async function openAllocate(ctx, opts) {
   };
 
   const done = await openEdit(ctx, {
-    title: `${title ? `Розкласти: ${title}` : "Розкласти надходження"} ${infoBtn("allocate")}`,
+    title: `${title ? `Розкласти: ${esc(title)}` : "Розкласти надходження"} ${infoBtn("allocate")}`,
     fields,
     wire,
     // Кнопка називає, що саме станеться: «Зберегти» тут не годиться —

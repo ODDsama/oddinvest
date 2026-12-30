@@ -28,6 +28,7 @@ import { record, showRecord } from "./internal/api/web/js/views/portfolio-view.j
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
 import { tasksHTML } from "./internal/api/web/js/views/tasks.js";
 import { bindBackup, bindCatalog } from "./internal/api/web/js/views/settings-view.js";
+import { openAllocate } from "./internal/api/web/js/views/allocate.js";
 
 const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
@@ -246,6 +247,18 @@ const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) =
   openEdit(ctx, { title: "Лот", fields: "" }, () => ({ path: "lots/1", body: {} }));
   await refuse(editForm, save);
   if (focus !== save) bad.push("модалка: після «Скасувати» фокуса немає на кнопці");
+}
+
+// --- назва в заголовку вікна ---
+// «Розкласти: …» називає банк чи джерело так, як їх назвала людина: розмітка в назві
+// лишається текстом.
+{
+  const form = Object.assign(new EventTarget(), { elements: {}, querySelector: () => null });
+  const box = { querySelector: (sel) => (sel === "#editForm" ? form : new EventTarget()) };
+  Object.assign(edit, { box });
+  openAllocate(ctxOf({}, { store: { ask: async () => ({ amount: uah("5.00"), amount_uah: 5 }) } }), { amount: "5", title: 'Банк <b>"А"' });
+  await tick();
+  if (!String(box.innerHTML).includes("Розкласти: Банк &lt;b&gt;&quot;А&quot;")) bad.push(`вікно «Розкласти»: назва стала розміткою — ${String(box.innerHTML).slice(0, 80)}`);
 }
 
 // --- посилання на наявне ---
