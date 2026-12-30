@@ -151,7 +151,6 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		Days:    []yearDay{},
 	}
 
-	var income, buys []domain.CashEvent
 	byDay := map[string]*yearDay{}
 	for _, e := range sum.Rows {
 		d := byDay[string(e.Date)]
@@ -161,20 +160,15 @@ func buildYear(year int, from, to, today domain.Date, events []engine.FlowEvent,
 		}
 		switch e.Kind {
 		case engine.FlowIncome:
-			income = append(income, domain.CashEvent{Date: e.Date, Amount: e.UAH})
 			d.ReceivedUAH = d.ReceivedUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowPurchase:
-			buys = append(buys, domain.CashEvent{Date: e.Date, Amount: -e.UAH})
 			d.PurchaseUAH = d.PurchaseUAH.Add(state.Minor(e.UAH, money.UAH))
 		case engine.FlowOutside:
 			// День, коли відклав у подушку чи ціль, — теж день із рухом.
 			d.OutsideUAH = d.OutsideUAH.Add(state.Minor(e.UAH, money.UAH))
-			if e.Bought {
-				buys = append(buys, domain.CashEvent{Date: e.Date, Amount: e.UAH})
-			}
 		}
 	}
-	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(income, buys)), money.UAH)
+	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(idleInputs(sum.Rows))), money.UAH)
 	out.Days = heatDays(byDay)
 
 	out.Structure, out.StructureNote = periodStructureOf(snaps, from, "рік", "року")

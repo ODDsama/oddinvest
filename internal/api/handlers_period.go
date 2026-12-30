@@ -178,19 +178,14 @@ type periodResp struct {
 	Decisions     periodDecisions  `json:"decisions"`
 }
 
-// handlePeriod — GET /api/period?month=YYYY-MM.
-//
-// Типово — МИНУЛИЙ календарний місяць, а не поточний: підсумок має сенс
-// для закритого періоду, а незакритий щодня показував би інше число й
-// читався б як «місяць провалюється». Поточний доступний явним ?month —
-// заборони немає, є замовчування.
-// idleInputs — надходження доходу й покупки місяця для «доходу без діла».
+// idleInputs — надходження доходу й покупки проміжку для «доходу без діла»: одне
+// правило на «Місяць» і «Рік».
 //
 // Покупка — лише рядок, що СПИСУЄ гроші. У кошику FlowPurchase лежить і
 // зворотний рух — виручка продажу паперу, гроші розірваного вкладу, — з
 // плюсом; перевернутий у «покупку» зі знаком мінус, він ставав для
 // IdleIncome надходженням, і продаж на 50 000 без нових покупок робив
-// місяць «доходом без діла» на 50 000. Головне зведення продажів туди
+// період «доходом без діла» на 50 000. Головне зведення продажів туди
 // теж не бере (state_builder.go, incomeEvents): це вихід із позиції, а
 // не заробіток.
 //
@@ -225,6 +220,12 @@ func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
 	return income, buys
 }
 
+// handlePeriod — GET /api/period?month=YYYY-MM.
+//
+// Типово — МИНУЛИЙ календарний місяць, а не поточний: підсумок має сенс
+// для закритого періоду, а незакритий щодня показував би інше число й
+// читався б як «місяць провалюється». Поточний доступний явним ?month —
+// заборони немає, є замовчування.
 func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	today := domain.NewDate(time.Now())
@@ -247,8 +248,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	out := periodResp{From: string(from), To: string(to),
 		Money: periodMoneyOf(sum, sum.IncomeUAH, sum.PrincipalUAH, sum.PurchaseUAH, sum.OutsideUAH)}
 
-	income, buys := idleInputs(sum.Rows)
-	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(income, buys)), money.UAH)
+	out.IdleUAH = state.Major(sum.Major(domain.IdleIncome(idleInputs(sum.Rows))), money.UAH)
 
 	snaps, err := s.st.ListSnapshots(ctx, "", to)
 	if err != nil {

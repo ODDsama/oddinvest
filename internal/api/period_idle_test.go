@@ -67,19 +67,24 @@ func TestPeriodIdleCountsReservePurchases(t *testing.T) {
 }
 
 // «Місяць» і «Рік» називають те саме число: купон 1 000, вклад резерву на 700.
+// Проданий того ж місяця сертифікат числа не змінює: це вихід, а не дохід.
 func TestIdleSameInPeriodAndYear(t *testing.T) {
 	srv, st := testServer(t)
 	ctx := context.Background()
-	today := domain.NewDate(time.Now())
-	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: today, Fund: "Тест",
+	month := string(lastClosedMonth(domain.NewDate(time.Now())))[:7]
+	on := func(day string) domain.Date { return domain.Date(month + "-" + day) }
+	if _, err := st.AddFundOp(ctx, domain.FundOp{Date: on("05"), Fund: "Тест",
 		Kind: domain.FundDividend, Amount: 1_000_00, Currency: "UAH"}); err != nil {
 		t.Fatal(err)
 	}
+	// Куплений торік, щоб у цей рік потрапив лише продаж.
+	fundOp(t, st, on("01").AddMonths(-13), domain.FundBuy, 5_000_00)
+	fundOp(t, st, on("20"), domain.FundSell, 2_000_00)
 	if _, err := st.AddTermDeposit(ctx, domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 700_00,
-		RateBP: 1200, OpenDate: today, MaturityDate: today.AddMonths(12), Payout: domain.PayoutEnd, IsReserve: true}); err != nil {
+		RateBP: 1200, OpenDate: on("10"), MaturityDate: on("10").AddMonths(12), Payout: domain.PayoutEnd, IsReserve: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/period?month=" + string(today)[:7], "/api/year?year=" + string(today)[:4]} {
+	for _, path := range []string{"/api/period?month=" + month, "/api/year?year=" + month[:4]} {
 		var got struct {
 			Idle float64 `json:"idle_uah"`
 		}
