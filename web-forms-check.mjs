@@ -420,6 +420,7 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
     ["open-deposit", "", "#/portfolio/all/record/deposit"],
     ["open-deposit", "deposit:12", "#/portfolio/all/record/deposit:12"],
     ["open-deposit", "reserve:UAH:Банк А", "#/portfolio/all/record/deposit:reserve:UAH:Банк А"],
+    ["open-deposit", "reserve", "#/portfolio/all/record/deposit:reserve"],
     ["top-up-deposit", "deposit:12", "#/portfolio/deposit:12/record"],
   ]) same(`задача ${action} ${ref}`, decodeURIComponent(href(action, ref)), want);
 }
@@ -442,6 +443,7 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   same("вклад уже погашено", said("4"), "Банк А 512.50 USD резерв ");
   same("місце резерву", said("reserve:USD:Банк А"), "Банк А 512.50 USD резерв ");
   same("погашене цілі", said("goal:7:UAH:Банк Б"), "Банк Б 900.00 UAH ціль 7 ");
+  same("нова сходинка резерву", said("reserve"), "  UAH резерв ");
   same("погашене вже забрали", said("reserve:UAH:Банк А"), "порожня");
   const html = depositFormHTML(ctx, depositPrefill(ctx, deposits, "3"));
   if (!html.includes("гаситься 1 лютого")) bad.push("новий вклад замість живого: не попереджає, що ще рано");

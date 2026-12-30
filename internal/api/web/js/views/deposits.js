@@ -141,7 +141,8 @@ export const depositName = (d) => `вклад${d.bank ? ` «${d.bank}»` : ""} �
 /** Чим заповнити новий вклад, коли відомо, звідки гроші: установа, валюта, сума
  *  й чиї вони. key — номер вкладу, що гаситься, або погашене, яке вже лежить
  *  готівкою («reserve:UAH:nord», «goal:7:UAH:nord»; так само його називає задача,
- *  state_tasks.go). Такого вже немає — null, тобто порожня форма.
+ *  state_tasks.go); саме «reserve» — нова сходинка резерву, і про неї відомо лише
+ *  це. Такого вже немає — null, тобто порожня форма.
  *
  *  Сума — та, що справді чекає в установі; доки вклад іще живий, це його тіло.
  *  Ставки й строку не підставляємо: у нового вкладу вони свої, а скопійовані
@@ -155,7 +156,7 @@ export function depositPrefill(ctx, deposits, key) {
   const from = d && { whose: d.is_reserve ? "reserve" : `goal:${d.goal_id || ""}`, bank: d.bank, currency: d.principal.currency };
   const id = (r) => `${r.whose}:${r.currency}:${r.bank || ""}`;
   const cash = alive ? null : lying.find((r) => id(r) === (from ? id(from) : key));
-  const src = from || cash;
+  const src = from || cash || (key === "reserve" ? { whose: key, currency: "UAH" } : null);
   if (!src) return null;
   return {
     bank: src.bank || "", is_reserve: src.whose === "reserve", payout: "end",

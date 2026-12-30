@@ -350,12 +350,17 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 		// Меню строків банку застосунок не знає й не вдає, що знає: 5- чи
 		// 7-місячних вкладів більшість не пропонує. Тому названо і потребу,
 		// і наслідок округлення.
+		//
+		// Кнопка — під ту саму форму грошей: сходинка — це вклад резерву, і рух
+		// готівки поклав би гроші саме туди, звідки задача радить їх забрати.
+		action, ref := actFillReserve, ""
 		switch {
 		case r.LiquidTargetUAH.Major() > 0 && r.LiquidUAH.Major()+0.005 < r.LiquidTargetUAH.Major():
 			why += fmt.Sprintf(" Клади ГОТІВКОЮ: доступно миттєво %s із потрібних %s, "+
 				"і вклад на цьому кроці погіршить доступ, а не покращить.",
 				mt.uah(r.LiquidUAH.Major()), mt.uah(r.LiquidTargetUAH.Major()))
 		case r.NextRungMonths > 0:
+			action, ref = actOpenDeposit, "reserve"
 			why += fmt.Sprintf(" Голова добрана, тож це вже сходинка драбини: "+
 				"потрібно ≈%d %s. Якщо банк такого строку не дає, бери довший — "+
 				"тоді ближчий місяць лишиться на готівці, а драбина зсунеться.",
@@ -366,8 +371,9 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			ID: "reserve-fill", Sev: sevNow, Rank: 10, Kind: "reserve",
 			Title:     fmt.Sprintf("Спершу поповнити резерв — %s", mt.uah(r.FillNowUAH.Major())),
 			Why:       why,
-			Action:    actFillReserve,
+			Action:    action,
 			AmountUAH: r.FillNowUAH,
+			Ref:       ref,
 		})
 	}
 

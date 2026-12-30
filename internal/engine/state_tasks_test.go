@@ -72,6 +72,29 @@ func TestBuildTasksReserveBeforeBuy(t *testing.T) {
 	}
 }
 
+// Кнопка — під ту саму форму грошей, яку радить текст. «Клади готівкою» — рух
+// резерву; «це вже сходинка драбини» — вклад резерву. Доти обидві вели до руху, і
+// хто слухався кнопки, клав сходинку готівкою.
+func TestReserveFillActionFollowsAdvice(t *testing.T) {
+	for _, c := range []struct {
+		name, action, ref, says string
+		reserve                 state.Reserve
+	}{
+		{"голова не добрана", actFillReserve, "", "Клади ГОТІВКОЮ",
+			state.Reserve{LiquidUAH: state.Major(1_000, money.UAH), LiquidTargetUAH: state.Major(5_000, money.UAH)}},
+		{"голова добрана", actOpenDeposit, "reserve", "сходинка драбини",
+			state.Reserve{LiquidUAH: state.Major(5_000, money.UAH), LiquidTargetUAH: state.Major(5_000, money.UAH), NextRungMonths: 5}},
+		{"драбину не задано", actFillReserve, "", "Стеля", state.Reserve{}},
+	} {
+		r := c.reserve
+		r.FillNowUAH, r.GapUAH = state.Major(3_000, money.UAH), state.Major(20_000, money.UAH)
+		got := buildTasks(&state.Doc{NominalUAHEq: state.Major(50_000, money.UAH), Reserve: &r}, nil, &sources{}, "2026-08-19")
+		if len(got) != 1 || got[0].Action != c.action || got[0].Ref != c.ref || !strings.Contains(got[0].Why, c.says) {
+			t.Errorf("%s: чекали %q із ref %q і «%s», маємо %+v", c.name, c.action, c.ref, c.says, got)
+		}
+	}
+}
+
 // «Дохід чекає» лише тоді, коли невкладених виплат досить на ЦІЛИЙ квиток
 // найкращої поради. Менше — задачі немає взагалі: без рахунку застосунок
 // не знає, скільки в людини лежить, і «бракує N» було б вигадкою.
