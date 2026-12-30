@@ -401,6 +401,24 @@ class Select {
   same("гроші, забутий вклад портфеля", forgotten(`${YEAR - 1}-06-01`, false), "нові");
   if (!add.hint.hidden) bad.push("гроші, забутий вклад портфеля: підказка про резерв зайва");
 }
+{
+  // Форму відкрили з погашеного резерву й змінили саму установу: гроші ті самі.
+  const ctx = ctxOf({}, { summary: { reserve: { repaid: [{ bank: "Банк А", currency: "UAH", amount: 1234, since: `${YEAR}-03-10` }],
+    holdings: [{ bank: "Банк А", currency: "UAH", amount: 1234 }, { bank: "Банк А", place: "сейф", currency: "UAH", amount: 50 }] } } });
+  const sel = new Select(), at = { cur: "UAH", bank: "Банк А", to: "reserve" };
+  sel.innerHTML = '<option value="">нові</option>';
+  const form = Object.assign(new EventTarget(), { elements: { from_reserve: sel }, after() {} });
+  const now = (values) => { Object.assign(at, values); form.dispatchEvent(new Event("input")); return sel.text; };
+  wireReserveCash(ctx, form, () => at);
+  same("гроші, форма з погашеного", sel.text, "спершу 1 234,00 ₴ погашеного тут, решта нові");
+  same("гроші, форма з погашеного, інша установа", now({ bank: "Банк Б" }), "з резерву: Банк А · 1 234,00 ₴");
+  same("гроші, форма з погашеного, установу повернули", now({ bank: "Банк А" }), "спершу 1 234,00 ₴ погашеного тут, решта нові");
+  same("гроші, форма з погашеного, вклад уже не резерву", now({ bank: "Банк Б", to: "" }), "нові");
+  now({ to: "reserve" });
+  sel.value = "";
+  form.dispatchEvent(Object.defineProperty(new Event("input"), "target", { value: sel }));
+  same("гроші, форма з погашеного, а вибрано нові", now({ bank: "Банк В" }), "нові");
+}
 if (!reserveDeleteQuestion({ spent_on: "на вклад" }, "").includes("спершу візьме гроші погашеного")) {
   bad.push("зняття: питання обіцяє «нові гроші» й запису резерву, який спершу візьме погашене");
 }

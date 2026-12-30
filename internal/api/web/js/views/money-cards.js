@@ -324,7 +324,11 @@ export const reserveCashField = () => selectOf("from_reserve", "Гроші", [["
  *
  *  Погашене, що лежить у цій установі, запис резерву чи цілі бере першим і без
  *  вибору (engine/earmark_pool.go). Назвати його «нові» означало б сховати, що
- *  резерв від такого запису не побільшає. */
+ *  резерв від такого запису не побільшає.
+ *
+ *  Форма, відкрита вже з такого місця (задача «перевклади»), — про ті самі гроші, і
+ *  коли змінити саму установу, теж: резерв подвоювався мовчки, бо поле ставало на
+ *  «нові». Тепер воно саме стає на те місце, доки людина не вибрала інакше. */
 export function wireReserveCash(ctx, form, at) {
   const sel = form && form.elements.from_reserve;
   if (!sel) return;
@@ -333,7 +337,8 @@ export function wireReserveCash(ctx, form, at) {
   form.after(hint);
   // Вибір людини. Місце, що зникло разом із валютою чи через курс, повернеться —
   // і вибір разом із ним.
-  let picked = "";
+  let picked = null;
+  let opened = null; // установа, з грошима якої форму відкрили
   const sync = (e) => {
     if (e && e.target === sel) picked = sel.value;
     const { cur, bank, to, date, rated, until } = at(form);
@@ -347,6 +352,7 @@ export function wireReserveCash(ctx, form, at) {
     const here = repaid.find((r) => r.currency === cur && (r.bank || "") === where);
     // Скільки з цього лежало на дату запису, сервер не каже, тож і суми немає.
     const early = here && date && date < here.since;
+    if (!e && here && to === "reserve") opened = where;
     const back = to === "reserve" && where && until && until < today() && !spots.some((h) => h.bank === where && !h.place);
     if (back) spots.push({ bank: where, back });
     sel.innerHTML = [["", early ? "нові, крім погашеного, що вже лежало тут того дня"
@@ -354,7 +360,11 @@ export function wireReserveCash(ctx, form, at) {
       ...spots.map((h) => [JSON.stringify({ bank: h.bank, place: h.place }),
         `з резерву: ${spotName(h)} · ${h.back ? "вклад їх уже повернув" : fmtCur(h.amount, cur)}`])]
       .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
-    sel.value = picked;
+    // Перед місцями в списку стоїть «нові», тож місце — на одиницю далі.
+    const from = to === "reserve" && opened !== null && opened !== where
+      && spots.findIndex((h) => (h.bank || "") === opened && !h.place) + 1;
+    if (picked === null && from) sel.selectedIndex = from;
+    else sel.value = picked || "";
     if (sel.selectedIndex < 0) sel.value = "";
     sel.parentElement.hidden = !spots.length && !here;
     const say = [];
