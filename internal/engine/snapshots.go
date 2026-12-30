@@ -135,11 +135,9 @@ func (e *Engine) standByDay(ctx context.Context, src *sources, snaps []SnapshotR
 				e.log.Warn("жива точка кривої не зібралась", "err", err)
 			}
 		}
-		on := func(kind string) Stand { return standOn(src, byKind[kind], day, day) }
-		bonds, deposits := on("bond"), on("deposit")
-		row.Stand = newDayStand(bonds.Capital(), on("fund").Capital(), on("npf").Capital(),
-			deposits.Capital(), on("reserve").Capital(), on("goal").Capital())
-		if owed, ok := debtOf(row.Snapshot, bonds.Accrued+deposits.Accrued); ok {
+		on := func(kind string) int64 { return standOn(src, byKind[kind], day, day).Capital() }
+		row.Stand = newDayStand(on("bond"), on("fund"), on("npf"), on("deposit"), on("reserve"), on("goal"))
+		if owed, ok := debtOf(row.Snapshot); ok {
 			row.Stand.NetWorth = row.Stand.Capital.Sub(state.Minor(owed, money.UAH))
 		}
 		rows = append(rows, row)
@@ -165,16 +163,15 @@ func dayStandOf(today domain.Date, doc *state.Doc) *DayStand {
 // чистий капітал: той стоїть за тодішніми записами, а смуги під ним — за нинішніми, і
 // дописана заднім числом купівля читалась би боргом.
 //
-// accrued — накопичене з журналів: у знімках, старших за 0063, його не записано, хоч у
-// чистому капіталі воно вже було. false — тоді боргів не рахували.
-func debtOf(sn *store.Snapshot, accrued int64) (int64, bool) {
+// Накопиченого (−1) немає у знімках, старших за 0063, і в їхньому чистому капіталі його
+// теж не було: облігації тоді важили номіналом. Додане сюди воно стало б боргом.
+//
+// false — боргів того дня не рахували.
+func debtOf(sn *store.Snapshot) (int64, bool) {
 	if sn == nil || sn.NetWorthUAH == 0 {
 		return 0, false
 	}
-	if sn.AccruedUAH >= 0 {
-		accrued = sn.AccruedUAH
-	}
-	return sn.NominalUAHEq + accrued + sn.FundsUAH + sn.DepositsUAH + sn.NPFUAH +
+	return sn.NominalUAHEq + max(0, sn.AccruedUAH) + sn.FundsUAH + sn.DepositsUAH + sn.NPFUAH +
 		sn.ReserveUAH + sn.GoalsUAH - sn.NetWorthUAH, true
 }
 

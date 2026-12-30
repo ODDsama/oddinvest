@@ -139,6 +139,11 @@ func TestGrowthDebtComesFromSnapshot(t *testing.T) {
 	srv, st := testServer(t)
 	today := domain.NewDate(time.Now())
 	fundOp(t, st, today.AddDays(-6), domain.FundBuy, 10_000_00)
+	// Щодня наростають відсотки: у капіталі вони є, а боргом не стають.
+	if _, err := st.AddTermDeposit(t.Context(), domain.Deposit{Bank: "ПРУТ", Currency: money.UAH, Principal: 100_000_00,
+		RateBP: 1500, OpenDate: today.AddDays(-6), MaturityDate: today.AddDays(90), Payout: domain.PayoutEnd, TaxBP: 2300}); err != nil {
+		t.Fatal(err)
+	}
 	for _, sn := range []store.Snapshot{
 		{Date: today.AddDays(-8), InvestedUAH: 1_000_00},
 		// Купівлі ще не занесено, боргів тоді не рахували.
@@ -146,7 +151,7 @@ func TestGrowthDebtComesFromSnapshot(t *testing.T) {
 		// Борг 3 000: із занесеною купівлею, без неї і до появи колонки купона.
 		{Date: today.AddDays(-4), FundsUAH: 10_000_00, NetWorthUAH: 7_000_00},
 		{Date: today.AddDays(-3), FundsUAH: 4_000_00, NetWorthUAH: 1_000_00},
-		{Date: today.AddDays(-2), FundsUAH: 10_000_00, NetWorthUAH: 7_000_00, AccruedUAH: -1},
+		{Date: today.AddDays(-2), FundsUAH: 10_000_00, DepositsUAH: 100_000_00, NetWorthUAH: 107_000_00, AccruedUAH: -1},
 	} {
 		if err := st.SaveSnapshot(t.Context(), sn); err != nil {
 			t.Fatal(err)
@@ -157,10 +162,16 @@ func TestGrowthDebtComesFromSnapshot(t *testing.T) {
 	if len(days) != 9 || days[0].Invested == nil || *days[0].Invested != 1_000 {
 		t.Fatalf("чекали 9 днів від найдавнішого знімка: %+v", days)
 	}
-	for i, want := range []float64{0, 0, 0, 0, 7_000, 7_000, 7_000, 0} {
-		got := days[i].Stand.NetWorth
-		if (got != nil) != (want != 0) || got != nil && *got != want {
-			t.Errorf("%s: чистими %v, чекали %.0f", days[i].Date, got, want)
+	for i, owed := range []float64{0, 0, 0, 0, 3_000, 3_000, 3_000, 0} {
+		s, got := days[i].Stand, 0.0
+		if s.NetWorth != nil {
+			got = s.Capital - *s.NetWorth
 		}
+		if (s.NetWorth != nil) != (owed != 0) || !near(got, owed, 0.005) {
+			t.Errorf("%s: борг %.2f, чекали %.0f", days[i].Date, got, owed)
+		}
+	}
+	if d := days[6].Stand; d.Deposits <= 100_000 {
+		t.Errorf("%s: вклади %.2f — відсотків немає, тест нічого не перевіряє", days[6].Date, d.Deposits)
 	}
 }
