@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,9 +46,22 @@ func (s *Server) handlePaymentStatus(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-	} else if err := s.st.SetPaymentStatus(r.Context(), req.ISIN, d, req.Status); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
+	} else {
+		// Виплати вже немає (папір продано чи видалено деінде) — позначка лягла б
+		// у порожнечу під «Позначено отриманим».
+		pays, _, err := s.Calendar(r.Context(), d, domain.NewDate(time.Now()))
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !slices.ContainsFunc(pays, func(p domain.CashflowItem) bool { return p.ISIN == req.ISIN && p.Date == d }) {
+			writeStoreErr(w, fmt.Errorf("виплата: %w", store.ErrNotFound), http.StatusBadRequest)
+			return
+		}
+		if err := s.st.SetPaymentStatus(r.Context(), req.ISIN, d, req.Status); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

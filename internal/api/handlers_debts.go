@@ -28,6 +28,7 @@ import (
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 type debtReq struct {
@@ -284,7 +285,7 @@ func (s *Server) checkDebtParent(r *http.Request, d domain.Debt) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("картки %d немає", d.CardID)
+	return fmt.Errorf("картка: %w", store.ErrNotFound)
 }
 
 func (s *Server) handleAddDebt(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +300,7 @@ func (s *Server) handleAddDebt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.checkDebtParent(r, d); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	id, err := s.st.AddDebt(r.Context(), d)
@@ -343,7 +344,7 @@ func (s *Server) handleUpdateDebt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.checkDebtParent(r, d); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := s.st.UpdateDebt(r.Context(), d); err != nil {
@@ -500,7 +501,7 @@ func (s *Server) debtByID(r *http.Request, id int64) (domain.Debt, error) {
 			return d, nil
 		}
 	}
-	return domain.Debt{}, fmt.Errorf("боргу %d немає", id)
+	return domain.Debt{}, fmt.Errorf("борг: %w", store.ErrNotFound)
 }
 
 // debtChild читає id боргу з тіла запиту ще до розбору сум: валюта суми
@@ -526,7 +527,7 @@ func (s *Server) handleAddDebtOp(w http.ResponseWriter, r *http.Request) {
 	}
 	debt, err := s.debtByID(r, id)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	op, err := debtOpFromReq(req, debt)
@@ -560,7 +561,7 @@ func (s *Server) handleUpdateDebtOp(w http.ResponseWriter, r *http.Request) {
 	}
 	debt, err := s.debtByID(r, debtID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	op, err := debtOpFromReq(req, debt)
@@ -688,7 +689,7 @@ func (s *Server) handleAddDebtMark(w http.ResponseWriter, r *http.Request) {
 	}
 	debt, err := s.debtByID(r, id)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	m, err := debtMarkFromReq(req, debt.Currency)
@@ -722,7 +723,7 @@ func (s *Server) handleUpdateDebtMark(w http.ResponseWriter, r *http.Request) {
 	}
 	debt, err := s.debtByID(r, debtID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	m, err := debtMarkFromReq(req, debt.Currency)

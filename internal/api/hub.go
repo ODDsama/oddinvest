@@ -281,7 +281,7 @@ func (h *Hub) handleRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == nil {
-		writeErr(w, http.StatusNotFound, errors.New("портфеля немає"))
+		writeErr(w, http.StatusNotFound, fmt.Errorf("портфель: %w", store.ErrNotFound))
 		return
 	}
 	if err := h.root.RenamePortfolio(r.Context(), p.ID, in.Name); err != nil {
@@ -311,7 +311,7 @@ func (h *Hub) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == nil {
-		writeErr(w, http.StatusNotFound, errors.New("портфеля немає"))
+		writeErr(w, http.StatusNotFound, fmt.Errorf("портфель: %w", store.ErrNotFound))
 		return
 	}
 	h.mu.Lock()

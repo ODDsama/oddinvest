@@ -45,6 +45,31 @@ const (
 func guardServer(t *testing.T) (*httptest.Server, *store.Store) {
 	t.Helper()
 	srv, st := testServer(t)
+	guardDirectory(t, st)
+	for _, r := range [][2]string{
+		{"lots", `{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":"@-60","channel":"nord"}`},
+		{"sales", `{"lot_id":1,"qty":2,"clean_per_bond":"990","sale_date":"@-20"}`},
+		{"term-deposits", `{"bank":"банк","principal":"1000","rate_pct":"15","open_date":"@-60","maturity_date":"@300"}`},
+		{"term-deposits/1/topups", `{"date":"@-30","amount":"100"}`},
+		{"reserve", `{"date":"@-60","amount":"5000"}`},
+		{"goals", `{"name":"Авто","amount":"20000"}`},
+		{"goal-ops", `{"goal_id":"1","date":"@-60","amount":"1000"}`},
+		{"npf-accounts", `{"name":"НПФ"}`},
+		{"npf", `{"npf_id":1,"date":"@-60","amount":"250","units":"100"}`},
+		{"npf-nav", `{"npf_id":1,"points":[{"date":"@-50","nav":"2.5"}]}`},
+		{"funds", `{"date":"@-60","fund":"Фонд","kind":"buy","qty":100,"amount":"1000","broker":"nord"}`},
+		{"fund-prices", `{"fund_id":1,"points":[{"date":"@-50","price":"10"}]}`},
+	} {
+		if resp, b := do(t, "POST", srv.URL+"/api/"+r[0], guardBody(r[1])); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("фікстура %s: %d %s", r[0], resp.StatusCode, b)
+		}
+	}
+	return srv, st
+}
+
+// guardDirectory — папери з довідника НБУ й курс долара.
+func guardDirectory(t *testing.T, st *store.Store) {
+	t.Helper()
 	ctx := context.Background()
 	today := domain.NewDate(time.Now())
 	sec := func(isin, cur string, mat domain.Date) nbu.Security {
@@ -65,25 +90,6 @@ func guardServer(t *testing.T) (*httptest.Server, *store.Store) {
 	if err := st.SaveRate(ctx, money.USD, 400_000, today.AddDays(-90)); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range [][2]string{
-		{"lots", `{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":"@-60","channel":"nord"}`},
-		{"sales", `{"lot_id":1,"qty":2,"clean_per_bond":"990","sale_date":"@-20"}`},
-		{"term-deposits", `{"bank":"банк","principal":"1000","rate_pct":"15","open_date":"@-60","maturity_date":"@300"}`},
-		{"term-deposits/1/topups", `{"date":"@-30","amount":"100"}`},
-		{"reserve", `{"date":"@-60","amount":"5000"}`},
-		{"goals", `{"name":"Авто","amount":"20000"}`},
-		{"goal-ops", `{"goal_id":"1","date":"@-60","amount":"1000"}`},
-		{"npf-accounts", `{"name":"НПФ"}`},
-		{"npf", `{"npf_id":1,"date":"@-60","amount":"250","units":"100"}`},
-		{"npf-nav", `{"npf_id":1,"points":[{"date":"@-50","nav":"2.5"}]}`},
-		{"funds", `{"date":"@-60","fund":"Фонд","kind":"buy","qty":100,"amount":"1000","broker":"nord"}`},
-		{"fund-prices", `{"fund_id":1,"points":[{"date":"@-50","price":"10"}]}`},
-	} {
-		if resp, b := do(t, "POST", srv.URL+"/api/"+r[0], guardBody(r[1])); resp.StatusCode != http.StatusCreated {
-			t.Fatalf("фікстура %s: %d %s", r[0], resp.StatusCode, b)
-		}
-	}
-	return srv, st
 }
 
 type guardCase struct{ name, method, path, body string }

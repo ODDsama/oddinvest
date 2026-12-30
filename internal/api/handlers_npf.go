@@ -26,9 +26,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	money "github.com/Rhymond/go-money"
@@ -321,7 +321,7 @@ func (s *Server) npfCurrency(r *http.Request, npfID int64) (string, error) {
 			return a.Currency, nil
 		}
 	}
-	return "", errors.New("пенсійного рахунку не знайдено")
+	return "", fmt.Errorf("пенсійний рахунок: %w", store.ErrNotFound)
 }
 
 func (s *Server) handleNPFOps(w http.ResponseWriter, r *http.Request) {
@@ -375,7 +375,7 @@ func (s *Server) handleAddNPFOp(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := s.npfCurrency(r, req.NPFID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	op, err := npfOpFromReq(req, cur)
@@ -416,9 +416,19 @@ func (s *Server) handleUpdateNPFOp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	// До askNav: про внесок, якого вже немає, перепитувати нема чого.
+	ops, err := s.st.ListNPFOps(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !slices.ContainsFunc(ops, func(o domain.NPFOp) bool { return o.ID == id }) {
+		writeStoreErr(w, fmt.Errorf("внесок: %w", store.ErrNotFound), http.StatusBadRequest)
+		return
+	}
 	cur, err := s.npfCurrency(r, req.NPFID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	op, err := npfOpFromReq(req, cur)
@@ -510,7 +520,7 @@ func (s *Server) handleAddNPFNav(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := s.st.AddNPFNavPoints(r.Context(), req.NPFID, pts)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]int{"added": n})

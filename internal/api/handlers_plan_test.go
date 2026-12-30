@@ -641,6 +641,9 @@ func TestPlanFlowMonthlyIgnoresClosedFlows(t *testing.T) {
 // рахунок і мала б право думати, що вибір записався.
 func TestPlanFlowDestOnlyForExpense(t *testing.T) {
 	srv, _ := testServer(t)
+	if resp, body := do(t, "POST", srv.URL+"/api/npf-accounts", `{"name":"НПФ"}`); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("рахунок: %d %s", resp.StatusCode, body)
+	}
 
 	// Підпис випадайки замість значення (0077): такий потік не рахувався ніде.
 	if resp, body := do(t, "POST", srv.URL+"/api/plan/flows",

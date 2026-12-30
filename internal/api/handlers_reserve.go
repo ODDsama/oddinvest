@@ -268,7 +268,7 @@ func (s *Server) handleAddReserveOp(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.st.AddReserveOp(r.Context(), op)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err, http.StatusInternalServerError)
 		return
 	}
 	if wantLoan {
@@ -303,7 +303,7 @@ func (s *Server) handleUpdateReserveOp(w http.ResponseWriter, r *http.Request) {
 	}
 	op.ID = id
 	if err := s.ownReserveOp(r.Context(), id); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := s.askReserve(r, op); err != nil {
@@ -324,8 +324,11 @@ func (s *Server) ownReserveOp(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(ops, func(op store.ReserveOp) bool { return op.ID == id && op.Spends() })
+	i := slices.IndexFunc(ops, func(op store.ReserveOp) bool { return op.ID == id })
 	if i < 0 {
+		return fmt.Errorf("рух резерву: %w", store.ErrNotFound)
+	}
+	if !ops[i].Spends() {
 		return nil
 	}
 	on, err := s.spentOn(ctx, ops[i:i+1])
@@ -526,14 +529,12 @@ func (s *Server) handleAddReserveLoan(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	var found bool
-	for _, op := range ops {
-		if op.ID == req.OpID {
-			found = op.Amount < 0 && !op.Spends()
-			break
-		}
+	i := slices.IndexFunc(ops, func(op store.ReserveOp) bool { return op.ID == req.OpID })
+	if i < 0 {
+		writeStoreErr(w, fmt.Errorf("рух резерву: %w", store.ErrNotFound), http.StatusBadRequest)
+		return
 	}
-	if !found {
+	if ops[i].Amount >= 0 || ops[i].Spends() {
 		writeErr(w, http.StatusBadRequest, errors.New("позикою може стати лише зняття з резерву, і не те, що пішло на купівлю"))
 		return
 	}

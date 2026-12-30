@@ -247,9 +247,7 @@ func (s *Server) handleAddGoalOp(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.st.AddGoalOp(r.Context(), op)
 	if err != nil {
-		// Ціль, якої немає, — помилка запиту, а не збій: про це каже FK, і
-		// 400 із його текстом чесніше за 500.
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if op.Amount > 0 {
@@ -300,7 +298,7 @@ func (s *Server) handleUpdateGoalOp(w http.ResponseWriter, r *http.Request) {
 	}
 	op.ID = id
 	if err := s.askGoal(r, op); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := s.st.UpdateGoalOp(r.Context(), op); err != nil {

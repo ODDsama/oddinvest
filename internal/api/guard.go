@@ -203,10 +203,12 @@ func (s *Server) askGoal(r *http.Request, op store.GoalOp) error {
 		if err != nil {
 			return err
 		}
-		for _, o := range ops {
-			if o.ID == op.ID && o.GoalID == op.GoalID {
-				delta -= uah(o)
-			}
+		i := slices.IndexFunc(ops, func(o store.GoalOp) bool { return o.ID == op.ID })
+		if i < 0 {
+			return fmt.Errorf("рух цілі: %w", store.ErrNotFound)
+		}
+		if ops[i].GoalID == op.GoalID {
+			delta -= uah(ops[i])
 		}
 	}
 	if delta >= 0 {

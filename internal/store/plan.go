@@ -138,7 +138,19 @@ func journalPlanFlow(ctx context.Context, tx *sql.Tx, pid int64, at time.Time, o
 	return err
 }
 
+// flowDest — рахунок, куди йде внесок, є в цьому портфелі. Внесок у нікуди
+// випадає і з витрат, і з внесків: мовчки не рахується ніде.
+func (s *Store) flowDest(ctx context.Context, f PlanFlow) error {
+	if id, ok := domain.ParseNPFPlanDest(f.Dest); ok {
+		return s.ownsRow(ctx, "npf_accounts", id)
+	}
+	return nil
+}
+
 func (s *Store) AddPlanFlow(ctx context.Context, f PlanFlow) (int64, error) {
+	if err := s.flowDest(ctx, f); err != nil {
+		return 0, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -166,6 +178,9 @@ func (s *Store) AddPlanFlow(ctx context.Context, f PlanFlow) (int64, error) {
 
 // UpdatePlanFlow переписує потік, зберігаючи id.
 func (s *Store) UpdatePlanFlow(ctx context.Context, f PlanFlow) error {
+	if err := s.flowDest(ctx, f); err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -208,7 +223,7 @@ func (s *Store) DeletePlanFlow(ctx context.Context, id int64) error {
 		Scan(&f.ID, &f.Name, &f.Kind, &f.Amount, &f.Currency, &f.Cadence,
 			&from, &until, &f.GrowthBP, &f.InvestBP, &f.Dest, &f.Uses, &f.Note)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("плановий потік %w", ErrNotFound)
+		return fmt.Errorf("плановий потік: %w", ErrNotFound)
 	}
 	if err != nil {
 		return err

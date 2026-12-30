@@ -132,6 +132,12 @@ func (s *Store) ownsRow(ctx context.Context, table string, id int64) error {
 	return s.ownsRowIn(ctx, s.db, table, id)
 }
 
+// rowNames — як запис таблиці зветься в помилці: «goals 5» людині не каже нічого.
+var rowNames = map[string]string{
+	"debts": "борг", "goals": "ціль", "npf_accounts": "пенсійний рахунок",
+	"reserve_loans": "позика з резерву", "term_deposits": "вклад",
+}
+
 func (s *Store) ownsRowIn(ctx context.Context, q querier, table string, id int64) error {
 	var n int
 	if err := q.QueryRowContext(ctx,
@@ -139,7 +145,7 @@ func (s *Store) ownsRowIn(ctx context.Context, q querier, table string, id int64
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%s %d %w", table, id, ErrNotFound)
+		return fmt.Errorf("%s: %w", rowNames[table], ErrNotFound)
 	}
 	return nil
 }
@@ -325,12 +331,12 @@ func (s *Store) saleFits(ctx context.Context, sl domain.Sale, exclude int64) (st
 	}
 	var lotQty int64
 	var lotCur string
-	// Чужий лот читається як «не існує»: інакше продаж у портфелі Б міг би
+	// Чужий лот читається як ErrNotFound: інакше продаж у портфелі Б міг би
 	// займати кількість лота з портфеля А.
 	err := s.db.QueryRowContext(ctx, `SELECT qty, currency FROM lots WHERE id=? AND portfolio_id=?`,
 		sl.LotID, s.pid).Scan(&lotQty, &lotCur)
 	if err == sql.ErrNoRows {
-		return "", fmt.Errorf("лот %d не існує", sl.LotID)
+		return "", fmt.Errorf("лот: %w", ErrNotFound)
 	}
 	if err != nil {
 		return "", err
@@ -519,7 +525,11 @@ func (s *Store) DeleteReserveOp(ctx context.Context, id int64) error {
 		s.pid, id, s.pid); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM reserve_ops WHERE id=? AND portfolio_id=?`, id, s.pid); err != nil {
+	res, err := tx.ExecContext(ctx, `DELETE FROM reserve_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res, "рух резерву"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1344,7 +1354,7 @@ func (s *Store) DeleteFundOp(ctx context.Context, id int64) error {
 	if err := tx.QueryRowContext(ctx,
 		`SELECT pair_id FROM fund_ops WHERE id=? AND portfolio_id=?`, id, s.pid).Scan(&pair); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return fmt.Errorf("операція фонду: %w", ErrNotFound)
 		}
 		return err
 	}
@@ -1494,13 +1504,24 @@ func (s *Store) UpdateTermDeposit(ctx context.Context, d domain.Deposit) error {
 }
 
 func (s *Store) DeleteTermDeposit(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // після Commit — no-op
 	// Спершу поповнення: FK на term_deposits, а каскаду в схемі немає.
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM deposit_topups WHERE deposit_id=? AND portfolio_id=?`, id, s.pid); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM term_deposits WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := tx.ExecContext(ctx, `DELETE FROM term_deposits WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res, "вклад"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListTermDeposits(ctx context.Context) ([]domain.Deposit, error) {
@@ -1583,12 +1604,13 @@ func (s *Store) AddDepositTopupFrom(ctx context.Context, t domain.DepositTopup, 
 func (s *Store) UpdateDepositTopup(ctx context.Context, t domain.DepositTopup) error {
 	return s.updateSpending(ctx, "поповнення вкладу", `UPDATE reserve_ops SET date=?, amount=? WHERE topup_id=? AND portfolio_id=?`,
 		[]any{string(t.Date), -t.Amount, t.ID, s.pid},
-		`UPDATE deposit_topups SET date=?, amount=? WHERE id=? AND portfolio_id=?`,
-		string(t.Date), t.Amount, t.ID, s.pid)
+		`UPDATE deposit_topups SET date=?, amount=? WHERE id=? AND deposit_id=? AND portfolio_id=?`,
+		string(t.Date), t.Amount, t.ID, t.DepositID, s.pid)
 }
 
-func (s *Store) DeleteDepositTopup(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM deposit_topups WHERE id=? AND portfolio_id=?`, id, s.pid)
+func (s *Store) DeleteDepositTopup(ctx context.Context, depositID, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM deposit_topups WHERE id=? AND deposit_id=? AND portfolio_id=?`,
+		id, depositID, s.pid)
 	if err != nil {
 		return err
 	}

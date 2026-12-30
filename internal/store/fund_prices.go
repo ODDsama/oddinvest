@@ -83,6 +83,13 @@ func (s *Store) AddFundPricePoints(ctx context.Context, fundID int64, pts []doma
 		return 0, err
 	}
 	defer tx.Rollback() //nolint:errcheck // Commit нижче; тут відкат уже некерований.
+	var known int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM funds WHERE id=?`, fundID).Scan(&known); err != nil {
+		return 0, err
+	}
+	if known == 0 {
+		return 0, fmt.Errorf("фонд: %w", ErrNotFound)
+	}
 	for i, p := range pts {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fund_prices (fund_id, date, price_e4)
 			VALUES (?,?,?) ON CONFLICT(fund_id, date) DO UPDATE SET price_e4=excluded.price_e4`,

@@ -4,10 +4,13 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/store"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -68,11 +71,11 @@ func (s *Server) saleFromReq(r *http.Request, req saleReq, id int64) (domain.Sal
 		if err != nil {
 			return out, err
 		}
-		for _, sl := range sales {
-			if sl.ID == id {
-				ask = ask.except(bondPriceDoubts(b, sl.CleanPerBond))
-			}
+		i := slices.IndexFunc(sales, func(sl domain.Sale) bool { return sl.ID == id })
+		if i < 0 {
+			return out, fmt.Errorf("продаж: %w", store.ErrNotFound)
 		}
+		ask = ask.except(bondPriceDoubts(b, sales[i].CleanPerBond))
 	}
 	rate, err := s.rateDoubts(ctx, clean.Currency().Code, req.Rate, sd)
 	if err != nil {
@@ -90,7 +93,7 @@ func (s *Server) handleAddSale(w http.ResponseWriter, r *http.Request) {
 	}
 	sale, err := s.saleFromReq(r, req, 0)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	id, err := s.st.AddSale(r.Context(), sale)
@@ -122,7 +125,7 @@ func (s *Server) handleUpdateSale(w http.ResponseWriter, r *http.Request) {
 	}
 	sale, err := s.saleFromReq(r, req, id)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := s.st.UpdateSale(r.Context(), sale); err != nil {

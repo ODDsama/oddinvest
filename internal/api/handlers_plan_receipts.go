@@ -71,7 +71,7 @@ func planReceiptFromReq(req planReceiptReq, flows map[int64]store.PlanFlow, toda
 	if req.FlowID != 0 {
 		flow, ok := flows[req.FlowID]
 		if !ok {
-			return out, fmt.Errorf("джерело доходу %d %w", req.FlowID, store.ErrNotFound)
+			return out, fmt.Errorf("джерело доходу: %w", store.ErrNotFound)
 		}
 		if flow.Kind != "income" {
 			return out, errors.New("відмічати можна лише надходження, а не витрати")

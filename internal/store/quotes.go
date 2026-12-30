@@ -140,14 +140,7 @@ func (s *Store) DeleteManualQuote(ctx context.Context, isin, source string, date
 	if err != nil {
 		return err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return fmt.Errorf("ручна ціна %s/%s на %s %w", isin, source, date, ErrNotFound)
-	}
-	return nil
+	return affectedOne(res, "ручна ціна")
 }
 
 // LatestQuotes — НАЙСВІЖІША ціна кожного продавця по кожному з названих

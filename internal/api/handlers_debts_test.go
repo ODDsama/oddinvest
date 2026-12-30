@@ -178,9 +178,6 @@ func TestDebtOpsAPIDirectionIsKind(t *testing.T) {
 		{"без боргу",
 			`{"kind":"payment","amount":"100"}`,
 			"до якого боргу"},
-		{"борг, якого немає",
-			`{"debt_id":"999","kind":"payment","amount":"100"}`,
-			"немає"},
 	} {
 		resp, out := do(t, "POST", srv.URL+"/api/debt-ops", c.body)
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(out, c.want) {

@@ -420,7 +420,7 @@ func (e *Engine) ReceiptTerms(ctx context.Context, ref string, now time.Time) (R
 	}
 	at := slices.IndexFunc(src.planReceipts, func(rc store.PlanReceipt) bool { return rc.ID == id })
 	if at < 0 {
-		return none, fmt.Errorf("відмітка надходження %d %w", id, store.ErrNotFound)
+		return none, fmt.Errorf("відмітка надходження: %w", store.ErrNotFound)
 	}
 	rc := src.planReceipts[at]
 	// Місяць — самої відмітки: чеклист гортається назад, і жовтневу зарплату
@@ -458,7 +458,7 @@ func (e *Engine) ReceiptTerms(ctx context.Context, ref string, now time.Time) (R
 			return ReceiptTerms{f.Uses, f.InvestBP, keep}, nil
 		}
 	}
-	return none, fmt.Errorf("джерело доходу %d %w", rc.FlowID, store.ErrNotFound)
+	return none, fmt.Errorf("джерело доходу: %w", store.ErrNotFound)
 }
 
 // receiptKeep — яка частина надходження лишається після витрат його місяця.

@@ -83,7 +83,7 @@ func (s *Server) handleAddFundPrices(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := s.st.AddFundPricePoints(r.Context(), req.FundID, pts)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeStoreErr(w, err, http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]int{"added": n})

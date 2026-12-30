@@ -412,12 +412,17 @@ func (s *Server) handleUpdateDepositTopup(w http.ResponseWriter, r *http.Request
 
 // handleDeleteDepositTopup — DELETE /api/term-deposits/{id}/topups/{topupId}.
 func (s *Server) handleDeleteDepositTopup(w http.ResponseWriter, r *http.Request) {
+	depID, err := pathID(r)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	tid, err := strconv.ParseInt(r.PathValue("topupId"), 10, 64)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.st.DeleteDepositTopup(r.Context(), tid); err != nil {
+	if err := s.st.DeleteDepositTopup(r.Context(), depID, tid); err != nil {
 		writeStoreErr(w, err, http.StatusInternalServerError)
 		return
 	}
@@ -449,7 +454,7 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 	snap := s.TakeDecisionSnapshot(r.Context(), now, store.BuyDeposit, d.Bank)
 	id, err := s.st.AddTermDepositFrom(r.Context(), d, from)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.SaveDecision(r.Context(), snap, now, store.BuyDeposit, d.Bank,

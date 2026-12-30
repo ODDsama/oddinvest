@@ -189,7 +189,7 @@ func (s *Store) npfFundOfIn(ctx context.Context, q querier, accountID int64) (in
 	err := q.QueryRowContext(ctx,
 		`SELECT fund_id FROM npf_accounts WHERE id=? AND portfolio_id=?`, accountID, s.pid).Scan(&fundID)
 	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("пенсійний рахунок %d %w", accountID, ErrNotFound)
+		return 0, fmt.Errorf("пенсійний рахунок: %w", ErrNotFound)
 	}
 	return fundID, err
 }
@@ -338,7 +338,11 @@ func (s *Store) DeleteNPFAccount(ctx context.Context, id int64) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM npf_ops WHERE npf_id=? AND portfolio_id=?`, id, s.pid); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM npf_accounts WHERE id=? AND portfolio_id=?`, id, s.pid); err != nil {
+	res, err := tx.ExecContext(ctx, `DELETE FROM npf_accounts WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	if err := affectedOne(res, "пенсійний рахунок"); err != nil {
 		return err
 	}
 	if err := pruneOrphanNPFFundsIn(ctx, tx); err != nil {
@@ -470,8 +474,11 @@ func (s *Store) UpdateNPFOp(ctx context.Context, o domain.NPFOp) error {
 }
 
 func (s *Store) DeleteNPFOp(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM npf_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := s.db.ExecContext(ctx, `DELETE FROM npf_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	return affectedOne(res, "внесок")
 }
 
 // --- точки ЧВОПА ---

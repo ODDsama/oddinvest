@@ -328,7 +328,7 @@ func (s *Server) handleAddPlanFlow(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.st.AddPlanFlow(r.Context(), f)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeStoreErr(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]int64{"id": id})

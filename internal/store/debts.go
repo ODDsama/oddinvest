@@ -180,8 +180,11 @@ func (s *Store) UpdateDebtOp(ctx context.Context, op domain.DebtOp) error {
 }
 
 func (s *Store) DeleteDebtOp(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM debt_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := s.db.ExecContext(ctx, `DELETE FROM debt_ops WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	return affectedOne(res, "рух боргу")
 }
 
 // ListDebtOps — усі рухи всіх боргів, хронологічно. Без фільтра за боргом
@@ -244,8 +247,11 @@ func (s *Store) UpdateDebtMark(ctx context.Context, m domain.DebtMark) error {
 }
 
 func (s *Store) DeleteDebtMark(ctx context.Context, id int64) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM debt_marks WHERE id=? AND portfolio_id=?`, id, s.pid)
-	return err
+	res, err := s.db.ExecContext(ctx, `DELETE FROM debt_marks WHERE id=? AND portfolio_id=?`, id, s.pid)
+	if err != nil {
+		return err
+	}
+	return affectedOne(res, "звірка боргу")
 }
 
 // ListDebtMarks — усі звірки всіх боргів, хронологічно.
