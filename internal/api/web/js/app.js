@@ -353,9 +353,11 @@ export class OddInvestApp extends HTMLElement {
     this._place = this._places.get(this._entry);
     this._hash = window.location.hash;
     // Якір-форма лише доводить до місця на вже намальованій сторінці, а
-    // будь-який інший (місяць чеклиста) — це інший її зміст.
+    // будь-який інший (місяць чеклиста) — це інший її зміст. Вклад із
+    // підставленим («deposit:12») — теж форма, доки вона стоїть на сторінці:
+    // «назад» до неї не мусить стирати вже вписані ставку й строк.
     const changed = r.tab !== this._tab || r.item !== this._item || r.pane !== this._pane
-      || (r.anchor && !ANCHORS[r.anchor]);
+      || (r.anchor && !ANCHORS[r.anchor] && !this._formFrom(r.anchor));
     this._tab = r.tab;
     this._item = r.item;
     this._pane = r.pane;
@@ -394,13 +396,18 @@ export class OddInvestApp extends HTMLElement {
 
   _markEntry() { window.history.replaceState({ entry: this._entry }, ""); }
 
+  /** Форма, заповнена з джерела, яке назвала адреса (record у portfolio-view.js). */
+  _formFrom(anchor) {
+    return [...this.shadowRoot.querySelectorAll("[data-from]")].find((f) => f.dataset.from === anchor);
+  }
+
   // Розкрити ланцюг згорнутих секцій, довести до форми й поставити курсор
   // у перше поле. Якір без форми — ключ самої секції: «Журнал» веде так до
   // проданого паперу. Наслідок маршруту, а не окремий шлях виконання.
   // arrived — сторінку щойно відкрито, а не змінено якір на вже відкритій.
   _reveal(anchor, arrived = false) {
     const el = ANCHORS[anchor] ? this.shadowRoot.querySelector(ANCHORS[anchor])
-      : [...this.shadowRoot.querySelectorAll("[data-fold]")].find((d) => d.dataset.fold === anchor);
+      : this._formFrom(anchor) || [...this.shadowRoot.querySelectorAll("[data-fold]")].find((d) => d.dataset.fold === anchor);
     if (!el) return;
     // Форма з вибору «Записати нове»: вона й так угорі сторінки, гортати нема
     // куди. Курсор у поле — лише тому, кого привело сюди посилання: хто

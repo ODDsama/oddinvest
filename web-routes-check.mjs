@@ -273,6 +273,27 @@ for (const kind of ["bond", "fund", "deposit", "npf", "reserve", "goal"]) {
 }
 if (routeFor("buy") !== "#/portfolio/all/record/bond") bad.push(`«Записати покупку» → ${routeFor("buy")}`);
 
+// Вклад, заповнений із задачі, — та сама форма: перемкнути її й вернутись «назад»
+// мусить лишити вписане, тобто нічого не малювати наново. Інше джерело — інша форма.
+{
+  const forms = [["bond", ""], ["deposit", "deposit:12"]].map(([form, from]) => ({ dataset: { form, from }, hidden: false, querySelector: () => null }));
+  const main = { getAttribute: () => "false", focus() {} };
+  let drawn = 0;
+  const app = Object.assign(Object.create(OddInvestApp.prototype), {
+    _tab: "portfolio", _item: "all", _pane: "record", _painted: true, _places: new Map(),
+    _setMaster() {}, _loadPage() { drawn++; },
+    shadowRoot: { getElementById: () => main, querySelector: (q) => forms.find((f) => q === `[data-form="${f.dataset.form}"]`),
+      querySelectorAll: (q) => ({ "[data-form]": forms, "[data-from]": forms.filter((f) => f.dataset.from) })[q] || [] },
+  });
+  for (const [anchor, seen, times] of [["bond", "bond", 0], ["deposit:12", "deposit", 0], ["deposit:reserve:UAH:nord", "", 1]]) {
+    globalThis.window = { location: { hash: `#/portfolio/all/record/${anchor}` }, history: { state: { entry: anchor }, replaceState() {} }, scrollTo() {} };
+    drawn = 0;
+    await app._route();
+    const got = forms.filter((f) => !f.hidden).map((f) => f.dataset.form).join();
+    if (drawn !== times || (seen && got !== seen)) bad.push(`«назад» до ${anchor} → видно ${got}, намальовано наново ${drawn}  — мало бути ${seen}, ${times}`);
+  }
+}
+
 // ---------------------------------------------------------------------
 
 console.log(`посилань у коді ${links.length}`
