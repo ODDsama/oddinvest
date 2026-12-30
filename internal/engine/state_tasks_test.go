@@ -512,6 +512,14 @@ func TestCardExitTaskSpeaksTheDate(t *testing.T) {
 		!strings.Contains(got.Why, "вихід буде 1 травня 2028") || strings.Contains(got.Why, "2027-04-04") {
 		t.Errorf("дата виходу: %q (%q), %q", got.Title, got.When, got.Why)
 	}
+	// Стара звірка — та сама кнопка, тож і тут вона речення, а не друга задача.
+	if tasks = cardTasks(src, doc, "2027-01-20"); len(tasks) != 1 || !strings.Contains(tasks[0].Why, "Звірці вже 23 дні") {
+		t.Errorf("вихід і стара звірка: чекали одну задачу, маємо %+v", tasks)
+	}
+	doc.Debt.Exit.Cards = append(doc.Debt.Exit.Cards, "Синя")
+	if tasks = cardTasks(src, doc, "2027-01-20"); !strings.Contains(tasks[0].Why, "Звірці «nord» вже 23 дні") {
+		t.Errorf("вихід із двох карток: не видно, чия звірка стара: %q", tasks[0].Why)
+	}
 }
 
 // Те, що треба сплатити, — у валюті боргу, а в дужках — у валюті звітності:
