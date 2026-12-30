@@ -328,7 +328,11 @@ export function bindBackup(ctx, main) {
     const msg = main.querySelector("#restoreMsg");
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
+      let data = null;
+      try { data = JSON.parse(text); } catch (_) { /* не JSON */ }
+      // schema є в кожній копії. Без неї сервер відмовив би й сам, але вже після
+      // питання «замінити ВСЕ?».
+      if (!data || !data.schema) throw new Error("це не файл резервної копії");
       const n = (data.lots || []).length;
       // Файл завжди одного портфеля, а лягає він у ВІДКРИТИЙ, чий би не був:
       // перенести дані між портфелями — законна дія. Але переплутаний файл

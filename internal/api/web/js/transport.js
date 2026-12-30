@@ -65,18 +65,30 @@ async function unwrap(resp) {
 // «не вдалось» про те, що насправді вдалось, — і людина повторила б.
 const READ_TIMEOUT_MS = 30_000;
 
+// Браузер не дочекався відповіді: мережі немає або звʼязок обірвався. Сам він каже
+// про це «Failed to fetch», тож речення тут своє — і різне. Прочитати можна просто
+// ще раз, а запис міг і лягти, лише відповідь загубилась: повтор наосліп дав би
+// двійника.
+const LOST_READ = "Немає звʼязку із застосунком";
+const LOST_WRITE = "Звʼязок обірвався, і невідомо, чи дійшло до застосунку. Онови сторінку й перевір, перш ніж повторити";
+const lost = (reads) => (err) => {
+  if (!(err instanceof TypeError)) throw err;
+  throw Object.assign(new Error(reads ? LOST_READ : LOST_WRITE), { status: 0 });
+};
+
 function make(doFetch) {
-  const send = async (method, path, body) => {
+  const send = async (method, path, body, reads = method === "GET") => {
+    const run = (o) => doFetch(path, o).then(unwrap).catch(lost(reads));
     const opts = { method, headers: {} };
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
     }
-    if (method !== "GET") return unwrap(await doFetch(path, opts));
+    if (method !== "GET") return run(opts);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), READ_TIMEOUT_MS);
     try {
-      return await unwrap(await doFetch(path, { ...opts, signal: ctl.signal }));
+      return await run({ ...opts, signal: ctl.signal });
     } catch (err) {
       if (!ctl.signal.aborted) throw err;
       const e = new Error(`сервер не відповів за ${READ_TIMEOUT_MS / 1000} с`);
@@ -91,9 +103,11 @@ function make(doFetch) {
     post: (path, body) => send("POST", path, body),
     put: (path, body) => send("PUT", path, body),
     del: (path) => send("DELETE", path),
+    /** POST, який лише питає (store.js, ask). */
+    ask: (path, body) => send("POST", path, body, true),
     /** Сирий запит — для того, що не є JSON в обидва боки: вивантаження
      *  бекапу (blob) і завантаження виписки (FormData). */
-    raw: (path, opts) => doFetch(path, opts || {}).then(noteUnauthorized),
+    raw: (path, opts = {}) => doFetch(path, opts).then(noteUnauthorized).catch(lost(!opts.method)),
   };
 }
 

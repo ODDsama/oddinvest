@@ -2194,8 +2194,9 @@ main { transition: opacity var(--oi-dur) var(--oi-ease); }
    на зеленому тлі акцент читався б гірше за підкреслення. */
 .toast-a { color: inherit; text-decoration: underline; margin-left: var(--oi-gap-sm); }
 /* Помилка сервера під формою (forms.js, formError): лишається, доки форму
-   не відправлять знову. */
-.form-err { margin-top: var(--oi-gap-sm); color: var(--oi-danger); font-size: var(--oi-fs-sm); }
+   не відправлять знову. На всю ширину: в одній колонці речення ламалось на
+   вісім рядків. */
+.form-err { grid-column: 1 / -1; max-width: var(--oi-measure); margin-top: var(--oi-gap-sm); color: var(--oi-danger); font-size: var(--oi-fs-sm); }
 
 /* --- ритм і дрібні носії --- */
 

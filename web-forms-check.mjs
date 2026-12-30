@@ -14,12 +14,13 @@ import { onSubmit, openEdit } from "./internal/api/web/js/forms.js";
 import { setFundOps, fundTable, wireFundOps } from "./internal/api/web/js/fund-ops.js";
 import { wireQuotes } from "./internal/api/web/js/quotes.js";
 import { refSelect } from "./internal/api/web/js/refs.js";
+import { httpTransport } from "./internal/api/web/js/transport.js";
 import { wireDeposits } from "./internal/api/web/js/views/deposits.js";
 import { reservePane } from "./internal/api/web/js/views/instrument-view.js";
 import { planExpenses } from "./internal/api/web/js/views/plan-expenses.js";
 import { wirePlanReceipts } from "./internal/api/web/js/views/plan-receipts.js";
 import { positionsTableHTML } from "./internal/api/web/js/views/positions.js";
-import { bindCatalog } from "./internal/api/web/js/views/settings-view.js";
+import { bindBackup, bindCatalog } from "./internal/api/web/js/views/settings-view.js";
 
 const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
@@ -225,6 +226,39 @@ const rowOf = (...fields) => ({ dataset: { cat: "1" }, querySelectorAll: (sel) =
     ["Старий", " Старий* Альфа альфа inzhur __new__"], ["", " Альфа альфа inzhur __new__"]]) {
     same(`брокер «${value}» у списку`, list(value), want);
   }
+}
+
+// --- немає звʼязку ---
+// Речення, а не «Failed to fetch», і після запису — без поради просто повторити:
+// він міг і лягти.
+{
+  const t = httpTransport();
+  const said = (p) => p.then(() => "вдалось", (err) => err.message);
+  const reads = "Немає звʼязку із застосунком";
+  const writes = "Звʼязок обірвався, і невідомо, чи дійшло до застосунку. Онови сторінку й перевір, перш ніж повторити";
+  const calls = { get: ["summary"], ask: ["allocate", {}], post: ["lots", {}], put: ["lots/1", {}], del: ["lots/1"] };
+  for (const [when, reply] of [
+    ["немає мережі", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["обрив посеред відповіді", async () => ({ ok: true, status: 200, headers: new Headers({ "content-type": "application/json" }),
+      json: () => Promise.reject(new TypeError("network error")) })],
+  ]) {
+    globalThis.fetch = reply;
+    for (const [m, args] of Object.entries(calls)) {
+      same(`${when}, ${m}`, await said(t[m](...args)), m === "get" || m === "ask" ? reads : writes);
+    }
+  }
+  globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  same("файл копії без мережі", await said(t.raw("backup")), reads);
+  same("виписка без мережі", await said(t.raw("import", { method: "POST" })), writes);
+}
+for (const text of ["{не json", "null", "[]", "5", '{"lots":[]}']) {
+  const input = new EventTarget(), msg = { textContent: "" }, page = { "#importFile": input, "#restoreMsg": msg };
+  bindBackup(ctxOf(), { querySelector: (sel) => page[sel] || null });
+  input.files = [{ text: async () => text }];
+  input.dispatchEvent(new Event("change"));
+  await tick();
+  same(`відновлення з «${text}»`, msg.textContent, "Помилка: це не файл резервної копії");
+  if (pop.open) { bad.push(`відновлення з «${text}»: питає, чи замінити всі дані`); pop.close(); }
 }
 
 // --- підписи ---
