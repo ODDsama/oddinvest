@@ -333,6 +333,9 @@ func TestGoalTakeEverythingDoesNotAsk(t *testing.T) {
 			{"goal-ops", `{"goal_id":"1","date":"@-9","amount":"` + itoa(20000+i*37) + `.17","bank":"nord"}`},
 			{"goal-ops", `{"goal_id":"1","date":"@-8","amount":"475.9` + itoa(i) + `","currency":"USD","bank":"ПРУТ"}`},
 			{"goal-ops", `{"goal_id":"1","date":"@-7","amount":"13.0` + itoa(i) + `","currency":"USD","place":"сейф"}`},
+			// Двоє доларів в одному місці: у зібраному обидва заокруглені вгору, а разом — униз.
+			{"goal-ops", `{"goal_id":"1","date":"@-6","amount":"475.08","currency":"USD","bank":"Бета"}`},
+			{"goal-ops", `{"goal_id":"1","date":"@-5","amount":"475.08","currency":"USD","bank":"Бета"}`},
 		} {
 			if code, text, _ := guardReply(t, srv.URL, guardCase{"", "POST", r[0], r[1]}); code != http.StatusCreated {
 				t.Fatalf("%s: %d %s", r[0], code, text)
@@ -365,6 +368,7 @@ func TestGoalDepositMovedToOtherBankAsks(t *testing.T) {
 		return `{"bank":"` + bank + `","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"@200","goal_id":"` + goal + `"}`
 	}
 	const lying = "Погашене цілі «Човен» і далі лежить готівкою (Гамма): 951,00 ₴. Якщо це ті самі гроші"
+	const both = "+951" // лежить і в Беті, тож новий вклад там бере своє
 	for _, c := range []struct {
 		taken string // що вже зняли з Гамми
 		want  int
@@ -382,6 +386,9 @@ func TestGoalDepositMovedToOtherBankAsks(t *testing.T) {
 		{"", 409, lying, guardCase{"поповнення", "POST", "term-deposits/2/topups", `{"date":"@0","amount":"951"}`}},
 		{"-951", 201, "", guardCase{"спершу зняли", "POST", "term-deposits", dep("Бета", "951", "@0", "1")}},
 		{"-900", 201, "", guardCase{"лишок", "POST", "term-deposits", dep("Бета", "900", "@0", "1")}},
+		{"", 201, "", guardCase{"вклад в іншій валюті", "POST", "term-deposits", strings.Replace(dep("Бета", "951", "@0", "1"), `{`, `{"currency":"USD",`, 1)}},
+		{both, 201, "", guardCase{"тут лежить своє", "POST", "term-deposits", dep("Бета", "951", "@0", "1")}},
+		{both, 409, lying, guardCase{"своїх тут замало", "POST", "term-deposits", dep("Бета", "1900", "@0", "1")}},
 	} {
 		srv, st := testServer(t)
 		guardDirectory(t, st)
@@ -390,7 +397,9 @@ func TestGoalDepositMovedToOtherBankAsks(t *testing.T) {
 			{"term-deposits", `{"bank":"Гамма","principal":"951","rate_pct":"0","open_date":"@-100","maturity_date":"@-5","goal_id":"1"}`},
 			{"term-deposits", dep("Бета", "100", "@-60", "1")},
 		}
-		if c.taken != "" {
+		if c.taken == both {
+			have = append(have, [2]string{"term-deposits", strings.Replace(have[2][1], "Гамма", "Бета", 1)})
+		} else if c.taken != "" {
 			have = append(have, [2]string{"goal-ops", `{"goal_id":"1","date":"@0","amount":"` + c.taken + `","bank":"Гамма"}`})
 		}
 		for _, r := range have {

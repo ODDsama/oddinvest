@@ -494,6 +494,20 @@ func TestCardTasksCallToDifferentActions(t *testing.T) {
 	}
 }
 
+// Вік звірки дописують до задачі тієї самої картки, а не попередньої.
+func TestStaleMarkStaysWithItsCard(t *testing.T) {
+	src := &sources{
+		debts: []domain.Debt{{ID: 1, Name: "nord", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30},
+			{ID: 2, Name: "Синя", Kind: domain.DebtCard, Currency: money.UAH, StatementDay: 30}},
+		debtMarks: []domain.DebtMark{{DebtID: 1, Date: "2026-12-28", Balance: -5_400_00, StatementDue: 5_400_00},
+			{DebtID: 2, Date: "2026-12-01", Balance: 9_000_00}},
+	}
+	got := cardTasks(src, &state.Doc{}, "2026-12-29")
+	if len(got) != 2 || strings.Contains(got[0].Why, "Звірці") || got[1].ID != "card-mark-stale-Синя" {
+		t.Errorf("чекали платіж по nord і звірку Синьої, маємо %+v", got)
+	}
+}
+
 // Дата виходу з лімітів — словами й лише в заголовку: Home Assistant показує його
 // сам, а рік потрібен, бо до неї буває не один.
 func TestCardExitTaskSpeaksTheDate(t *testing.T) {
@@ -864,6 +878,15 @@ func TestRolloverTasksOpenNewDeposit(t *testing.T) {
 		}
 		if !strings.Contains(x.Why, "новий вклад") {
 			t.Errorf("%s не каже, що відкрити новий вклад: %q", id, x.Why)
+		}
+	}
+	// Інша установа: у резерву там вибирають гроші, а в цілі їх знімають рухом.
+	for id, say := range map[string]string{
+		"earmark-matured:reserve:ПРУТ:UAH": "вибери їх у полі «Гроші»",
+		"earmark-matured:goal-7:ПРУТ:UAH":  "після запису зніми ці гроші з цілі тут",
+	} {
+		if !strings.Contains(got[id].Why, say) {
+			t.Errorf("%s не каже, що робити в іншій установі: %q", id, got[id].Why)
 		}
 	}
 }

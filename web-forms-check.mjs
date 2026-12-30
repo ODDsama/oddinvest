@@ -419,7 +419,7 @@ class Select {
 {
   // Форму відкрили з погашеного резерву й змінили саму установу: гроші ті самі.
   const ctx = ctxOf({}, { summary: { reserve: { repaid: [{ bank: "Банк А", currency: "UAH", amount: 1234, since: `${YEAR}-03-10` }],
-    holdings: [{ bank: "Банк А", currency: "UAH", amount: 1234 }, { bank: "Банк А", place: "сейф", currency: "UAH", amount: 50 }] } } });
+    holdings: [{ bank: "Банк А", place: "сейф", currency: "UAH", amount: 5000 }, { bank: "Банк А", currency: "UAH", amount: 1234 }] } } });
   const sel = new Select(), at = { cur: "UAH", bank: "Банк А", to: "reserve" };
   sel.innerHTML = '<option value="">нові</option>';
   const form = Object.assign(new EventTarget(), { elements: { from_reserve: sel }, after() {} });
@@ -474,6 +474,7 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
   const waits = [{ action: "top-up-deposit", ref: "deposit:3", amount_uah: 14820.5 }];
   for (const [what, html, want] of [["задачі немає", amount([]), ""], ["із задачі", amount(waits), "14820.50"],
     ["задача про інший вклад", amount(waits, { ...d, id: 4 }), ""],
+    ["інша задача про цей", amount([{ ...waits[0], action: "review-deposit" }]), ""],
     ["вклад у доларах", amount(waits, { ...d, principal: { amount: "500.00", currency: "USD" } }), ""]]) {
     same(`поповнення, ${what}`, (html.match(/ value="([^"]*)"/) || ["", ""])[1], want);
     if (!html.includes(`placeholder="${what.includes("доларах") ? "500.00" : "12000.00"}"`)) bad.push(`поповнення, ${what}: тіла в підказці немає`);
