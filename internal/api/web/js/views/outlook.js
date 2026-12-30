@@ -7,7 +7,7 @@
 // Тепер термін вибирають повзунком, а крива показує дорогу до нього.
 //
 // АРИФМЕТИКИ ТУТ НЕМАЄ. GET /api/outlook віддає відповідь на кожен місяць
-// тридцяти років, разом із «наросло» й коридором; повзунок лише вибирає
+// тридцяти років, разом із «наросте» й коридором; повзунок лише вибирає
 // точку. Те саме з темпом: і стовпчики, і середнє приходять готовими.
 //
 // Стан — на рівні модуля, як у history.js і з тієї самої причини: графік
@@ -68,7 +68,7 @@ const span = (m) => (m % 12 === 0 ? `${m / 12} р` : `${m} міс`);
 // (engine/outlook_test.go) — тут їх лише вибирають і підписують.
 //
 // «Разом» — окремий вигляд, а не четвертий розріз: там замість смуг
-// живуть коридор ринку, план і «внесено», яким у стосі місця немає.
+// живуть коридор ринку, план і «старт і внески», яким у стосі місця немає.
 const VIEWS = [
   { v: "total", t: "Разом" },
   { v: "currency", t: "Валюти" },
@@ -145,8 +145,9 @@ function readoutHTML() {
   if (!hasPace()) return `<div class="tiles flush">${hero}</div>`;
   return `<div class="tiles flush">
     ${hero}
-    ${tile("З них внесено", uah0(p.contributed), `<div class="sub-xs">старт і внески; стала сума в гривні з роками важить менше</div>`)}
-    ${tile("Наросло", signedUAH(p.gain), `<div class="sub-xs">купони й реінвест понад внесене</div>`,
+    ${tile("Старт і внески", uah0(p.contributed), `<div class="sub-xs">те, що є зараз, і внески; стала сума в гривні з роками важить менше</div>`)}
+    ${tile("Наросте", signedUAH(p.gain), `<div class="sub-xs">від сьогодні: купони й реінвест${
+    data.scope === "all" ? " мінус знецінення гривні в резерві й цілях" : ""}</div>`,
     { tone: p.gain < 0 ? "t-warn" : "" })}
     ${tile("Гірший … кращий ринок", `${compact(p.low)} … ${compact(p.high)} ${sym()}`,
     `<div class="sub-xs">той самий темп, інші ставка й курс</div>`)}
@@ -196,7 +197,7 @@ function tipHTML(i) {
   }
   if (!hasPace()) return head + tipRow(C_PLAN, planName(), p.plan);
   return head + tipRow(C_ACTUAL, "за темпом", p.amount)
-    + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "внесено", p.contributed);
+    + tipRow(C_PLAN, "за планом", p.plan) + tipRow(C_PUT, "старт і внески", p.contributed);
 }
 
 function legendHTML() {
@@ -206,7 +207,7 @@ function legendHTML() {
   return legend([
     hasPace() && { color: C_ACTUAL, label: "за нинішнім темпом" },
     { color: C_PLAN, label: planName() },
-    hasPace() && { color: C_PUT, label: "внесено" },
+    hasPace() && { color: C_PUT, label: "старт і внески" },
     hasPace() && { color: C_ACTUAL, label: "коридор ринку", faint: true },
   ]);
 }

@@ -336,11 +336,9 @@ func (e *Engine) Timeline(ctx context.Context, now time.Time, indexed bool) (*Ti
 			low: uah(p.Low), high: uah(p.High), bands: map[string]int64{},
 			events: marks[m], eventMinor: map[[2]string]int64{}}
 		if out.Pace {
-			// Самі внески, без старту: у Contributed прогнозу сидить ще й
-			// резерв, що знецінюється, — і внесене падало б щомісяця.
-			// Відкладене в резерв і цілі — теж внесене: стрічка про всі гроші.
-			r.put = putNow + uah(state.Major(tap.in.paceContributed(0,
-				tap.in.ActualMonthly+tap.in.AsideMonthly, p.Month), money.UAH))
+			// Самі внески, без старту: він у прогнозі разом із тим, що вже
+			// наросло, а тут внесене до сьогодні пораховано з рухів.
+			r.put = putNow + uah(p.Contributed) - uah(look.Points[0].Contributed)
 		} else {
 			r.value, r.income = uah(p.Plan), uah(p.IncomePlan)
 		}

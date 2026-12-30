@@ -116,9 +116,12 @@ func TestOutlookScopeAllAddsOnlyOutside(t *testing.T) {
 			t.Fatalf("міс %d: різниця обсягів %.2f, а смуга резерву %.2f",
 				a.Month, a.Amount.Major()-p.Amount.Major(), out.Values[i].Major())
 		}
-		// Наросле від резерву не залежить: він не росте.
-		if d := math.Abs(a.Gain.Major() - p.Gain.Major()); d > 0.02 {
-			t.Fatalf("міс %d: резерв змінив «наросло»: %.2f проти %.2f", a.Month, a.Gain.Major(), p.Gain.Major())
+		// Відкладене входить у «старт і внески» тим самим правилом, що й папери:
+		// гривня дешевшає після внеску, і це мінус у нарослому, а не менше внесене.
+		aside := 40_000 + domain.RealContributed(0, in.AsideMonthly, in.Deval, a.Month)
+		if d := math.Abs(a.Contributed.Major() - p.Contributed.Major() - aside); d > 0.02 {
+			t.Fatalf("міс %d: відкладено %.2f, а мало бути %.2f",
+				a.Month, a.Contributed.Major()-p.Contributed.Major(), aside)
 		}
 		if d := math.Abs(a.Income.Major() - p.Income.Major()); d > 0.001 {
 			t.Fatalf("міс %d: резерв змінив дохід", a.Month)

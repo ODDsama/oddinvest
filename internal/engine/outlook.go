@@ -16,7 +16,7 @@
 // ЧОМУ ВСІ ТОЧКИ ОДРАЗУ, А НЕ ?months=N. Повзунок у браузері мусить
 // відповідати на кожен рух, а рахувати там не можна (арифметика живе в
 // одному місці). Тож сервер віддає відповідь на КОЖЕН місяць, разом із
-// «наросло», і браузер лише вибирає точку. Одна симуляція на серію, не на
+// «наросте», і браузер лише вибирає точку. Одна симуляція на серію, не на
 // точку — ProjectSleevesSeries проходить місяці раз.
 //
 // У ПАПЕРИ ЙДЕ ЛИШЕ ТЕ, ЩО ЙДЕ В ПАПЕРИ (projectionInput.ActualMonthly).
@@ -59,8 +59,10 @@ type OutlookPoint struct {
 	Nominal state.Money `json:"nominal" money:"uah-only"`
 	// Contributed — старт плюс внески темпом, без жодного відсотка.
 	Contributed state.Money `json:"contributed"`
-	// Gain — що наросло понад внесене. Різниця вже перекладених сусідів,
-	// щоб у доларовому вигляді три числа сходились на екрані.
+	// Gain — що наросте від сьогодні понад старт і внески. Різниця вже
+	// перекладених сусідів, щоб у доларовому вигляді три числа сходились на
+	// екрані. «Наросло» на «Машині часу» — це воно в OutlookAll плюс уже
+	// наросле.
 	Gain state.Money `json:"gain" money:"diff=amount,contributed"`
 	// Low / High — той самий темп за гіршого й кращого ринку (розкид як у
 	// віялі прогнозу до дедлайну).
@@ -247,6 +249,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 	if scope == OutlookAll {
 		outsidePace.monthly, outsidePace.indexed = in.AsideMonthly, in.ContribIndexed
 	}
+	start := p0 + outside.uah + outside.fx
 
 	out := &OutlookDoc{
 		Pace: OutlookPace{
@@ -256,7 +259,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 			WindowDays: actualWindowDays,
 			Bars:       paceBars(tap.moves, in.Rates, in.Today),
 		},
-		Start:          state.Major(p0+outside.uah+outside.fx, money.UAH),
+		Start:          state.Major(start, money.UAH),
 		Scope:          scope,
 		GlideYears:     factory.glideYears,
 		DevaluationPct: domain.Round2(in.Deval),
@@ -318,7 +321,7 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		return state.Major(domain.Round2(s[i].UAH+extra), money.UAH)
 	}
 	for i, p := range plan {
-		extra, extraNominal := outsidePace.at(in.Deval, p.Month)
+		_, extraNominal := outsidePace.at(in.Deval, p.Month)
 		pt := OutlookPoint{
 			Month: p.Month, Date: in.Today.AddMonthsClamp(p.Month),
 			Plan:   uah(plan, i, in.Deval, outside),
@@ -329,8 +332,11 @@ func buildOutlook(tap projectionTap, months int, scope string) *OutlookDoc {
 		if i < len(actual) {
 			pt.Income = state.Major(domain.Round2(actual[i].IncomeUAH), money.UAH)
 			pt.Nominal = state.Major(domain.Round2(actual[i].NominalUAH+extraNominal), money.UAH)
+			// Відкладене — тим самим правилом, що й внесене в папери: гривня,
+			// яка дешевшає під матрацом, — це втрачене на ній, а не менше
+			// внесене. Інакше «внесено» падало б саме собою.
 			pt.Contributed = state.Major(domain.Round2(
-				in.paceContributed(p0, in.ActualMonthly, p.Month)+extra), money.UAH)
+				in.paceContributed(start, in.ActualMonthly+outsidePace.monthly, p.Month)), money.UAH)
 			pt.Gain = state.Major(pt.Amount.Major()-pt.Contributed.Major(), money.UAH)
 		}
 		out.Points = append(out.Points, pt)

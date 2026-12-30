@@ -75,7 +75,7 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 			get("/api/summary", &sum)
 			var look struct {
 				Why    string
-				Points []struct{ Amount, Plan, Low float64 }
+				Points []struct{ Amount, Plan, Low, Contributed, Gain float64 }
 			}
 			get("/api/outlook?scope=all", &look)
 
@@ -121,6 +121,13 @@ func TestTimelineJoinsPastAndForecast(t *testing.T) {
 					}
 					if !near(p.Value, want, 0.02) {
 						t.Fatalf("%s: %.2f, а прогноз %.2f", p.Date, p.Value, want)
+					}
+					// Прогноз рахує від сьогодні, стрічка — від першої покупки:
+					// різниця — рівно те, що вже внесено й уже наросло.
+					at, start := look.Points[m], look.Points[0].Contributed
+					if d.Pace && (!near(p.Put-now.Put, at.Contributed-start, 0.03) || !near(p.Grown-now.Grown, at.Gain, 0.03)) {
+						t.Fatalf("%s: від сьогодні внесено %.2f і наросло %.2f, а в прогнозі %.2f і %.2f",
+							p.Date, p.Put-now.Put, p.Grown-now.Grown, at.Contributed-start, at.Gain)
 					}
 				}
 			}
