@@ -88,6 +88,7 @@ const lineName = async (what, s, o, want, never) => {
   const n = p.text.split(want).length - 1;
   if (n < 3) bad.push(`${what}: «${want}» ${n} рази, а місць щонайменше три`);
   not(what, p, never);
+  if (never === NEED) not(what, p, "не спинятись після мети");
   if (/за планом (?!доходу)|якби за планом/.test(p.text)) bad.push(`${what}: лінія зветься просто «за планом»`);
 };
 await lineName("мета й темп", summary(), outlook(), NEED, PLAN);

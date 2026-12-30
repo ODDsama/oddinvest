@@ -36,6 +36,7 @@ import { renderRoute } from "./internal/api/web/js/views/route.js";
 
 const YEAR = new Date().getFullYear();
 const uah = (amount) => ({ amount, currency: "UAH" });
+const usd = (amount) => ({ amount, currency: "USD" });
 
 const bad = [];
 // Між тисячами стоїть нерозривний пробіл.
@@ -208,7 +209,7 @@ const paid = (GET, more = {}) => {
 {
   const now = today(), day = (n) => dayShift(now, n);
   const row = (isin, n, more) => ({ isin, date: day(n), type: 1, amount: uah("10.00"), ...more });
-  const cal = paid([row("давня", -40), row("учора", -1), row("сьогодні", 0, { type: 2, principal: uah("9.00") }), row("за 7 днів", 7), row("за 8 днів", 8),
+  const cal = paid([row("давня", -40), row("учора", -1), row("сьогодні", 0, { type: 2, amount: usd("10.00"), principal: usd("9.00") }), row("за 7 днів", 7), row("за 8 днів", 8),
     row("fund:Фонд А", 0, { label: "Фонд А" }), row("deposit:3", 2, { label: "Банк А" }), row("у резерв", 1, { kept_in: "reserve" }), row("відмічена", 5, { status: "received" }), row("далека", 400)]);
   const main = new Live();
   await renderCalendar(cal.ctx, main);
@@ -228,7 +229,7 @@ const paid = (GET, more = {}) => {
     // Двомісячної давнини гроші вже розкладено, а резервні в розкладку не йдуть зовсім.
     ['[data-isin="давня"]', `давня ${day(-40)} received → без вікна`],
     ['[data-isin="у резерв"]', `у резерв ${day(1)} received → без вікна`],
-    ['[data-isin="сьогодні"]', `сьогодні ${day(0)} received → 10.00 UAH portfolio, тіло 9.00`],
+    ['[data-isin="сьогодні"]', `сьогодні ${day(0)} received → 10.00 USD portfolio, тіло 9.00`],
     ['[data-isin="відмічена"]', `відмічена ${day(5)} none → без вікна`],
   ]) { await main.press(sel); same(`календар, ${sel}`, cal.take(), want); }
   if (!cal.toasts.includes("Позначено отриманим: гроші лишились у резерві")) bad.push("календар: не каже, що гроші лишились у резерві");
@@ -238,7 +239,7 @@ const paid = (GET, more = {}) => {
   // році, і номер усередині квітня відмітив би березневу виплату.
   const leg = (date, more) => ({ date, broker: "nord", currency: "UAH", label: "купон", amount: uah("10.00"), amount_uah: 10, inflow_uah: 10, lines: [], ...more });
   const route = paid({ from: "2026-03-28", to: "2027-03-28", totals: ["2026-03", "2026-04"].map((month) => ({ month, inflow_uah: 20, parts: [{ key: "bonds", uah: 20 }] })),
-    legs: [leg("2026-03-28", { ref: "UA1" }), leg("2026-03-30", { ref: "UA2" }), leg("2026-04-02", { ref: "UA3", amount: uah("30.00") }),
+    legs: [leg("2026-03-28", { ref: "UA1" }), leg("2026-03-30", { ref: "UA2" }), leg("2026-04-02", { ref: "UA3", amount: uah("30.00"), payout: { amount: uah("20.00"), principal: uah("5.00") } }),
       leg("2026-04-20", { broker: "—", label: "Зарплата", basis: "plan", lines: [{ kind: "bond", label: "UA9", total_uah: 10 }] })] });
   const main = new Live();
   await renderRoute(route.ctx, main);
@@ -247,16 +248,20 @@ const paid = (GET, more = {}) => {
   const april = main.html.split('data-fold="route-2026-04')[1] || "";
   const id = (april.match(/data-arrived="(\d+)"/) || [])[1];
   await main.press(`[data-arrived="${id}"]`);
-  same("маршрут, перша квітнева виплата", route.take(), "UA3 2026-04-02 received → 30.00 UAH portfolio, тіло 0");
+  // Нога тут більша за виплату: у ній ще й решта попередньої, вже розкладена.
+  same("маршрут, перша квітнева виплата", route.take(), "UA3 2026-04-02 received → 20.00 UAH portfolio, тіло 5.00");
   if (!main.asked.has("[data-fold]")) bad.push("маршрут: місяць не памʼятає, що його відкрили");
   // «Інший папір»: сервер читає перше слово як ISIN, решту — як ногу.
-  const form = Object.assign(new EventTarget(), { elements: { isin: { value: "ua4000000009 " } }, querySelector: () => null, querySelectorAll: () => [] });
+  const form = Object.assign(new EventTarget(), { elements: { isin: {} }, querySelector: () => null, querySelectorAll: () => [] });
   Object.assign(edit, { box: { querySelector: (sel) => (sel === "#editForm" ? form : new EventTarget()) } });
-  await main.press("[data-pick]");
-  form.dispatchEvent(new Event("submit"));
-  await tick();
-  await renderRoute(route.ctx, main);
-  same("маршрут, «Інший папір»", decodeURIComponent(route.got.at(-1)), "route?pick=UA4000000009|2026-04-20|—|UAH|Зарплата");
+  for (const [isin, want] of [["ua4000000009 ", "route?pick=UA4000000009|2026-04-20|—|UAH|Зарплата"], ["", "route"]]) {
+    form.elements.isin.value = isin;
+    await main.press("[data-pick]");
+    form.dispatchEvent(new Event("submit"));
+    await tick();
+    await renderRoute(route.ctx, main);
+    same(`маршрут, «Інший папір» ${isin || "порожньо"}`, decodeURIComponent(route.got.at(-1)), want);
+  }
 }
 
 // --- кнопки службових сторінок ---
@@ -622,6 +627,16 @@ for (const [cur, want] of [["USD", "44.5"], ["", ""], ["UAH", ""]]) {
     funds: [{ fund: "Фонд А", qty: 5 }, { fund: "Фонд Б", qty: 5 }],
     tasks: [task("ціна А", "fund:Фонд А"), task("ціна Б", "fund:Фонд Б"), task("про фонди загалом"), { ...task("вклад"), kind: "deposit" }] } }), main);
   same("задачі на сторінці фонду", [...main.innerHTML.matchAll(/<div class="task-t"><b>([^<]*)/g)].map((m) => m[1]).join(", "), "ціна А, про фонди загалом");
+}
+
+// «i» на «Що маю» відкриває довідку свого виду: у НПФ і вкладу загальна «Позиції»
+// мовчить про головне.
+for (const [item, want] of [["fund:Фонд А", "positions"], ["npf:Зоря", "npf"], ["deposit:3", "deposit"]]) {
+  const main = { querySelector: () => null, querySelectorAll: () => [] };
+  await positionPane(ctxOf({}, { item, key: item.split(":")[1], pane: "have",
+    positions: { positions: [], lots: [], sales: [], deposits: [{ id: 3, bank: "Банк А", principal: uah("5000.00"), rate_pct: 12, open_date: "2026-01-01", maturity_date: "2027-01-01" }] },
+    summary: { funds: [{ fund: "Фонд А", qty: 5 }], npf: [{ name: "Зоря", currency: "UAH" }] } }), main);
+  same(`довідка на «Що маю», ${item}`, (main.innerHTML.match(/<h2[^>]*>[^<]*<button class="info" data-info="([^"]*)"/) || [])[1], want);
 }
 
 // --- порожньо ---
