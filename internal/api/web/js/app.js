@@ -591,6 +591,10 @@ export class OddInvestApp extends HTMLElement {
              малюється, і порожня, доки знімка місячної давнини немає. -->
         <span id="cap" class="hdr-cap"></span>
         <span id="delta" class="hdr-delta"></span>
+        <!-- «+» — лише там, де майстер-список із його «+ Записати» схований
+             за ☰ (нижче 900px): записують найчастіше саме з телефона. -->
+        <a class="hdr-btn hdr-add" href="#/portfolio/all/record"
+          title="Записати" aria-label="Записати">+</a>
         <!-- Палітра (palette.js): Ctrl+K або ця кнопка — на телефоні
              клавіш немає. -->
         <button class="hdr-btn" id="palette" title="Пошук по застосунку (Ctrl+K)"
@@ -598,7 +602,8 @@ export class OddInvestApp extends HTMLElement {
         <a class="hdr-btn" id="gear" href="#/settings/refs/main"
           title="Налаштування" aria-label="Налаштування">⚙</a>
         <!-- Вихід зʼявляється лише коли бекенд має замок (GET /api/auth):
-             без замка кнопка обіцяла б дію, якої немає. -->
+             без замка кнопка обіцяла б дію, якої немає. Нижче 900px її не
+             видно зовсім: там вихід — у «Доступі ззовні» (remote.js). -->
         <button class="hdr-btn" id="logout" title="Вийти" aria-label="Вийти" hidden>⎋</button>
       </header>
       <div class="layout">
