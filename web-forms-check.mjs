@@ -151,6 +151,9 @@ const ctxOf = (data = {}, more = {}) => ({
   same("планова витрата, «так»", main.ask('[data-res="plan-expenses"][data-del]', "[data-confirm-yes]", "[data-confirm-yes]"), "Видалити");
   await tick();
   same("планова витрата, тост", toasts.join(), "Планову витрату видалено");
+  const wired = [];
+  await planExpenses(ctxOf(), { querySelector: () => null, querySelectorAll: (q) => { wired.push(q); return []; } });
+  if (!wired.includes("[data-fold]")) bad.push("планові витрати: розкриття не памʼятають, що їх відкрили");
 }
 
 // --- місяць «Що заходить» ---

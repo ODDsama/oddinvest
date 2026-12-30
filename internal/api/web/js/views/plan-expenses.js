@@ -19,7 +19,7 @@
 import { esc, today, dayMonth, uah0 as fmtUAH, money as fmtMoney, plural } from "../format.js";
 import { empty } from "../components.js";
 import { apply } from "../forms.js";
-import { disclosure } from "../disclosure.js";
+import { disclosure, wireDisclosures } from "../disclosure.js";
 import {
   money as moneyField, text as textField, date as dateField,
   note as noteField, selectOf, formHTML,
@@ -261,4 +261,5 @@ export async function planExpenses(ctx, main) {
       },
     }, `«${e.name}» — сплачено`);
   }));
+  wireDisclosures(main);
 }
