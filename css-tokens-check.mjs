@@ -12,13 +12,15 @@
 //      ним стояв --oi-breakpoint-narrow із тією ж історією;
 //   3. атрибут style у розмітці не задає нічого, крім кастомних
 //      властивостей;
-//   4. літерального #hex немає ніде, крім теми.
+//   4. літерального #hex немає ніде, крім теми;
+//   5. кожен клас із розмітки має правило;
+//   6. заголовок колонки й клітинки під ним ховаються на тих самих ширинах.
 //
 // Друге важливіше, ніж здається. Мертвий токен — це не сміття, а
 // НЕПРАВДА: він читається як «так у застосунку роблять», і наступний
 // автор чесно бере його за зразок.
 //
-// Усі п'ять фатальні. Три останні деякий час лише звітували: на день
+// Усі фатальні. Три (3–5) деякий час лише звітували: на день
 // появи в розмітці лежало сто дев'яносто входжень style=, і фатальна
 // перевірка означала б або червоний CI, або двісті правок одним комітом.
 //
@@ -172,6 +174,70 @@ for (const f of files.filter((x) => /\.(js|html)$/.test(x))) {
 }
 const classBad = [...classUse].map(([c, w]) => `${w}  .${c}`);
 
+// 6. Другорядна колонка (data-prio="3") зʼявляється з 900 px — і заголовок, і
+//    клітинки під ним.
+//
+//    Ховає й повертає їх не одне правило, тож вирішує сила селектора, а її видно
+//    лише порахувавши. Не рахував ніхто: на планшеті клітинки «Вкладено»
+//    повернулись без свого заголовка, і кожне число стояло під чужою назвою.
+//
+//    Тут рівно стільки каскаду, скільки треба двом таблицям: нащадки через «>»,
+//    класи, атрибути, :is і :not; решта селекторів клітинок не стосується.
+function* rulesOf(src, media = "") {
+  for (let i = 0, open; (open = src.indexOf("{", i)) >= 0;) {
+    let end = open + 1;
+    for (let depth = 1; depth; end++) depth += { "{": 1, "}": -1 }[src[end]] || 0;
+    const head = src.slice(i, open).trim(), body = src.slice(open + 1, end - 1);
+    if (head.startsWith("@media")) yield* rulesOf(body, head);
+    else if (!head.startsWith("@")) yield { media, head, display: (body.match(/(?:^|[;\s])display:\s*([\w-]+)/) || [])[1] };
+    i = end;
+  }
+}
+const powerOf = (sel) => 10 * (sel.match(/[.[]/g) || []).length + (/^[a-z]/.test(sel) ? 1 : 0);
+/** Сила, з якою складений селектор влучає в елемент, або −1. :not важить стільки ж,
+ *  скільки те, що в ньому: саме на цьому й загубився заголовок. */
+function hit(sel, el) {
+  let power = 0;
+  for (const [all, fn, list, cls, attr, val, tag] of
+    sel.matchAll(/:(is|not)\(([^()]*)\)|\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]|^([a-z]+)|[:*].*/g)) {
+    const inner = fn ? list.split(",").map((s) => s.trim()) : [];
+    const ok = fn ? inner.some((s) => hit(s, el) >= 0) === (fn === "is") : cls ? el.cls.includes(cls)
+      : attr ? (val === undefined ? attr in el.attr : el.attr[attr] === val) : tag ? el.tag === tag : all === "*";
+    if (!ok) return -1;
+    power += fn ? Math.max(...inner.map(powerOf)) : cls || attr ? 10 : tag ? 1 : 0;
+  }
+  return power;
+}
+const baseRules = [...rulesOf(stripComments(readFileSync(`${ROOT}/css/base.css`, "utf8")))].filter((r) => r.display);
+function displayAt(path, width) {
+  let best = -1, display = "";
+  for (const { media, head, display: d } of baseRules) {
+    const [, min = 0] = media.match(/min-width:\s*(\d+)/) || [], [, max = Infinity] = media.match(/max-width:\s*(\d+)/) || [];
+    if (media && !/-width/.test(media) || width < min || width > max) continue;
+    for (const sel of head.split(/,(?![^()]*\))/)) {
+      const steps = sel.trim().split(/\s*>\s*/);
+      if (steps.length > path.length || steps.some((s) => /\s/.test(s.replace(/\([^()]*\)/g, "")))) continue;
+      const power = steps.reduce((sum, s, i) => {
+        const p = hit(s, path[path.length - steps.length + i]);
+        return p < 0 || sum < 0 ? -1 : sum + p;
+      }, 0);
+      if (power >= best && power >= 0) { best = power; display = d; }
+    }
+  }
+  return display;
+}
+const colBad = [];
+for (const [cls, ...parts] of [["pos-table", "tbody"], ["grid-table", "tbody", "tfoot"]]) {
+  const node = (tag, own = [], attr = {}) => ({ tag, cls: own, attr });
+  const cell = (part, tag) => [node("table", [cls]), node(part), node("tr"), node(tag, ["num"], { "data-prio": "3" })];
+  for (const width of [390, 639, 640, 820, 899, 900, 1280]) {
+    for (const [part, tag] of [["thead", "th"], ...parts.map((p) => [p, "td"])]) {
+      const hidden = displayAt(cell(part, tag), width) === "none";
+      if (hidden !== width < 900) colBad.push(`.${cls}, ${part}, ${width} px: другорядна колонка ${hidden ? "схована" : "на екрані"}`);
+    }
+  }
+}
+
 console.log(`токенів оголошено ${declared.size}, вжито ${used.size}`);
 console.log(`style= повз кастомні властивості: ${styleBad.length}`);
 console.log(`літеральних #hex поза темою: ${hexBad.length}`);
@@ -201,11 +267,14 @@ show(styleBad, "STYLE= ЗАДАЄ НЕ ЛИШЕ КАСТОМНІ ВЛАСТИВ�
   "\nСтатика — в клас. Динаміка — через --oi-*, яку читає правило в base.css.");
 show(hexBad, "ЛІТЕРАЛЬНИЙ КОЛІР ПОЗА css/theme-web.css",
   "\nКолір живе в темі й приходить сюди токеном.");
+show(colBad, "ЗАГОЛОВОК І КЛІТИНКИ НА РІЗНИХ ШИРИНАХ",
+  "\nДругорядна колонка зʼявляється з 900 px уся разом. Порахуй силу селекторів:\n"
+  + "однакова — виграє нижчий у файлі.");
 show(classBad, "КЛАС У РОЗМІТЦІ, ЯКОГО НЕМАЄ В CSS",
   "\nАбо описка, або правило забули написати. Клас без правила нічого не\n" +
   "малює й ні на що не скаржиться — саме тому його треба ловити тут.\n" +
   "Якщо правило не потрібне за будовою — у ALLOW_UNSTYLED разом із причиною.");
 
 process.exit(
-  missing.length || dead.length || styleBad.length || hexBad.length || classBad.length ? 1 : 0,
+  missing.length || dead.length || styleBad.length || hexBad.length || classBad.length || colBad.length ? 1 : 0,
 );

@@ -1404,11 +1404,6 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
   content: attr(data-label) " ";
   color: var(--oi-text-faint);
 }
-/* «Вкладено» на телефоні не показуємо: третє число в рядку з двох
-   рядків — це вже не картка, а таблиця без заголовків. Воно є в
-   розкритому рядку деталей, куди по нього й ходять. */
-.pos-table > thead > tr > th[data-prio="3"],
-.pos-table > tbody > tr > td[data-prio="3"] { display: none; }
 /* Деталі прокручуються самі. Без цього широка вкладена таблиця (лоти —
    вісім колонок) розсувала ВЕСЬ .pos-table, і разом із нею по горизонталі
    починали їздити картки-рядки, які самі чудово вміщались. */
@@ -1449,15 +1444,19 @@ tr.sub-row > td:first-child { padding-left: calc(var(--oi-cell-pad-x) + var(--oi
   .pos-table > tbody > tr > td[data-label="Строк"] { text-align: left; }
   .pos-table > tbody > tr > td.num[data-prio] { text-align: right; }
   .pos-table > tbody > tr > td[data-prio]::before { content: none; }
-  /* «Вкладено» лишається схованим і тут: на 640-899 місця не досить на
-     сім колонок. Повертається на 900, де воно є. */
   .pos-table > tbody > tr:last-child > td { border-bottom: none; }
 }
 
-@media (min-width: 900px) {
+/* «Вкладено» — лише там, де є місце на сім колонок. На телефоні третє число в
+   картці з двох рядків — це вже таблиця без заголовків, і до 900 px сім колонок
+   теж не влазять; воно є в розкритому рядку деталей, куди по нього й ходять.
+
+   Одним правилом і ПІСЛЯ ярусів: доти воно ховало колонку до них, а ярус таблиці
+   повертав клітинки, не чіпаючи заголовка, — і на планшеті під «Вартістю» стояло
+   вкладене, а під «Дохідністю» — вартість. */
+@media (max-width: 899px) {
   .pos-table > thead > tr > th[data-prio="3"],
-  .pos-table > tbody > tr > td[data-prio="3"] { display: table-cell; }
-  .pos-table > tbody > tr > td.num[data-prio="3"] { text-align: right; }
+  .pos-table > tbody > tr > td[data-prio="3"] { display: none; }
 }
 
 /* Каретка розкриття. Кнопка, а не span: рядок деталей — це той самий
