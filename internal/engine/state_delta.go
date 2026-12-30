@@ -64,13 +64,18 @@ func (s Stand) level(level string) int64 {
 
 // StandOf — те саме з документа стану: кінець проміжку, що ще триває, мусить дорівнювати
 // капіталу в шапці до копійки.
+//
+// Тому ОВДП — залишком, як і в «Усіх портфелях», а не полем nominal_uah_eq: те складене
+// позиціями, а капітал лотами, і на валютних паперах вони розходяться на центи. А ще те
+// поле не знає часткових погашень, які з капіталу вже вийшли.
 func StandOf(today domain.Date, doc *state.Doc) Stand {
 	owed := doc.DepositsAccruedUAH.Minor()
-	return Stand{On: today,
-		Bonds: doc.NominalUAHEq.Minor(), Accrued: doc.AccruedUAH.Minor() + owed,
+	s := Stand{On: today, Accrued: doc.AccruedUAH.Minor() + owed,
 		Funds: doc.FundsUAH.Minor(), Deposits: doc.DepositsUAH.Minor() - owed,
 		NPF: doc.NPFUAH.Minor(), Reserve: doc.ReserveUAH.Minor(), Goals: doc.GoalsUAH.Minor(),
 		USDPct: doc.USDSharePct, EURPct: doc.EURSharePct}
+	s.Bonds = doc.CapitalUAH.Minor() - s.Capital()
+	return s
 }
 
 // standOn — те саме з журналів на кінець дня on, курсом дня rateOn.

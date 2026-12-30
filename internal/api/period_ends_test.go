@@ -378,3 +378,45 @@ func TestPastedNavCountsInCapital(t *testing.T) {
 		t.Errorf("попередній місяць %.2f → %.2f, чекали 31 000 → 34 000", before, after)
 	}
 }
+
+// «Стало» проміжку, що триває, — капітал із шапки до копійки: і тоді, коли частину
+// паперу вже погашено, і коли кожен лот округлюється до цента сам.
+func TestOpenPeriodEndsAtCapital(t *testing.T) {
+	srv, st := testServer(t)
+	ctx, today := t.Context(), domain.NewDate(time.Now())
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(nil, st.SaveRate(ctx, money.USD, 441_234, today.AddDays(-90)))
+	const part, ext = "UA4000666666", "XS4000666666"
+	must(nil, st.ReplaceDirectory(ctx, []nbu.Security{{
+		Bond: domain.Bond{ISIN: part, Nominal: money.New(1000_00, money.UAH), Maturity: today.AddMonths(12)},
+		Payments: []domain.Payment{
+			{ISIN: part, PayDate: today.AddDays(-20), Type: domain.PayEarly, PerBond: money.New(250_00, money.UAH)},
+			{ISIN: part, PayDate: today.AddMonths(12), Type: domain.PayRedemption, PerBond: money.New(750_00, money.UAH)}},
+	}, {
+		Bond:     domain.Bond{ISIN: ext, Nominal: money.New(1000_00, money.USD), Maturity: today.AddMonths(60)},
+		Payments: []domain.Payment{{ISIN: ext, PayDate: today.AddMonths(60), Type: domain.PayRedemption, PerBond: money.New(1000_00, money.USD)}},
+	}}, time.Now()))
+	must(st.AddLot(ctx, domain.Lot{ISIN: part, Qty: 8, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-60), Channel: "nord"}))
+	for range 3 {
+		must(st.AddLot(ctx, domain.Lot{ISIN: ext, Qty: 107, PricePerBond: money.New(703_45, money.USD), BuyDate: today.AddDays(-50), Channel: "nord"}))
+	}
+	for _, cur := range []string{money.UAH, money.USD} {
+		must(nil, st.SetSetting(ctx, engine.ReportCurrencyKey, cur))
+		var doc struct {
+			Capital float64 `json:"capital_uah"`
+		}
+		spendGet(t, srv.URL+"/api/summary", &doc)
+		for _, path := range []string{"digest?window=7", "period?month=" + string(today)[:7], "year?year=" + string(today)[:4]} {
+			var b endsBody
+			spendGet(t, srv.URL+"/api/"+path, &b)
+			if _, after, _ := b.row("capital"); after != doc.Capital || after == 0 {
+				t.Errorf("%s у %s: стало %.2f, а в шапці %.2f", path, cur, after, doc.Capital)
+			}
+		}
+	}
+}
