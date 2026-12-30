@@ -330,6 +330,13 @@ class Select {
   same("гроші, курс брокера", now({ rate: "44" }), "поля немає");
   if (!hint.textContent.includes("окремим рухом") || hint.hidden) bad.push("гроші: про курс брокера не сказано");
   same("гроші, курс стерто", now({ rate: "" }), "з резерву: готівка · 700,00 $");
+  // Погашену валюту запис візьме й тоді, коли платять гривнею.
+  ctx.summary.reserve.repaid.push({ bank: "Банк А", currency: "USD", amount: 300, since: `${YEAR}-03-10` });
+  now({ rate: "44", is_reserve: true });
+  if (!hint.textContent.includes("поповни резерв у цій установі на стільки, скільки запис узяв")) {
+    bad.push("гроші: курс брокера разом із погашеним у валюті — як його повернути, не сказано");
+  }
+  now({ rate: "", is_reserve: false });
   same("гроші, місце в запиті", JSON.stringify(reserveCashBody(form)), '{"place":"готівка"}');
 
   // Вклад цілі бере погашене своєї цілі, а не резерву.
