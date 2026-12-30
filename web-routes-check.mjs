@@ -226,25 +226,28 @@ for (const [name, tab, want] of [
 // сторінці якого стоїть людина. Застосунок веде її в «Позиції», і червоний
 // тост тут означав би відмову в тому, що щойно записалось. А стара закладка
 // мусить сказати, чого немає, — назвою, а не внутрішнім кодом.
-let App;
+//
+// Резерв — виняток: порожнього в списку немає, а журнал його рухів є.
 globalThis.HTMLElement = class {};
-globalThis.customElements = { get: () => undefined, define: (_, c) => { App = c; } };
-await import("./internal/api/web/js/app.js");
-for (const [item, warm, want] of [
-  ["bond:UA4000000001", true, ""],
-  ["bond:UA4000000001", false, "UA4000000001 більше немає в портфелі"],
-  ["fund:Inzhur OFFICE", false, "Inzhur OFFICE більше немає в портфелі"],
-  ["deposit:4", false, "Цього вкладу більше немає в портфелі"],
-  ["goal:2", false, "Цієї цілі більше немає в портфелі"],
+globalThis.customElements = { get: () => undefined, define: () => {} };
+const { OddInvestApp } = await import("./internal/api/web/js/app.js");
+for (const [item, warm, to, want] of [
+  ["bond:UA4000000001", true, "all/positions", ""],
+  ["bond:UA4000000001", false, "all/positions", "UA4000000001 більше немає в портфелі"],
+  ["fund:Inzhur OFFICE", false, "all/positions", "Inzhur OFFICE більше немає в портфелі"],
+  ["deposit:4", false, "all/positions", "Цього вкладу більше немає в портфелі"],
+  ["goal:2", false, "all/positions", "Цієї цілі більше немає в портфелі"],
+  ["reserve", false, "reserve/record", ""],
+  ["reserve:UAH::сейф", true, "reserve/record", ""],
 ]) {
   let said = "";
-  const app = Object.assign(Object.create(App.prototype),
+  const app = Object.assign(Object.create(OddInvestApp.prototype),
     { _tab: "portfolio", _item: item, _pane: "record", _toast: (m) => { said = m; } });
   app._resolveItem([{ id: "all", kind: "all" }], warm);
   const at = `${app._item}/${app._pane}`;
-  if (at !== "all/positions" || said !== want) {
+  if (at !== to || said !== want) {
     bad.push(`зниклий рядок  ${item}${warm ? " після запису" : ""} → ${at}, тост «${said}»`
-      + `  — мало бути all/positions, «${want}»`);
+      + `  — мало бути ${to}, «${want}»`);
   }
 }
 

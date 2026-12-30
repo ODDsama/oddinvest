@@ -58,6 +58,7 @@ function filterHTML(f, d) {
  *  в списку (розірваний чи резервний), показують «Позиції». */
 function hrefOf(item, known) {
   if (item === "debts") return routeFor("plan/debts/journal");
+  if (item === "reserve") return routeFor("portfolio/reserve/have");
   if (known.has(item)) return `#/portfolio/${seg(item)}/have`;
   return item.startsWith("deposit:") ? routeFor("portfolio/all/positions") : "";
 }

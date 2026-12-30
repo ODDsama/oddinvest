@@ -1351,10 +1351,12 @@ export class OddInvestApp extends HTMLElement {
       this._item = hit ? hit.id : "all";
       return true;
     }
+    // Сторінка резерву є й без рядка: порожнього резерву в списку немає, а
+    // журнал його рухів і форма першого — тут.
+    if (this._item === "reserve") return false;
     // Місце резерву, з якого все забрали, з рядків зникає — часто саме
     // щойно записаним зняттям. Це не втрачена позиція, а нуль: далі — резерв.
-    if (this._item.startsWith("reserve:") && !rows.some((r) => r.id === this._item)
-      && rows.some((r) => r.id === "reserve")) {
+    if (this._item.startsWith("reserve:") && !rows.some((r) => r.id === this._item)) {
       this._item = "reserve";
       return true;
     }
@@ -1454,8 +1456,9 @@ export class OddInvestApp extends HTMLElement {
     this._paintHeader();
     this._paintMaster();
     const page = PATHS.get(`${this._tab}/${this._item}/${this._pane}`);
-    const rowOf = this._allRows.find((r) => r.id === this._item);
-    this._announce(`${tab ? tab.label : ""} — ${rowOf ? rowOf.name : ""}`);
+    const rowOf = this._allRows.find((r) => r.id === this._item)
+      || { name: KIND_ONE[kindOfItem(this._item)] || "" };
+    this._announce(`${tab ? tab.label : ""} — ${rowOf.name}`);
 
     // 401 — не «бекенд не віддає зведення», а «сесії немає»: про це вже
     // питає діалог входу, і червона смуга під ним лякала б даремно.
@@ -1551,8 +1554,8 @@ export class OddInvestApp extends HTMLElement {
       views.map((p) => link("view-l", p, p.view || p.label, p.key === this._pane)).join("")}</nav>`}`;
     return `<div class="insp-h">
       ${pill}
-      <h1 class="insp-t">${esc(row ? row.name : "")}</h1>
-      ${row && row.sub ? `<span class="insp-s">${esc(row.sub)}</span>` : ""}
+      <h1 class="insp-t">${esc(row.name)}</h1>
+      ${row.sub ? `<span class="insp-s">${esc(row.sub)}</span>` : ""}
     </div>${rail}${body}`;
   }
 
