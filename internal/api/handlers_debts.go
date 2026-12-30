@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -71,7 +72,9 @@ func debtIntField(s, what string) (int64, error) {
 	return n, nil
 }
 
-func debtFromReq(req debtReq) (domain.Debt, error) {
+// debtFromReq — борг із форми. was — той самий борг до правки; для нового —
+// порожній.
+func debtFromReq(req debtReq, was domain.Debt) (domain.Debt, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return domain.Debt{}, errors.New("борг без назви: за нею його й шукатимуть")
@@ -170,7 +173,7 @@ func debtFromReq(req debtReq) (domain.Debt, error) {
 		}
 	}
 
-	if err := checkDebtShape(d, domain.NewDate(time.Now())); err != nil {
+	if err := checkDebtShape(d, was, domain.NewDate(time.Now())); err != nil {
 		return domain.Debt{}, err
 	}
 	return d, nil
@@ -182,7 +185,7 @@ func debtFromReq(req debtReq) (domain.Debt, error) {
 // Перевірка тут, а не в CHECK міграції, бо вона про ЗВʼЯЗОК полів, а не
 // про кожне окремо: SQLite вміє й такі CHECK, але помилка звідти прийшла б
 // текстом рушія, а не реченням, яке можна показати людині.
-func checkDebtShape(d domain.Debt, today domain.Date) error {
+func checkDebtShape(d, was domain.Debt, today domain.Date) error {
 	// ПОГАШЕНО НАПЕРЕД НЕ БУВАЄ, і це не формальність.
 	//
 	// Спіймано на живих даних: власник завів картку й поставив у це поле
@@ -224,7 +227,11 @@ func checkDebtShape(d domain.Debt, today domain.Date) error {
 		// Ціль виходу в минулому не питання, а спогад: «чи встигну» до
 		// дати, яка минула, не ставлять. Порожньо лишається законним — це
 		// й означає «режиму виходу немає».
-		if d.ExitBy != "" && !d.ExitBy.After(today) {
+		//
+		// Лише коли дату ставлять. Ціль, що минула сама, приїжджає з формою
+		// разом із рештою полів, і відмова за неї не давала б виправити ні
+		// ставки, ні ліміту.
+		if d.ExitBy != "" && d.ExitBy != was.ExitBy && !d.ExitBy.After(today) {
 			return errors.New("«вийти в нуль до» — це майбутня дата: " +
 				"до вчорашньої встигати вже нема куди")
 		}
@@ -286,7 +293,7 @@ func (s *Server) handleAddDebt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	d, err := debtFromReq(req)
+	d, err := debtFromReq(req, domain.Debt{})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -314,7 +321,16 @@ func (s *Server) handleUpdateDebt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	d, err := debtFromReq(req)
+	debts, err := s.st.ListDebts(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	var was domain.Debt
+	if i := slices.IndexFunc(debts, func(d domain.Debt) bool { return d.ID == id }); i >= 0 {
+		was = debts[i]
+	}
+	d, err := debtFromReq(req, was)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

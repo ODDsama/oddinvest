@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ODDsama/oddinvest/internal/domain"
 )
 
 // did — id боргу рядком для шляху й тіла запиту.
@@ -274,5 +277,32 @@ func TestInstallmentPrepayLowersDebtTotal(t *testing.T) {
 	}
 	if got := total(); got != 9_000 {
 		t.Errorf("після доплати 3 000 борг %.2f, чекали 9 000", got)
+	}
+}
+
+// Ціль «вийти в нуль до», чия дата минула сама, не тримає решти картки: форма
+// надсилає її разом з усіма полями. Поставити минулу дату, якої не було, —
+// далі відмова.
+func TestCardEditsAfterExitDatePassed(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	id, err := st.AddDebt(context.Background(), domain.Debt{Name: "Картка", Kind: domain.DebtCard,
+		Currency: "UAH", StatementDay: 30, APRBp: 4788, ExitBy: today.AddDays(-10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(exit domain.Date) (*http.Response, string) {
+		t.Helper()
+		return do(t, "PUT", srv.URL+"/api/debts/"+did(id), `{"name":"Картка","kind":"card","currency":"UAH",
+			"statement_day":"30","apr_pct":"35.88","exit_by":"`+string(exit)+`"}`)
+	}
+	if resp, out := put(today.AddDays(-10)); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("правка ставки з давньою ціллю: %d %s", resp.StatusCode, out)
+	}
+	if debts, err := st.ListDebts(context.Background()); err != nil || debts[0].APRBp != 3588 {
+		t.Errorf("ставка не змінилась: %+v (%v)", debts, err)
+	}
+	if resp, out := put(today.AddDays(-5)); resp.StatusCode != http.StatusBadRequest || !strings.Contains(out, "майбутня дата") {
+		t.Errorf("нова минула дата: %d %s", resp.StatusCode, out)
 	}
 }
