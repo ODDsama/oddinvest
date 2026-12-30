@@ -36,6 +36,7 @@ import { sensitivityHTML } from "./forecast.js";
 import { milestonesEditHTML, wireMilestones } from "./capital-milestones.js";
 import { wireDisclosures } from "../disclosure.js";
 import { CURRENCIES } from "../constants.js";
+import { overLimit } from "../master.js";
 import { routeFor } from "../routes.js";
 import { splitWords } from "./balancer.js";
 
@@ -229,13 +230,26 @@ function sharesCard(s) {
 `;
 }
 
-function limitsCard(s) {
+// Що саме вийшло за ліміт — тут же: значок «Політика 1» у шапці доводив до
+// форми, у якій причини не було. Без зведення рядка немає, і це не «все
+// гаразд»: сторінка на нього не чекає.
+function limitsCard(ctx, s) {
+  const over = overLimit(ctx.summary || {});
   return `<div class="card">
   <h2 class="h-row">Ліміти концентрації ${infoBtn("setLimits")}</h2>
+  ${over.length ? `<div class="note">Зараз понад ліміт: ${over.map((r) =>
+    `<b>${overName(r)} — ${pct(r.share_pct)}</b>`).join(", ")} ·
+    <a class="lnk" href="${routeFor("portfolio/all/limits")}">подивитись</a></div>` : ""}
   ${settingsForm("limitsForm", s, SPEC.limits)}
 </div>
 `;
 }
+
+// Фонд, НПФ і «установу не вказано» називає підпис рядка: ключ у них службовий.
+// У паперу навпаки — підпис з довідника («Середньострокові») спільний для
+// половини паперів, а шукають його за ISIN.
+const overName = (r) => (r.dimension === "year" ? `погашення ${esc(r.key)} року`
+  : esc(/^(fund:|npf:|—$)/.test(r.key) ? r.label : r.key));
 
 function reserveSettingsCard(s) {
   return `<div class="card">
@@ -446,7 +460,7 @@ export async function strategy(ctx, main) {
   // Нуль — теж не частка: «тільки в доларі» ставить ціль євро нулем.
   const fresh = !SPEC.shares.some(({ key }) => s[key] && Number(s[key]) !== 0);
   main.innerHTML = `${strategyStateHTML(ctx, s, fresh)}${goalCard(s)}${milestonesEditHTML(ctx, milestones)}${
-    sharesCard(s)}${limitsCard(s)}${strategySetsHTML(ctx, s, fresh)}`;
+    sharesCard(s)}${limitsCard(ctx, s)}${strategySetsHTML(ctx, s, fresh)}`;
   wireStrategy(ctx, main, s);
   onSubmit(ctx, main.querySelector("#goalForm"), settingsPut(SPEC.goal));
   wireMilestones(ctx, main, milestones);
