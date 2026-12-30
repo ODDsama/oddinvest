@@ -157,7 +157,7 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 	if op.ID != 0 {
 		ops = slices.DeleteFunc(ops, func(o store.ReserveOp) bool { return o.ID == op.ID })
 	}
-	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil)
+	was, will, err := s.ReserveCash(r.Context(), append(ops, op), nil, nil)
 	if err != nil {
 		return err
 	}
@@ -175,7 +175,7 @@ func (s *Server) askReserve(r *http.Request, op store.ReserveOp) error {
 				engine.MoneyText(money.New(have[cur], cur)), engine.MoneyText(money.New(v, cur))))
 		}
 	}
-	return append(out, takenDoubts(was, will)...).ask(r)
+	return append(out, takenDoubts(will)...).ask(r)
 }
 
 // askGoal — рух, після якого зібраного в цілі стане менше нуля. Рахується в

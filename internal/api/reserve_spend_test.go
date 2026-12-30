@@ -214,6 +214,7 @@ func TestReserveAsksAboutCashAlreadyRolledOver(t *testing.T) {
 		// Лишилось 2 000: правка повертає їх на день, коли їх уже забрала пролонгація.
 		{409, "5 000,00 ₴, а не 2 000,00 ₴", guardCase{"зняття раніше", "PUT", "reserve/4", `{"date":"@-55","amount":"-3000","bank":"nord"}`}},
 		{409, "4 000,00 ₴, а не 2 000,00 ₴", guardCase{"вклад раніше", "PUT", "term-deposits/4", dep("ПРУТ", "2000", "@-55", "@200", "")}},
+		{409, "3 000,00 ₴, а не 2 000,00 ₴", guardCase{"вклад резерву раніше", "PUT", "term-deposits/5", dep("nord", "1000", "@-55", "@200", reserve)}},
 		{204, "", guardCase{"нотатка", "PUT", "term-deposits/4", dep("ПРУТ", "2000", "@-10", "@200", `,"note":"так"`)}},
 	} {
 		code, text, ask := guardReply(t, srv.URL, c.guardCase)
@@ -265,6 +266,105 @@ func TestReserveSourceAsksWhenSpent(t *testing.T) {
 		if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
 			t.Errorf("%s: %d confirm=%v %q, чекали %d %q", c.name, code, ask, text, c.want, c.text)
 		}
+	}
+}
+
+// Залишок у питанні — той, що справді стане: новий чи виправлений запис рахується
+// разом зі своїми виплатами й тим, що взяв із погашеного. Після згоди готівка nord
+// рівно така, яку обіцяли.
+func TestReserveQuestionCountsTheRecordItself(t *testing.T) {
+	dep := func(bank, sum, open, until, more string) string {
+		return `{"bank":"` + bank + `","principal":"` + sum + `","rate_pct":"0","open_date":"` + open + `","maturity_date":"` + until + `","is_reserve":true` + more + `}`
+	}
+	lot := func(isin, qty, on, more string) string {
+		return `{"isin":"` + isin + `","qty":` + qty + `,"price_per_bond":"1000","buy_date":"` + on + `","channel":"nord","is_reserve":true` + more + `}`
+	}
+	move := func(on, sum string) [2]string {
+		return [2]string{"reserve", `{"date":"` + on + `","amount":"` + sum + `","bank":"nord"}`}
+	}
+	const spend = `,"from_reserve":{"bank":"nord"}`
+	partly := [][2]string{move("@-100", "5000"), move("@-5", "-3000")}
+	taken := [][2]string{move("@-100", "5000"), move("@-5", "-5000")}
+	repaid := [][2]string{{"term-deposits", dep("nord", "10000", "@-100", "@-60", "")}, move("@-5", "-8000")}
+	rolled := [][2]string{{"term-deposits", dep("nord", "10000", "@-100", "@-60", "")},
+		{"term-deposits", dep("nord", "10000", "@-50", "@200", "")}}
+	topped := [][2]string{move("@-100", "500"), {"term-deposits", dep("nord", "3000", "@-90", "@-20", "")},
+		{"term-deposits/1/topups", `{"date":"@-60","amount":"500"` + spend + `}`}, move("@-5", "-3400")}
+	// Чотири продано ще з портфеля, решту переведено в резерв і там погашено.
+	moved := append(partly, [2]string{"lots", lot(gOld, "10", "@-95", `,"reserve_since":"@-60"`)},
+		[2]string{"sales", `{"lot_id":1,"qty":4,"clean_per_bond":"1000","sale_date":"@-70"}`})
+	redeemed := [][2]string{move("@-100", "5000"), {"lots", lot(gOld, "4", "@-90", spend)}, move("@-5", "-5300")}
+	for _, c := range []struct {
+		was  [][2]string
+		want int
+		text string
+		cash float64
+		guardCase
+	}{
+		{partly, 201, "", 2000, guardCase{"забутий вклад, уже погашений", "POST", "term-deposits", dep("nord", "5000", "@-90", "@-20", spend)}},
+		{partly, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"живий вклад", "POST", "term-deposits", dep("nord", "5000", "@-90", "@200", spend)}},
+		{partly, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"повернувся в інший банк", "POST", "term-deposits", dep("ПРУТ", "5000", "@-90", "@-20", spend)}},
+		{partly, 201, "", 2400, guardCase{"забутий папір, уже погашений", "POST", "lots", lot(gOld, "4", "@-90", spend)}},
+		{taken, 201, "", 0, guardCase{"забутий вклад, а готівки вже нуль", "POST", "term-deposits", dep("nord", "5000", "@-90", "@-20", spend)}},
+		{taken, 400, "немає готівки", 0, guardCase{"живий вклад, а готівки нуль", "POST", "term-deposits", dep("nord", "5000", "@-90", "@200", spend)}},
+		{moved, 409, "8 600,00 ₴, а стане −1 400,00 ₴", -1400, guardCase{"поруч із переведеним лотом", "POST", "lots", lot(gUAH, "10", "@-4", spend)}},
+
+		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"вклад до зняття", "POST", "term-deposits", dep("nord", "5000", "@-50", "@200", "")}},
+		{repaid, 409, "2 000,00 ₴, а стане −3 000,00 ₴", -3000, guardCase{"папір до зняття", "POST", "lots", lot(gUAH, "5", "@-50", "")}},
+		{repaid, 201, "", 0, guardCase{"вклад після зняття", "POST", "term-deposits", dep("nord", "5000", "@-4", "@200", "")}},
+		{repaid, 201, "", 2000, guardCase{"вклад в іншому банку", "POST", "term-deposits", dep("ПРУТ", "5000", "@-50", "@200", "")}},
+		{append(repaid, [2]string{"term-deposits", dep("nord", "1000", "@-4", "@200", "")}), 201, "", 0,
+			guardCase{"поповнення після зняття", "POST", "term-deposits/2/topups", `{"date":"@-3","amount":"3000"}`}},
+		{append(repaid, [2]string{"term-deposits", dep("nord", "1000", "@-50", "@200", "")}), 409, "1 000,00 ₴, а стане −2 000,00 ₴", -2000,
+			guardCase{"поповнення до зняття", "POST", "term-deposits/2/topups", `{"date":"@-40","amount":"3000"}`}},
+
+		{append(rolled, move("@-20", "8000")), 409, "16 000,00 ₴, а не 8 000,00 ₴", 16000,
+			guardCase{"забутий вклад забрав гроші пролонгації", "POST", "term-deposits", dep("nord", "8000", "@-55", "@-30", spend)}},
+		{append(rolled, move("@-20", "8000")), 201, "", 8000,
+			guardCase{"повернув ще до пролонгації", "POST", "term-deposits", dep("nord", "8000", "@-55", "@-52", spend)}},
+		{rolled, 400, "немає готівки", 0, guardCase{"усе забрала пролонгація", "POST", "term-deposits", dep("nord", "8000", "@-55", "@200", spend)}},
+
+		{topped, 204, "", 100, guardCase{"більше поповнення погашеного вкладу", "PUT", "term-deposits/1/topups/1", `{"date":"@-60","amount":"700"}`}},
+		{redeemed, 204, "", 200, guardCase{"більший лот погашеного паперу", "PUT", "lots/1", lot(gOld, "5", "@-90", "")}},
+		{redeemed, 409, "100,00 ₴, а стане −200,00 ₴", -200, guardCase{"менший лот погашеного паперу", "PUT", "lots/1", lot(gOld, "1", "@-90", "")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv, st := testServer(t)
+			guardDirectory(t, st)
+			for _, r := range c.was {
+				if code, text, _ := guardReply(t, srv.URL, guardCase{"доти", "POST", r[0] + "?confirm=1", r[1]}); code != http.StatusCreated {
+					t.Fatalf("%s: %d %s", r[1], code, text)
+				}
+			}
+			code, text, ask := guardReply(t, srv.URL, c.guardCase)
+			if code != c.want || ask != (c.want == http.StatusConflict) || !strings.Contains(strings.ReplaceAll(text, "\u00a0", " "), c.text) {
+				t.Errorf("%d confirm=%v %q, чекали %d %q", code, ask, text, c.want, c.text)
+			}
+			if code >= http.StatusBadRequest {
+				c.path += "?confirm=1"
+				if code, text, _ := guardReply(t, srv.URL, c.guardCase); (code < http.StatusBadRequest) != ask {
+					t.Errorf("зі згодою: %d %s", code, text)
+				}
+			}
+			var doc struct {
+				Reserve struct {
+					Holdings []struct {
+						Bank   string
+						Amount float64
+					}
+				}
+			}
+			spendGet(t, srv.URL+"/api/summary", &doc)
+			var cash float64
+			for _, h := range doc.Reserve.Holdings {
+				if h.Bank == "nord" {
+					cash = h.Amount
+				}
+			}
+			if cash != c.cash {
+				t.Errorf("готівки nord стало %v, чекали %v", cash, c.cash)
+			}
+		})
 	}
 }
 

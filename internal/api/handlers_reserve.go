@@ -125,35 +125,45 @@ type fromReserveReq struct {
 // spendKey — на що пішло зняття; у поповнення названий і його вклад.
 type spendKey struct{ lot, dep, topup int64 }
 
-// spendReserve — зняття готівки резерву на новий запис вартістю cost і питання,
-// чи її там вистачає. from == nil — запис за нові гроші.
+// newRecord — id запису, якого ще немає: у розрахунку готівки він стоїть поруч із
+// записаними й у парі зі своїм зняттям. Не відʼємний: такий у портфельної половини
+// переведеного лота (engine/reserve_bonds.go).
+const newRecord = math.MaxInt64
+
+// spendReserve — зняття готівки резерву на новий запис key вартістю cost і питання,
+// чи її там вистачає. from == nil — запис за нові гроші, але й він у резерві бере
+// спершу погашене. deps і lot — як у ReserveCash, разом із самим записом: забутий
+// вклад, уже погашений, узяте повернув.
 //
 // Готівка — саме ЦЬОГО місця, а не всього резерву, як в askReserve: людина щойно
 // вибрала його зі списку, де поруч стояла сума.
-func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, cost *money.Money, on domain.Date) (*store.ReserveOp, doubts, error) {
-	if from == nil {
-		return nil, nil, nil
-	}
-	op := store.ReserveOp{Date: on, Amount: -cost.Amount(), Currency: cost.Currency().Code,
-		Bank: strings.TrimSpace(from.Bank), Place: strings.TrimSpace(from.Place)}
+func (s *Server) spendReserve(ctx context.Context, from *fromReserveReq, key spendKey, cost *money.Money, on domain.Date, deps []domain.Deposit, lot *domain.Lot) (*store.ReserveOp, doubts, error) {
 	ops, err := s.st.ListReserveOps(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	was, will, err := s.ReserveCash(ctx, append(ops, op), nil)
+	if from == nil {
+		out, err := s.reserveDoubts(ctx, ops, deps, lot)
+		return nil, out, err
+	}
+	op := store.ReserveOp{Date: on, Amount: -cost.Amount(), Currency: cost.Currency().Code,
+		Bank: strings.TrimSpace(from.Bank), Place: strings.TrimSpace(from.Place),
+		LotID: key.lot, DepositID: key.dep, TopupID: key.topup}
+	was, will, err := s.ReserveCash(ctx, append(ops, op), deps, lot)
 	if err != nil {
 		return nil, nil, err
 	}
-	if was[engine.ReserveSpot{Bank: op.Bank, Place: op.Place, Currency: op.Currency}].Total() <= 0 {
+	at := engine.ReserveSpot{Bank: op.Bank, Place: op.Place, Currency: op.Currency}
+	if have := was[at].Total(); have <= 0 && will[at].Total()-will[at].Rolled < have {
 		return nil, nil, engine.BadRequestf("у резерві (%s) немає готівки в %s", spotName(op.Bank, op.Place), op.Currency)
 	}
-	return &op, append(cashDoubts(was, will), takenDoubts(was, will)...), nil
+	return &op, append(cashDoubts(was, will), takenDoubts(will)...), nil
 }
 
 // respendReserve — чи вистачить готівки на нову вартість запису, купленого за
 // неї раніше: його зняття піде за правкою, і сумою, і днем (store.updateSpending).
-// Запис за нові гроші питань не має. deps — як у reserveDoubts.
-func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money, on domain.Date, deps []domain.Deposit) (doubts, error) {
+// deps і lot — уже з виправленим записом, як у spendReserve.
+func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.Money, on domain.Date, deps []domain.Deposit, lot *domain.Lot) (doubts, error) {
 	ops, err := s.st.ListReserveOps(ctx)
 	if err != nil {
 		return nil, err
@@ -171,27 +181,23 @@ func (s *Server) respendReserve(ctx context.Context, key spendKey, cost *money.M
 			op.Date, op.Amount = on, -cost.Amount()
 		}
 	}
-	return s.reserveDoubts(ctx, ops, deps)
+	return s.reserveDoubts(ctx, ops, deps, lot)
 }
 
-// reserveDoubts — питання до готівки резерву, коли рухами стануть ops, а вкладами
-// deps. nil — вклади ті самі; інакше пул міняють вони, і takenDoubts мовчить.
-func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit) (doubts, error) {
-	was, will, err := s.ReserveCash(ctx, ops, deps)
+// reserveDoubts — питання до готівки резерву, коли записи стануть такими
+// (ReserveCash).
+func (s *Server) reserveDoubts(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) (doubts, error) {
+	was, will, err := s.ReserveCash(ctx, ops, deps, lot)
 	if err != nil {
 		return nil, err
 	}
-	out := cashDoubts(was, will)
-	if deps == nil {
-		out = append(out, takenDoubts(was, will)...)
-	}
-	return out, nil
+	return append(cashDoubts(was, will), takenDoubts(will)...), nil
 }
 
 // askSource — видалення запису, що приніс готівку в резерв: її вже могли
 // витратити. Лишаються рухи ops і вклади deps.
 func (s *Server) askSource(r *http.Request, ops []store.ReserveOp, deps []domain.Deposit) error {
-	out, err := s.reserveDoubts(r.Context(), ops, deps)
+	out, err := s.reserveDoubts(r.Context(), ops, deps, nil)
 	if err != nil {
 		return err
 	}
@@ -213,14 +219,14 @@ func cashDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
 
 // takenDoubts — місця, де рух заднім числом забирає гроші, які згодом пішли в
 // пролонгацію (earmark_pool.go): вона стає купленою за нові, і резерв меншає не
-// на всю суму. Пул від самих рухів журналу росте лише так.
-func takenDoubts(was, will map[engine.ReserveSpot]engine.SpotCash) doubts {
+// на всю суму.
+func takenDoubts(will map[engine.ReserveSpot]engine.SpotCash) doubts {
 	var out doubts
 	for at, c := range will {
-		if back := c.Pool - was[at].Pool; back > 0 {
+		if c.Rolled > 0 {
 			out = append(out, fmt.Sprintf("Готівки резерву тут (%s) стане %s, а не %s: ці гроші вже пішли в пізніший вклад чи папір, і його частину буде пораховано новими грошима.",
 				spotName(at.Bank, at.Place), engine.MoneyText(money.New(c.Total(), at.Currency)),
-				engine.MoneyText(money.New(c.Total()-back, at.Currency))))
+				engine.MoneyText(money.New(c.Total()-c.Rolled, at.Currency))))
 		}
 	}
 	slices.Sort(out)

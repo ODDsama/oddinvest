@@ -125,7 +125,7 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 		}
 		was, _ := checkLot(saved, b, today) //nolint:errcheck // відмови нова версія лота вже пройшла
 		ask = ask.except(was)
-		if short, err = s.respendReserve(ctx, spendKey{lot: id}, cost, bd, nil); err != nil {
+		if short, err = s.respendReserve(ctx, spendKey{lot: id}, cost, bd, nil, &lot); err != nil {
 			return out, nil, err
 		}
 	} else {
@@ -134,7 +134,9 @@ func (s *Server) lotFromReq(r *http.Request, req lotReq, id int64) (domain.Lot, 
 			// нею не мало б звідки взяти гривневу суму після правки.
 			return out, nil, engine.BadRequestf("за курсом брокера заплачено гривнею — запиши лот за нові гроші, а гривню зніми в журналі резерву")
 		}
-		if from, short, err = s.spendReserve(ctx, req.FromReserve, cost, bd); err != nil {
+		fresh := lot
+		fresh.ID = newRecord
+		if from, short, err = s.spendReserve(ctx, req.FromReserve, spendKey{lot: fresh.ID}, cost, bd, nil, &fresh); err != nil {
 			return out, nil, err
 		}
 	}

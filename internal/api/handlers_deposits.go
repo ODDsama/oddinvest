@@ -181,6 +181,12 @@ func (s *Server) depositByID(ctx context.Context, id int64) (domain.Deposit, err
 	return domain.Deposit{}, fmt.Errorf("вклад: %w", store.ErrNotFound)
 }
 
+// depositsWith — вклади разом із новим чи виправленим d.
+func (s *Server) depositsWith(ctx context.Context, d domain.Deposit) ([]domain.Deposit, error) {
+	deps, err := s.st.ListTermDeposits(ctx)
+	return append(slices.DeleteFunc(deps, func(x domain.Deposit) bool { return x.ID == d.ID }), d), err
+}
+
 func (s *Server) handleTermDeposits(w http.ResponseWriter, r *http.Request) {
 	deps, err := s.st.ListTermDeposits(r.Context())
 	if err != nil {
@@ -349,17 +355,26 @@ func (s *Server) topupFromReq(r *http.Request, depID, id int64) (domain.DepositT
 		return domain.DepositTopup{}, nil, http.StatusBadRequest,
 			errors.New("сума поповнення має бути більшою за нуль")
 	}
+	t := domain.DepositTopup{ID: id, DepositID: depID, Date: d, Amount: amt}
+	fresh := t
+	fresh.ID = cmp.Or(id, newRecord)
+	dep.Topups = append(slices.DeleteFunc(dep.Topups, func(x domain.DepositTopup) bool { return x.ID == id }), fresh)
+	deps, err := s.depositsWith(r.Context(), dep)
+	if err != nil {
+		return t, nil, http.StatusInternalServerError, err
+	}
 	var from *store.ReserveOp
 	var short doubts
-	if cost := money.New(amt, dep.Currency); id != 0 {
-		short, err = s.respendReserve(r.Context(), spendKey{dep: depID, topup: id}, cost, d, nil)
+	key, cost := spendKey{dep: depID, topup: fresh.ID}, money.New(amt, dep.Currency)
+	if id != 0 {
+		short, err = s.respendReserve(r.Context(), key, cost, d, deps, nil)
 	} else {
-		from, short, err = s.spendReserve(r.Context(), req.FromReserve, cost, d)
+		from, short, err = s.spendReserve(r.Context(), req.FromReserve, key, cost, d, deps, nil)
 	}
 	if err == nil {
 		err = short.ask(r)
 	}
-	return domain.DepositTopup{ID: id, DepositID: depID, Date: d, Amount: amt}, from, http.StatusBadRequest, err
+	return t, from, http.StatusBadRequest, err
 }
 
 // handleAddDepositTopup — POST /api/term-deposits/{id}/topups.
@@ -437,10 +452,16 @@ func (s *Server) handleAddTermDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := termDepositFromReq(req)
+	var deps []domain.Deposit
+	if err == nil {
+		fresh := d
+		fresh.ID = newRecord
+		deps, err = s.depositsWith(r.Context(), fresh)
+	}
 	var from *store.ReserveOp
 	var short doubts
 	if err == nil {
-		from, short, err = s.spendReserve(r.Context(), req.FromReserve, money.New(d.Principal, d.Currency), d.OpenDate)
+		from, short, err = s.spendReserve(r.Context(), req.FromReserve, spendKey{dep: newRecord}, money.New(d.Principal, d.Currency), d.OpenDate, deps, nil)
 	}
 	if err == nil {
 		err = append(depositDoubts(d), short...).ask(r)
@@ -495,20 +516,13 @@ func (s *Server) handleUpdateTermDeposit(w http.ResponseWriter, r *http.Request)
 	}
 	// Погашений вклад резерву — джерело його готівки: правка міняє її не лише
 	// зняттям на сам вклад.
-	var deps []domain.Deposit
-	if d.IsReserve || saved.IsReserve {
-		if deps, err = s.st.ListTermDeposits(r.Context()); err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
-			return
-		}
-		d.Topups = saved.Topups
-		for i := range deps {
-			if deps[i].ID == id {
-				deps[i] = d
-			}
-		}
+	d.Topups = saved.Topups
+	deps, err := s.depositsWith(r.Context(), d)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
-	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency), d.OpenDate, deps)
+	short, err := s.respendReserve(r.Context(), spendKey{dep: id}, money.New(d.Principal, d.Currency), d.OpenDate, deps, nil)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

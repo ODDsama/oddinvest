@@ -44,17 +44,19 @@ func (c reserveCash) rows() []state.ReserveHolding {
 }
 
 // SpotCash — готівка місця: за журналом і від погашених вкладів та паперів
-// (earmark_pool.go).
-type SpotCash struct{ Journal, Pool int64 }
+// (earmark_pool.go). Rolled — яку частину Pool лишили там самі зміни журналу: ці
+// гроші вже забирала пізніша пролонгація, а тепер вона куплена за нові.
+type SpotCash struct{ Journal, Pool, Rolled int64 }
 
 func (c SpotCash) Total() int64 { return c.Journal + c.Pool }
 
 // ReserveCash — готівка резерву зараз і така, якою стане, коли рухами будуть ops,
-// а вкладами deps (nil — ті, що є).
+// вкладами deps (nil — ті, що є), а лот lot додасться чи зміниться (nil — жоден).
 //
 // Перераховується цілком, а не додаванням суми: рух заднім числом міняє й те,
-// що згодом узяла з пулу пролонгація.
-func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit) (was, will map[ReserveSpot]SpotCash, err error) {
+// що згодом узяла з пулу пролонгація, а забутий вклад, уже погашений, повертає
+// взяте.
+func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []domain.Deposit, lot *domain.Lot) (was, will map[ReserveSpot]SpotCash, err error) {
 	today := domain.NewDate(time.Now())
 	src, err := e.loadSources(ctx, today)
 	if err != nil {
@@ -70,7 +72,7 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 		for p, v := range pools.left {
 			if p.goal == 0 {
 				k := ReserveSpot{Bank: p.bank, Currency: p.cur}
-				out[k] = SpotCash{out[k].Journal, v}
+				out[k] = SpotCash{Journal: out[k].Journal, Pool: v}
 			}
 		}
 		return out, err
@@ -78,10 +80,41 @@ func (e *Engine) ReserveCash(ctx context.Context, ops []store.ReserveOp, deps []
 	if was, err = count(); err != nil {
 		return nil, nil, err
 	}
-	if src.reserveOps = ops; deps != nil {
+	if deps != nil {
 		src.termDeposits = deps
 	}
-	will, err = count()
+	if lot != nil {
+		if !slices.ContainsFunc(src.lotRecords, func(l domain.Lot) bool { return l.ISIN == lot.ISIN }) {
+			pays, err := e.st.PaymentsFor(ctx, []string{lot.ISIN})
+			if err != nil {
+				return nil, nil, err
+			}
+			src.pays = append(src.pays, pays...)
+		}
+		src.lots = append(slices.DeleteFunc(src.lotRecords, func(l domain.Lot) bool { return l.ID == lot.ID }), *lot)
+		src.sales = src.saleRecords
+		src.takeReserveLots(today)
+	}
+	journal := src.reserveOps
+	src.reserveOps = ops
+	if will, err = count(); err != nil {
+		return nil, nil, err
+	}
+	// Скільки лишили самі рухи — проти тих самих нових записів зі старим
+	// журналом. Нове зняття стоїть у ньому нулем: купівля все одно оплачена не
+	// з пулу.
+	for _, op := range ops {
+		if op.ID == 0 {
+			op.Amount = 0
+			journal = append(journal, op)
+		}
+	}
+	src.reserveOps = journal
+	before, err := count()
+	for at, c := range will {
+		c.Rolled = c.Pool - before[at].Pool
+		will[at] = c
+	}
 	return was, will, err
 }
 
