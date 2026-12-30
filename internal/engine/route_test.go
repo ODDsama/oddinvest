@@ -629,14 +629,21 @@ func TestRoutePickIsPerLeg(t *testing.T) {
 
 // Рядок місяця нічого не губить і не додає: надійшло стільки, скільки в його ногах,
 // а «було чекало + надійшло» розходиться на призначення й «лишилось чекати».
-// Два рахунки, резерв і частки менші за сотню — щоб кожен шматок смуги був живий.
+// Три горщики, резерв, ціль, погашення й частки, менші за сотню й уже добрані, —
+// щоб кожен шматок рядка був живий; наприкінці тест це й перевіряє.
 func TestRouteTotalsAddUp(t *testing.T) {
-	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 60, 0), kindRow("funds", 20, 90000)},
+	doc := allocDoc([]state.RebalanceRow{kindRow("bonds", 60, 66000), kindRow("funds", 20, 24000)},
 		&state.Reserve{FillNowUAH: state.Major(700, money.UAH), FillMonthUAH: state.Major(700, money.UAH), GapUAH: state.Major(40000, money.UAH)})
-	doc.Settings = routeSettings(10000, 6, 10)
-	inc := routeInc("nord", money.UAH, routeFlow("2026-09-10", 3300, "UA0001"), routeFlow("2026-09-20", 450, "UA0001"),
-		routeFlow("2026-11-10", 2900, "UA0001"))
+	// Резерв і ціль беруть лише в серпні, з документа: стелі на дальші місяці не
+	// задано, інакше вони добирали б і залишки, і чекати не було б чому.
+	doc.Settings = &state.SettingsDoc{}
+	doc.Goals = []state.Goal{{ID: 1, Name: "Авто", FillNowUAH: state.Major(350, money.UAH),
+		FillMonthUAH: state.Major(350, money.UAH), GapUAH: state.Major(90000, money.UAH)}}
+	redeemed := routeFlow("2026-11-10", 2900, "UA0001")
+	redeemed.Principal = 2000_00
+	inc := routeInc("nord", money.UAH, routeFlow("2026-08-30", 3300, "UA0001"), routeFlow("2026-09-20", 450, "UA0001"), redeemed)
 	maps.Copy(inc, routeInc("inzhur", money.UAH, routeFlow("2026-09-15", 640, "Фонд"), routeFlow("2026-12-15", 640, "Фонд")))
+	maps.Copy(inc, routeInc("nord", money.USD, routeFlow("2026-11-05", 6, "XS0001")))
 	got := buildRoute(doc, []suggestion{bondSug("UA0001", 1000, money.UAH), fundSug("Фонд", 11)}, inc,
 		routePlans(7000), nil, allocRates, nil, nil, routeToday)
 
@@ -649,23 +656,30 @@ func TestRouteTotalsAddUp(t *testing.T) {
 			want[month][key] += m.Minor()
 		}
 	}
+	pots := map[brokerCur]int64{}
 	for _, leg := range got.Legs {
 		m := leg.Date[:7]
 		add(m, "надійде", leg.InflowUAH)
+		add(m, "тіло", leg.PrincipalUAH)
 		if leg.Reserve != nil {
 			add(m, "reserve", leg.Reserve.AmountUAH)
 		}
+		add(m, "goals", leg.GoalsUAH)
 		add(m, "free", leg.FreeUAH)
 		for _, l := range leg.Lines {
 			add(m, allocKind[l.Kind], l.TotalUAH)
 		}
+		pots[brokerCur{Broker: leg.Broker, Currency: leg.Currency}] = leg.RestUAH.Minor()
 	}
-	if len(got.Totals) != 3 {
-		t.Fatalf("місяців %d, чекали 3 — вересень, листопад, грудень: %+v", len(got.Totals), got.Totals)
+	if len(got.Totals) != 4 {
+		t.Fatalf("місяців %d, чекали 4 — серпень, вересень, листопад, грудень: %+v", len(got.Totals), got.Totals)
 	}
-	waited := int64(0)
+	waited, alive := int64(0), map[string]bool{}
 	for _, m := range got.Totals {
 		have, spent := map[string]int64{"надійде": m.InflowUAH.Minor()}, int64(0)
+		if !m.PrincipalUAH.IsZero() {
+			have["тіло"] = m.PrincipalUAH.Minor()
+		}
 		for _, p := range m.Parts {
 			have[p.Key] = p.UAH.Minor()
 			spent += p.UAH.Minor()
@@ -673,11 +687,24 @@ func TestRouteTotalsAddUp(t *testing.T) {
 		if !maps.Equal(have, want[m.Month]) {
 			t.Errorf("%s: рядок каже %v, ноги — %v", m.Month, have, want[m.Month])
 		}
+		for k := range have {
+			alive[k] = true
+		}
 		if waited+m.InflowUAH.Minor() != spent+m.RestUAH.Minor() {
 			t.Errorf("%s: чекало %d + надійшло %d ≠ пішло %d + чекає %d", m.Month,
 				waited, m.InflowUAH.Minor(), spent, m.RestUAH.Minor())
 		}
 		waited = m.RestUAH.Minor()
+	}
+	for _, k := range []string{"тіло", "reserve", "goals", "bonds", "funds", "free"} {
+		if !alive[k] {
+			t.Errorf("у жодному місяці немає «%s» — фікстура цього шматка не перевіряє", k)
+		}
+	}
+	for k, rest := range pots {
+		if rest == 0 {
+			t.Errorf("горщик %v порожній — фікстура не перевіряє, що чекають усі", k)
+		}
 	}
 }
 
