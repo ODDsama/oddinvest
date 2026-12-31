@@ -338,8 +338,8 @@ func byDate(in []moneyMove) []int {
 // наступними покупками, — доти «Дохід чекає» так само каже, що вони ще тут. З
 // капіталу паперів погашене виходить одразу, і це не стрибок: папера вже немає.
 //
-// Черга та сама, що в «доходу чекає» (domain.RemainingInflows), і в гривні: на
-// гривневе погашення купують і доларове.
+// Черга (domain.RemainingInflows) — за тим самим правилом, що в «доходу чекає»
+// (idle.go), але вся в гривні: на гривневе погашення купують і доларове.
 func unplaced(in []moneyMove, rates fx.Rates) []moneyMove {
 	var events []domain.CashEvent
 	for i, v := range backToReserve(in) {
