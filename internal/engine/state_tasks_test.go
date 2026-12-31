@@ -62,6 +62,25 @@ func TestBuildTasksEmptyPortfolio(t *testing.T) {
 	}
 }
 
+// Єдина позиція перевищує і свій ліміт, і ліміт установи, хоч би що людина
+// робила. Щойно позицій дві, це вже спостереження.
+func TestSinglePositionIsNotOverLimit(t *testing.T) {
+	row := func(dim, key string, share float64) state.ConcentrationRow {
+		return state.ConcentrationRow{Dimension: dim, Key: key, SharePct: share, LimitPct: 30, OverUAH: state.Major(1_000, money.UAH)}
+	}
+	for _, c := range []struct {
+		share float64
+		want  int
+	}{{100, 0}, {60, 1}} {
+		got := buildTasks(&state.Doc{NPFUAH: state.Major(15_000, money.UAH), Concentration: []state.ConcentrationRow{
+			row("broker", "Банк А", 100), row("isin", "npf:НПФ А", c.share),
+		}}, nil, &sources{}, "2026-08-19")
+		if len(got) != c.want {
+			t.Errorf("найбільша позиція %v %%: чекали задач %d, маємо %+v", c.share, c.want, got)
+		}
+	}
+}
+
 // Резерв стоїть ПЕРЕД покупкою, і це не смак: гроші, які підуть у резерв,
 // не мають брати участі в покупці — на це вже спирається сам помічник.
 func TestBuildTasksReserveBeforeBuy(t *testing.T) {

@@ -1256,9 +1256,14 @@ func fundWindowTask(src *sources, today domain.Date) (state.Task, bool) {
 	}, true
 }
 
+// overLimits — що важить більше за свій ліміт. Поки в портфелі одна-єдина
+// позиція, мовчить: вона важить 100 % за означенням, і переглядати нема чого.
 func overLimits(doc *state.Doc) []string {
 	var out []string
 	for _, c := range doc.Concentration {
+		if c.Dimension == "isin" && c.SharePct >= 100 {
+			return nil
+		}
 		if c.OverUAH.Major() <= 0 {
 			continue
 		}
