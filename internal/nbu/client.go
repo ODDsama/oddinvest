@@ -22,7 +22,8 @@ import (
 const (
 	DefaultBase = "https://bank.gov.ua"
 	// Реєстр ОВДП із графіком купонів/погашень (cpcode/nominal/auk_proc/
-	// pgs_date/val_code/payments[]). Саме його чекає parseSecurities.
+	// pgs_date/val_code/payments[]). Саме його чекає parseSecurities:
+	// схожа адреса statdirectory/securities віддає макростатистику, а не папери.
 	securitiesURI = "/depo_securities?json"
 	exchangeURI   = "/NBUStatService/v1/statdirectory/exchange?valcode=%s&json"
 	// Результати аукціонів Мінфіну: під яку дохідність розміщували кожен
@@ -46,9 +47,11 @@ func New(base string) *Client {
 // --- сирі структури відповіді ---
 
 type rawSecurity struct {
-	CPCode   string       `json:"cpcode"`   // ISIN
-	Nominal  json.Number  `json:"nominal"`  // номінал
-	AukProc  json.Number  `json:"auk_proc"` // ставка, %
+	CPCode  string      `json:"cpcode"`  // ISIN
+	Nominal json.Number `json:"nominal"` // номінал
+	// AukProc — дохідність розміщення, %, а не купон; з рівнем останнього
+	// аукціону (IncomeLevel) збігається до пів відсотка.
+	AukProc  json.Number  `json:"auk_proc"`
 	PgsDate  string       `json:"pgs_date"` // погашення
 	ValCode  string       `json:"val_code"` // "UAH"/"USD"/...
 	CPDescr  string       `json:"cpdescr"`

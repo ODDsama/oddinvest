@@ -60,6 +60,9 @@ func (s *Store) reader() querier {
 // портфель за замовчуванням для всього, що не назвало іншого.
 const MainPortfolio int64 = 1
 
+// Open відкриває базу й доводить схему до останньої міграції. Перейти на
+// драйвер без CGO (modernc.org/sqlite) — не лише змінити імпорт: у нього інші
+// назва («sqlite») і синтаксис параметрів у dsn (_pragma=…).
 func Open(path string) (*Store, error) {
 	dsn := fmt.Sprintf("file:%s?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on", path)
 	db, err := sql.Open("sqlite3", dsn)

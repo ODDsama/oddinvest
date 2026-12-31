@@ -790,7 +790,7 @@ func buildTasks(doc *state.Doc, sug []suggestion, src *sources, today domain.Dat
 			ID: "db-integrity", Sev: sevNow, Rank: 1,
 			Title: "База пошкоджена — перевірка цілісності не пройшла",
 			Why: "Добова PRAGMA integrity_check знайшла помилки. Не вноси нічого нового, " +
-				"поки база не відновлена з останнього дампу (README → «Відновлення»): " + src.integrity,
+				"поки база не відновлена з копії (README → «Відновлення»): " + src.integrity,
 		})
 	}
 	if src != nil && src.backupAt != "" {

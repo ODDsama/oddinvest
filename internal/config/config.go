@@ -15,7 +15,8 @@ type Config struct {
 	HTTPAddr string // ODDINVEST_HTTP_ADDR, типово :8080
 	// HTTPSAddr — другий слухач, із сертифікатом Let's Encrypt на імʼя
 	// тунелю. Потрібен рівно для того, щоб та сама адреса працювала ВДОМА,
-	// повз Cloudflare (internal/tunnel/cert.go). Порожньо = не слухати.
+	// повз Cloudflare (internal/tunnel/cert.go). Порожньо = типове, як у решти
+	// змінних; без права на 443 сервіс лише попереджає в журналі.
 	HTTPSAddr  string // ODDINVEST_HTTPS_ADDR, типово :443
 	DBPath     string // ODDINVEST_DB_PATH, типово /var/lib/oddinvestd/oddinvest.db
 	MQTTAddr   string // ODDINVEST_MQTT_ADDR, tcp://host:1883 (порожньо = MQTT вимкнено)
