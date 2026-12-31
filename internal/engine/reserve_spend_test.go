@@ -467,6 +467,7 @@ func TestReserveSwapOfEveryKindOnScreens(t *testing.T) {
 			"резерв":                  doc.ReserveUAH.Minor(),
 			"цілі":                    doc.GoalsUAH.Minor(),
 			"дохід чекає":             doc.UninvestedUAH.Minor(),
+			"не пішло в діло":         log.Idle(today.AddDays(-40), today).Minor(),
 			"рух грошей: своїх":       sum.Own(),
 			"рух грошей: інструменти": sum.Contrib(),
 			"стрічка: внесено":        tl.Points[tl.Today].Put.Minor(),
@@ -543,24 +544,18 @@ func TestReserveSwapOfEveryKindOnScreens(t *testing.T) {
 					t.Errorf("%s: %+d, чекали %+d", what, d, want[what])
 				}
 			}
-			// «Не пішло в діло» місяця й року читає кожну покупку окремо.
-			log, err := e.CashEvents(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, ev := range SummarizeCash(log, today, today).Rows {
-				if (ev.Bought || ev.Kind == FlowPurchase) && !ev.FromReserve {
-					t.Errorf("покупка за резерв читається зробленою за дохід: %+v", ev)
-				}
-			}
 		})
 	}
 }
 
 // Куплене за готівку резерву погашено, і гроші звичайним рухом лягли назад:
-// вільними вони вже не є. Чекає лише те, що справді чекає, — купон і відсотки, — і
-// однаково в документі й у «Місяці» з «Роком». А доки повернення не записано, гроші
-// чекають: куди вони підуть, ще не вирішено.
+// вільними вони вже не є. Чекає лише купон — і однаково в документі й у «Місяці» з
+// «Роком». А доки повернення не записано, гроші чекають: куди вони підуть, ще не
+// вирішено.
+//
+// Відкладене понад погашене з'їдає й купон. Доти він чекав далі, хоч би скільки в
+// резерв доклали: правилом було «готівка доходу не закриває». Власник вирішив
+// інакше — дохід меншає від будь-якого поповнення (idle.go).
 func TestReturnedToReserveDoesNotWait(t *testing.T) {
 	ctx := context.Background()
 	st, e, today := reserveBondStore(t)
@@ -590,21 +585,17 @@ func TestReturnedToReserveDoesNotWait(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var back, body int64
-		for _, r := range SummarizeCash(log, today.AddDays(-20), today).Rows {
-			if r.Principal {
-				back, body = r.Returned, r.Amount
-			}
-		}
-		if body != 10_000_00 || body-back != want-800_00 {
-			t.Errorf("%s: у русі грошей тіло %d, з нього повернуто %d", when, body, back)
+		if got := log.Idle(today.AddDays(-20), today).Minor(); got != want {
+			t.Errorf("%s: у русі грошей не пішло в діло %d, чекали %d", when, got, want)
 		}
 	}
 	check("вклад погашено", 10_800_00)
 	add(-14, 4_000_00)
 	check("частину повернуто", 6_800_00)
-	add(-10, 9_000_00)
-	check("повернуто все й докладено свого", 800_00)
+	add(-10, 6_000_00)
+	check("повернуто все", 800_00)
+	add(-9, 500_00)
+	check("докладено свого", 300_00)
 
 	// Проміжок, що скінчився до повернення, про нього не знає: на кінець того
 	// місяця гроші ще чекали.
@@ -612,10 +603,8 @@ func TestReturnedToReserveDoesNotWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range SummarizeCash(log, today.AddDays(-20), today.AddDays(-15)).Rows {
-		if r.Returned != 0 {
-			t.Errorf("повернення ще не було, а рядок %q каже %d", r.Label, r.Returned)
-		}
+	if got := log.Idle(today.AddDays(-20), today.AddDays(-15)).Minor(); got != 10_000_00 {
+		t.Errorf("повернення ще не було, а чекало %d", got)
 	}
 }
 
@@ -658,10 +647,8 @@ func TestReservePaperAfterRedemption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range SummarizeCash(log, today.AddDays(-20), today).Rows {
-				if r.Principal && (r.Returned == 0) != moved {
-					t.Errorf("у русі грошей із погашеного вернулось %d", r.Returned)
-				}
+			if got := log.Idle(today.AddDays(-20), today).Minor(); got != want {
+				t.Errorf("у русі грошей не пішло в діло %d, чекали %d", got, want)
 			}
 		})
 	}

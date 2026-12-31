@@ -3,80 +3,19 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
-	"github.com/ODDsama/oddinvest/internal/engine"
+	"github.com/ODDsama/oddinvest/internal/state"
 )
 
-// Виручка продажу — не «дохід без діла».
-//
-// Продаж паперу на 50 000 без нових покупок того місяця доти давав у
-// «Підсумку місяця» 50 000 доходу без діла: плюсовий рядок кошика покупок
-// перевертався в покупку з мінусом, а IdleIncome читав її як надходження.
-func TestPeriodIdleIgnoresSaleProceeds(t *testing.T) {
-	rows := []engine.FlowEvent{
-		{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00},    // купон
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: 50_000_00}, // продаж
-		{Date: "2026-08-25", Kind: engine.FlowPurchase, Amount: -400_00},   // покупка
-	}
-	income, buys := idleInputs(rows)
-	if got := domain.IdleIncome(income, buys); got != 600_00 {
-		t.Errorf("дохід без діла %d, чекали 600,00 (купон 1 000 − покупка 400)", got)
-	}
-}
-
-// Конвертація фонду — продаж і купівля одного дня — не з'їдає доходу без
-// діла: переставлені між фондами гроші вже були вкладені.
-func TestPeriodIdleNetsFundConversion(t *testing.T) {
-	rows := []engine.FlowEvent{
-		{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00},
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: 7_152_00},  // продаж-нога
-		{Date: "2026-08-20", Kind: engine.FlowPurchase, Amount: -7_152_00}, // купівля-нога
-	}
-	income, buys := idleInputs(rows)
-	if got := domain.IdleIncome(income, buys); got != 1_000_00 {
-		t.Errorf("дохід без діла %d, чекали 1 000,00 — конвертація грошей не витрачає", got)
-	}
-}
-
-// Купон, на який відкрито вклад резерву, у діло пішов; готівка, покладена під
-// матрац, — ні. Лот, переведений у резерв того ж дня, що й покупка, її не гасить.
-// Тіло купленого за резерв, що вернулось у резерв, не чекає — і купона, який чекає
-// далі, не з'їдає, хоч би як вернулось: готівкою чи новим вкладом резерву.
-func TestPeriodIdleCountsReservePurchases(t *testing.T) {
-	coupon := engine.FlowEvent{Date: "2026-08-05", Kind: engine.FlowIncome, Amount: 1_000_00}
-	for name, c := range map[string]struct {
-		rows []engine.FlowEvent
-		want int64
-	}{
-		"вклад":   {[]engine.FlowEvent{{Kind: engine.FlowOutside, Amount: 700_00, Bought: true}}, 300_00},
-		"готівка": {[]engine.FlowEvent{{Kind: engine.FlowOutside, Amount: 700_00}}, 1_000_00},
-		"переведення й покупка": {[]engine.FlowEvent{{Kind: engine.FlowMoved, Amount: 5_000_00},
-			{Kind: engine.FlowOutside, Amount: 5_000_00}, {Kind: engine.FlowPurchase, Amount: -400_00}}, 600_00},
-		"тіло вернулось": {[]engine.FlowEvent{{Kind: engine.FlowIncome, Amount: 5_000_00, Returned: 5_000_00},
-			{Kind: engine.FlowOutside, Amount: 5_000_00, Returned: 5_000_00}}, 1_000_00},
-		"тіло вернулось вкладом": {[]engine.FlowEvent{{Kind: engine.FlowIncome, Amount: 5_000_00, Returned: 5_000_00},
-			{Kind: engine.FlowOutside, Amount: 5_700_00, Returned: 5_000_00, Bought: true}}, 300_00},
-		"продане вернулось, а куплено за купон": {[]engine.FlowEvent{{Kind: engine.FlowPurchase, Amount: 5_000_00, Returned: 5_000_00},
-			{Kind: engine.FlowOutside, Amount: 5_000_00, Returned: 5_000_00}, {Kind: engine.FlowPurchase, Amount: -400_00}}, 600_00},
-	} {
-		rows := []engine.FlowEvent{coupon}
-		for _, r := range c.rows {
-			r.Date = "2026-08-20"
-			rows = append(rows, r)
-		}
-		income, buys := idleInputs(rows)
-		if got := domain.IdleIncome(income, buys); got != c.want {
-			t.Errorf("%s: дохід без діла %d, чекали %d", name, got, c.want)
-		}
-	}
-}
-
-// «Місяць» і «Рік» називають те саме число: купон 1 000, вклад резерву на 700.
-// Проданий того ж місяця сертифікат числа не змінює: це вихід, а не дохід.
-func TestIdleSameInPeriodAndYear(t *testing.T) {
+// Зведення, «Місяць» і «Рік» називають те саме число: купон 1 000, вклад резерву на
+// 700, готівкою в ціль 100, а 50 із резерву перекладено в ціль. Проданий того ж
+// місяця сертифікат числа не змінює: це вихід, а не дохід.
+func TestIdleSameInSummaryPeriodAndYear(t *testing.T) {
 	srv, st := testServer(t)
 	ctx := context.Background()
 	month := string(lastClosedMonth(domain.NewDate(time.Now())))[:7]
@@ -92,16 +31,81 @@ func TestIdleSameInPeriodAndYear(t *testing.T) {
 		RateBP: 1200, OpenDate: on("10"), MaturityDate: on("10").AddMonths(12), Payout: domain.PayoutEnd, IsReserve: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/period?month=" + month, "/api/year?year=" + month[:4]} {
-		var got struct {
-			Idle float64 `json:"idle_uah"`
+	for _, c := range [][2]string{
+		{"reserve", `{"date":"` + string(on("01")) + `","amount":"5000","bank":"nord"}`},
+		{"goals", `{"name":"Авто","amount":"20000"}`},
+		{"goal-ops", `{"goal_id":"1","date":"` + string(on("12")) + `","amount":"100"}`},
+		{"reserve", `{"date":"` + string(on("14")) + `","amount":"-50","bank":"nord"}`},
+		{"goal-ops", `{"goal_id":"1","date":"` + string(on("14")) + `","amount":"50"}`},
+	} {
+		if resp, body := do(t, "POST", srv.URL+"/api/"+c[0], c[1]); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("%s: %d %s", c[0], resp.StatusCode, body)
 		}
-		_, body := do(t, "GET", srv.URL+path, "")
+	}
+	for path, key := range map[string]string{"summary": "uninvested_uah",
+		"period?month=" + month: "idle_uah", "year?year=" + month[:4]: "idle_uah"} {
+		var got map[string]any
+		_, body := do(t, "GET", srv.URL+"/api/"+path, "")
 		if err := json.Unmarshal([]byte(body), &got); err != nil {
 			t.Fatalf("%s: %v: %s", path, err, body)
 		}
-		if got.Idle != 300 {
-			t.Errorf("%s: без діла %v, чекали 300", path, got.Idle)
+		if got[key] != 200.0 {
+			t.Errorf("%s: чекає %v, чекали 200", path, got[key])
 		}
 	}
+}
+
+// Погашене, яке розклали в резерв і ціль, задача «Дохід чекає» вдруге витратити не
+// радить: кличе купити лише за решту, а коли решти немає — мовчить.
+func TestWaitingTaskSparesWhatWasPutAside(t *testing.T) {
+	srv, st := testServer(t)
+	today := domain.NewDate(time.Now())
+	// Сертифікат по 10 ₴ — порада, яка виплаті по кишені; його дивіденд давно в діло пішов.
+	for _, op := range []domain.FundOp{
+		{Date: today.AddDays(-182), Kind: domain.FundBuy, Qty: 10_000, Amount: 100_000_00},
+		{Date: today.AddDays(-173), Kind: domain.FundDividend, Amount: 2_000_00},
+		{Date: today.AddDays(-172), Kind: domain.FundBuy, Qty: 200, Amount: 2_000_00},
+	} {
+		op.Fund, op.Currency = "Тест", "UAH"
+		if _, err := st.AddFundOp(context.Background(), op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.AddTermDeposit(context.Background(), domain.Deposit{Bank: "ПРУТ", Currency: "UAH", Principal: 10_000_00,
+		OpenDate: today.AddDays(-100), MaturityDate: today.AddDays(-1), Payout: domain.PayoutEnd}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want float64) {
+		t.Helper()
+		var doc state.Doc
+		_, body := do(t, "GET", srv.URL+"/api/summary", "")
+		if err := json.Unmarshal([]byte(body), &doc); err != nil {
+			t.Fatal(err)
+		}
+		var asked float64
+		for _, task := range doc.Tasks {
+			if task.ID == "buy-best" {
+				asked = task.AmountUAH.Major()
+				if !strings.Contains(task.Why, "ні в резерв чи цілі") {
+					t.Errorf("%s: задача пояснює «%s»", when, task.Why)
+				}
+			}
+		}
+		if doc.UninvestedUAH.Major() != want || asked != want {
+			t.Errorf("%s: чекає %v, задача радить %v, чекали %v", when, doc.UninvestedUAH.Major(), asked, want)
+		}
+	}
+	post := func(path, body string) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+"/api/"+path, guardBody(body)); resp.StatusCode != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	post("goals", `{"name":"Авто","amount":"20000"}`)
+	check("вклад погасився", 10_000)
+	post("reserve", `{"date":"@0","amount":"2000"}`)
+	post("goal-ops", `{"goal_id":"1","date":"@0","amount":"6000"}`)
+	check("розклали 8 000", 2_000)
+	post("reserve", `{"date":"@0","amount":"2000"}`)
+	check("розклали все", 0)
 }

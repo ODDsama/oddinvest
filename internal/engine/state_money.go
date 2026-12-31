@@ -40,9 +40,9 @@ type moneyMove struct {
 	// Swap — нога купівлі за готівку резерву (reserve_spend.go): друга поруч,
 	// того самого дня й на ту саму суму.
 	Swap bool
-	// Back, New, BySpent — однойменні поля instrFlow.
-	Back, New int64
-	BySpent   bool
+	// Back, New, BySpent — однойменні поля instrFlow; Income — виплата, а не вихід.
+	Back, New       int64
+	BySpent, Income bool
 }
 
 // flowInputsOf — вхід журналу інструментів із уже прочитаних джерел.
@@ -66,14 +66,14 @@ func instrumentMoves(flows []instrFlow) []moneyMove {
 	out := make([]moneyMove, 0, len(flows))
 	for _, f := range flows {
 		out = append(out, moneyMove{Date: f.Date, Amount: -f.Amount, Currency: f.Currency,
-			Aside: f.aside(), Origin: f.Origin, Swap: f.FromReserve, Back: f.Back, New: f.New, BySpent: f.BySpent})
+			Aside: f.aside(), Origin: f.Origin, Swap: f.FromReserve, Back: f.Back, New: f.New, BySpent: f.BySpent,
+			Income: f.Kind == flowIncome})
 	}
 	return out
 }
 
 // externalMoves — усі рухи зовнішніх грошей портфеля: інструменти, резерв,
-// цілі. Порядок сталий: першим іде журнал інструментів, рух у рух, — за номером
-// на нього спирається idleIncome.
+// цілі.
 func externalMoves(src *sources, today domain.Date) ([]moneyMove, error) {
 	in, err := flowInputsOf(src, today)
 	if err != nil {

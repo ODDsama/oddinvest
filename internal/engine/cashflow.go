@@ -10,7 +10,7 @@ package engine
 
 import (
 	"context"
-	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,20 +37,6 @@ type FlowEvent struct {
 	// тіло вкладу. Для звіту це той самий рух, що й купон, але заробітком
 	// воно не є: гроші повернулись, а не прибули.
 	Principal bool
-	// Bought — на відкладене (FlowOutside) куплено папір чи вклад. «Дохід без
-	// діла» така покупка закриває, як і звичайна; готівка під матрацом і лот,
-	// переведений із портфеля, — ні.
-	Bought bool
-	// FromReserve — покупку оплачено готівкою резерву: доходу, що чекає, вона не
-	// закриває.
-	FromReserve bool
-	// Moved — у FlowOutside це переведений лот, а не гроші; Back — instrFlow.Back,
-	// у своїй валюті. З них SummarizeCash рахує Returned: скільки з Amount — гроші
-	// купленого за готівку резерву, що ДО КІНЦЯ ПРОМІЖКУ лягли назад. Вільними вони
-	// вже не є.
-	Moved    bool
-	Back     int64
-	Returned int64
 }
 
 const (
@@ -72,6 +58,7 @@ const (
 type CashLog struct {
 	Events []FlowEvent
 	day    dayRates
+	moves  []moneyMove // ті самі рухи для Idle
 	// src, items, today — ті самі записи позиціями: ними рахуються обидва кінці
 	// проміжку (Ends), рухи якого лежать в Events.
 	src   *sources
@@ -104,8 +91,7 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	}
 	for _, f := range flows {
 		if f.aside() {
-			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label, Bought: !f.Moved, Moved: f.Moved,
-				FromReserve: f.FromReserve}, -f.Amount, f.Currency)
+			add(FlowEvent{Date: f.Date, Kind: FlowOutside, Label: f.Label}, -f.Amount, f.Currency)
 			continue
 		}
 		// Продаж і розірвання для звіту — від'ємна покупка: вихід із
@@ -117,8 +103,7 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 		case f.Moved:
 			kind = FlowMoved
 		}
-		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal, FromReserve: f.FromReserve,
-			Back: f.Back}, f.Amount, f.Currency)
+		add(FlowEvent{Date: f.Date, Kind: kind, Label: f.Label, Principal: f.Principal}, f.Amount, f.Currency)
 	}
 	for _, op := range src.reserveMoves() {
 		label := "у резерв"
@@ -140,7 +125,7 @@ func (e *Engine) CashEvents(ctx context.Context) (CashLog, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
 	items, _, err := timelineItems(src, today)
-	return CashLog{Events: out, day: src.day, src: src, items: items, today: today}, err
+	return CashLog{Events: out, day: src.day, moves: externalMovesFrom(flows, src), src: src, items: items, today: today}, err
 }
 
 // taxLine — рядок звіту про податок: один вид доходу.
@@ -460,15 +445,16 @@ func SummarizeCash(log CashLog, from, to domain.Date) CashSummary {
 		}
 		out.Rows = append(out.Rows, e)
 	}
-	moves := make([]moneyMove, len(out.Rows))
-	for i, e := range out.Rows {
-		moves[i] = moneyMove{Date: e.Date, Amount: e.Native, Currency: e.Currency,
-			Aside: e.Kind == FlowOutside, Swap: e.FromReserve || e.Moved, Back: e.Back}
-	}
-	for i, v := range backToReserve(moves) {
-		if e := &out.Rows[i]; v > 0 {
-			e.Returned = int64(math.Round(float64(e.Amount) * float64(v) / float64(e.Native)))
-		}
-	}
 	return out
+}
+
+// Idle — скільки з виплат, що прийшли за [from, to], до кінця проміжку не пішло в
+// діло. Кожна — курсом свого дня, як і в доході того самого проміжку.
+func (l CashLog) Idle(from, to domain.Date) state.Money {
+	moves := slices.DeleteFunc(slices.Clone(l.moves), func(m moneyMove) bool { return m.Date.After(to) })
+	var sum int64
+	for _, m := range idleIncome(moves, from, l.day) {
+		sum += l.day.conv(m.Amount, m.Currency, m.Date)
+	}
+	return state.Minor(sum, l.day.currency())
 }

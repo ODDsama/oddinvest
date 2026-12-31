@@ -108,8 +108,8 @@ type Doc struct {
 	// експозиція (папери + вклади + резерв цієї валюти). Див. state.Capital.
 	USDSharePct float64 `json:"usd_share_pct"`
 	EURSharePct float64 `json:"eur_share_pct"`
-	// UninvestedUAH — «дохід чекає»: виплати, за якими ще не було ні покупки, ні
-	// запису, що гроші вернулись у резерв, грн-екв. (schema 4: без стелі залишку
+	// UninvestedUAH — «дохід чекає»: виплати, що ще не пішли ні в покупку, ні в
+	// резерв чи цілі, грн-екв. (engine/idle.go; schema 4: без стелі залишку
 	// рахунку — рахунків немає).
 	UninvestedUAH Money `json:"uninvested_uah"`
 	// InvestedByBroker — вкладено (вартість входу залишків, грн-екв.) по

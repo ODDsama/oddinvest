@@ -645,7 +645,12 @@ func (e *Engine) buildState(ctx context.Context, now time.Time, what Hypothetica
 	var blendedYieldBasis string
 	var blendedYieldSplit *state.YieldSplit
 
-	unin := money.New(idleIncome(flows, src, rates), money.UAH)
+	unin := money.New(0, money.UAH)
+	for _, m := range idleIncome(externalMovesFrom(flows, src), "", src.day) {
+		if u, cerr := fx.ToUAH(money.New(m.Amount, m.Currency), rates); cerr == nil {
+			unin = money.New(unin.Amount()+u.Amount(), money.UAH)
+		}
+	}
 
 	// найдешевший папір по валютах (нативно) + мінімум у грн-екв.
 	minNoms := src.minNominal

@@ -176,54 +176,6 @@ type periodResp struct {
 // unpricedNote — замість «ще нічого не було» (engine.CashLog.Unpriced).
 const unpricedNote = "вартість поки невідома: купленого паперу ще немає в довіднику НБУ"
 
-// idleInputs — надходження доходу й покупки проміжку для «доходу без діла»: одне
-// правило на «Місяць» і «Рік».
-//
-// Покупка — лише рядок, що СПИСУЄ гроші. У кошику FlowPurchase лежить і
-// зворотний рух — виручка продажу паперу, гроші розірваного вкладу, — з
-// плюсом; перевернутий у «покупку» зі знаком мінус, він ставав для
-// IdleIncome надходженням, і продаж на 50 000 без нових покупок робив
-// період «доходом без діла» на 50 000. Головне зведення продажів туди
-// теж не бере (state_builder.go, incomeEvents): це вихід із позиції, а
-// не заробіток.
-//
-// ПОВЕРНУТЕ В РЕЗЕРВ (Returned) не чекає й нічого не купує: гроші вийшли з
-// паперу й до кінця проміжку лягли туди, звідки їх брали.
-//
-// Покупки одного дня зводяться НЕТТО, перш ніж відкинути плюсові: пара
-// конвертації фонду — продаж і купівля того самого дня, і без зведення
-// купівля-нога лишалась би сама й з'їдала б дохід без діла на всю суму
-// переставлених між фондами грошей.
-func idleInputs(rows []engine.FlowEvent) (income, buys []domain.CashEvent) {
-	net := map[domain.Date]int64{}
-	var days []domain.Date
-	buy := func(on domain.Date, v int64) {
-		if _, ok := net[on]; !ok {
-			days = append(days, on)
-		}
-		net[on] += v
-	}
-	for _, e := range rows {
-		v := e.Amount - e.Returned
-		switch {
-		case e.FromReserve:
-			// Папір за готівку резерву доходу не витратив.
-		case e.Kind == engine.FlowIncome:
-			income = append(income, domain.CashEvent{Date: e.Date, Amount: v})
-		case e.Kind == engine.FlowPurchase:
-			buy(e.Date, v)
-		case e.Bought:
-			buy(e.Date, -v)
-		}
-	}
-	for _, d := range days {
-		if net[d] < 0 {
-			buys = append(buys, domain.CashEvent{Date: d, Amount: -net[d]})
-		}
-	}
-	return income, buys
-}
-
 // handlePeriod — GET /api/period?month=YYYY-MM.
 //
 // Типово — МИНУЛИЙ календарний місяць, а не поточний: підсумок має сенс
@@ -251,7 +203,7 @@ func (s *Server) handlePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := engine.SummarizeCash(log, from, to)
 	out := periodResp{From: string(from), To: string(to), Money: periodMoneyOf(sum),
-		IdleUAH: sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))}
+		IdleUAH: log.Idle(from, to)}
 
 	doc, snaps, err := s.periodEnd(ctx, to, now)
 	if err != nil {

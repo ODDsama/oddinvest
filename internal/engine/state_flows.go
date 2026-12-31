@@ -27,7 +27,6 @@ import (
 	"cmp"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
-	"github.com/ODDsama/oddinvest/internal/fx"
 	money "github.com/Rhymond/go-money"
 )
 
@@ -62,7 +61,7 @@ type instrFlow struct {
 	// журналі стоїть рівне зняття. Є й у ніг переведення такого лота в резерв.
 	FromReserve bool
 	// Back — скільки з Amount повернуло куплене за готівку резерву: погашення,
-	// розірвання, продаж. Читає backToReserve.
+	// розірвання, продаж. Читають backToReserve і «дохід чекає».
 	Back int64
 	// BySpent — усе, що прийшло цим рухом, принесло лише куплене за готівку резерву:
 	// і відсотки з купонами, яких Back не рахує. Відліку темпу такий рух не починає
@@ -113,41 +112,6 @@ type flowInputs struct {
 // теж годиться (takeReserveLots).
 func (in flowInputs) lotSpent(id int64) bool {
 	return in.spent[earmarkDraw{lot: max(id, -id)}]
-}
-
-// idleIncome — «дохід чекає» (мінорні, грн-екв.): виплати, після яких ще не було
-// ні покупки, ні запису, що гроші лягли назад у резерв. Купівлі з'їдають дохід за
-// чергою, найстаріший першим (domain.IdleIncome).
-//
-// ПОВЕРНУТЕ В РЕЗЕРВ ПОКУПКОЮ НЕ Є, і чергою не йде: воно знімається з тієї самої
-// виплати (backToReserve). Покупкою воно з'їло б найстаріший дохід — купон, який
-// справді чекає.
-//
-// Стелі «скільки лежить на рахунках» немає — рахунків застосунок не веде (ревізія
-// 2026-10-03).
-func idleIncome(flows []instrFlow, src *sources, rates fx.Rates) int64 {
-	moves := externalMovesFrom(flows, src) // журнал інструментів стоїть першим
-	for i := range moves {
-		// Переведений лот грошей у резерв не приніс: виплату вже з'їла його
-		// власна покупка.
-		moves[i].Swap = moves[i].Swap || moves[i].Origin != (lotOrigin{})
-	}
-	back := backToReserve(moves)
-	var income, buys []domain.CashEvent
-	add := func(dst *[]domain.CashEvent, f instrFlow, minor int64) {
-		if u, err := fx.ToUAH(money.New(minor, f.Currency), rates); err == nil {
-			*dst = append(*dst, domain.CashEvent{Date: f.Date, Amount: u.Amount()})
-		}
-	}
-	for i, f := range flows {
-		switch f.Kind {
-		case flowIncome:
-			add(&income, f, f.Amount-back[i])
-		case flowPurchase:
-			add(&buys, f, max(0, f.New-back[i]))
-		}
-	}
-	return domain.IdleIncome(income, buys)
 }
 
 // instrumentFlows — журнал руху на межі інструмента, за датою не

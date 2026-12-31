@@ -182,7 +182,7 @@ func buildYear(year int, from, to, today domain.Date, log engine.CashLog,
 			d.OutsideUAH = d.OutsideUAH.Add(sum.Money(e.Amount))
 		}
 	}
-	out.IdleUAH = sum.Money(domain.IdleIncome(idleInputs(sum.Rows)))
+	out.IdleUAH = log.Idle(from, to)
 	out.Days = heatDays(byDay)
 
 	out.Decisions = periodDecisionsOf(list, from, to, "рік")
