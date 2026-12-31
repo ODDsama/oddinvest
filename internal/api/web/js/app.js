@@ -384,8 +384,7 @@ export class OddInvestApp extends HTMLElement {
     }
     if (changed || !this._painted) {
       const loading = this._loading = this._loadPage();
-      await loading;
-      if (this._loading === loading) this._loading = null;
+      try { await loading; } finally { if (this._loading === loading) this._loading = null; }
       this._painted = true;
       // Якір спрацьовує раз, на вході: інакше кожне перемальовування після
       // запису повертало б до нього з місця, куди людина вже перейшла.
@@ -491,10 +490,10 @@ export class OddInvestApp extends HTMLElement {
       // Теплий перерендер: панель уже на екрані, змінилось одне число. Сторінку,
       // яка ще малюється, чекає: удвох вони писали б в одне місце, і «Маршрут», що
       // картки дописує, показував їх двічі — «назад» закрив вікно, і воно попросило
-      // перемалювати вже нову сторінку.
-      reload: () => {
-        const again = () => this._loadPage({ warm: true });
-        return this._loading ? this._loading.then(again, again) : again();
+      // перемалювати вже нову сторінку. Циклом, бо за цей час могли піти ще далі.
+      reload: async () => {
+        while (this._loading) await this._loading.catch(() => {});
+        return this._loadPage({ warm: true });
       },
       brokerList: (lots) => this._brokerList(lots),
       brokerOptions: (sel) => this._brokerOptions(sel),
@@ -1417,7 +1416,12 @@ export class OddInvestApp extends HTMLElement {
     // кожне збереження стирало main і писало «Завантаження…», тобто
     // після додавання лота екран блимав порожнечею, скрол злітав угору,
     // а курсор із форми зникав.
-    const scrollY = window.scrollY;
+    //
+    // Сторінка, намальована щойно, ще не на своєму місці: стане туди з наступним
+    // кадром (_landing). «Назад» із відкритим вікном перемальовує її раніше, і
+    // скрол з екрана лишив би її на початку.
+    const scrollY = this._landing ?? window.scrollY;
+    this._landing = undefined;
     const focusKey = warm ? this._focusKey() : null;
     if (warm) main.dataset.busy = "1";
     else {
@@ -1539,7 +1543,9 @@ export class OddInvestApp extends HTMLElement {
     if (warm || this._place) {
       // Після кадру, а не одразу: доти розкладка ще не порахована, і
       // scrollTo впирається у висоту, якої ще немає.
+      this._landing = warm ? scrollY : this._place;
       requestAnimationFrame(() => {
+        this._landing = undefined;
         window.scrollTo({ top: warm ? scrollY : this._place, behavior: "instant" });
         this._restoreFocus(focusKey);
       });

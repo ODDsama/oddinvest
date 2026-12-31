@@ -319,12 +319,12 @@ for (const [form, to] of [["buy", "portfolio/all/record/bond"], ["topup", "portf
 
 // Вікно — про сторінку, з якої його відкрили: нова адреса його закриває, а та сама —
 // ні. Вхід і перший пароль не про сторінку. А перемальовування, про яке вікно просить,
-// закриваючись, чекає, доки нова сторінка домалюється.
+// закриваючись, чекає, доки домалюється сторінка, на якій людина врешті спинилась.
 {
   const open = ["editPop", "loginPop", "setupPop"].map((id) => ({ id, close() { this.closed = true; } }));
   const main = { getAttribute: () => "true", focus() {} };
   const drawn = [], waiting = [];
-  const finish = () => waiting.splice(0).forEach((r) => r());
+  const finish = async () => { waiting.shift()(); await new Promise((r) => { setTimeout(r); }); };
   const app = Object.assign(Object.create(OddInvestApp.prototype), {
     _tab: "portfolio", _item: "all", _pane: "positions", _painted: true, _places: new Map(), _hash: "#/portfolio/all/positions",
     _setMaster() {}, _loadPage({ warm } = {}) { drawn.push(warm ? "запис" : "сторінка"); return new Promise((r) => { waiting.push(r); }); },
@@ -340,10 +340,31 @@ for (const [form, to] of [["buy", "portfolio/all/record/bond"], ["topup", "portf
   const going = app._route();
   if (shut() !== "editPop") bad.push(`нова адреса закрила «${shut()}»  — мало бути лише вікно правки`);
   const redraw = app._ctx.reload();
-  await null;
-  if (drawn.join() !== "сторінка") bad.push(`перемальовування не дочекалось сторінки: ${drawn.join()}`);
-  finish(); await going; finish(); await redraw;
-  if (drawn.join() !== "сторінка,запис") bad.push(`після сторінки мало піти перемальовування: ${drawn.join()}`);
+  at("#/plan/payouts/main");
+  const on = app._route();
+  await finish(); await going;
+  if (drawn.join() !== "сторінка,сторінка") bad.push(`перемальовування не дочекалось сторінки: ${drawn.join()}`);
+  await finish(); await on;
+  if (drawn.join() !== "сторінка,сторінка,запис") bad.push(`після сторінки мало піти перемальовування: ${drawn.join()}`);
+  await finish(); await redraw;
+}
+
+// І лишає її там, де її покинули: на своє місце сторінка стає аж із наступним кадром,
+// а перемальовують її раніше.
+{
+  let y = 0;
+  const frames = [];
+  globalThis.requestAnimationFrame = (f) => frames.push(f);
+  globalThis.window = { get scrollY() { return y; }, scrollTo({ top }) { y = top; }, location: {} };
+  const body = { querySelector: () => ({ addEventListener() {} }), querySelectorAll: () => [] };
+  const main = { dataset: {}, setAttribute() {}, querySelector: (q) => (q === "#pbody" ? body : null) };
+  const app = Object.assign(Object.create(OddInvestApp.prototype), { _tab: "plan", _item: "route", _pane: "main", _place: 700,
+    shadowRoot: { getElementById: () => main }, _rows: () => [], async _loadRefs() {}, async _loadSummaryData() {} });
+  for (const quiet of ["_alert", "_resolveItem", "_paintHeader", "_paintMaster", "_announce", "_inspectorHTML", "_settle", "_focusKey", "_restoreFocus", "_reveal"]) app[quiet] = () => "";
+  await app._loadPage();
+  await app._loadPage({ warm: true });
+  frames.splice(0).forEach((f) => f());
+  if (y !== 700) bad.push(`«назад» із відкритим вікном: сторінку лишили на 700, а вона на ${y}`);
 }
 
 // ---------------------------------------------------------------------
