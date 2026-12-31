@@ -123,7 +123,9 @@ func TestClosedFundReturnsMoneyInForecast(t *testing.T) {
 		if kind == "" && !(income(open, 6) == income(half, 6) && income(half, 24) != income(open, 24)) {
 			t.Errorf("дохід за два роки %.2f, хоч фонд закрився; без дати %.2f", income(half, 24), income(open, 24))
 		}
-		// Подія на осі — та сама сума, що в «Потрібних грошах» на день закриття.
+		// Подія на осі — та сама сума, що в «Потрібних грошах» на день закриття. А
+		// податок у ній — лише з подорожчання на 20 000 ₴: докуплене самим фондом за сім
+		// місяців уже після податку.
 		plan, _, err := e.PlanTimeline(ctx, now)
 		if err != nil {
 			t.Fatal(err)
@@ -145,6 +147,14 @@ func TestClosedFundReturnsMoneyInForecast(t *testing.T) {
 		if ev := plan.Profile.Events; len(ev) != 1 || ev[0].Kind != "fund" || ev[0].Date != "2027-07-05" ||
 			want < 100_000 || math.Abs(ev[0].AmountUAH.Major()-want) > want/50 {
 			t.Errorf("%q: у профілі %+v, а «Потрібні гроші» кажуть %.2f", kind, plan.Profile.Events, want)
+		} else {
+			net := 120_000 - 20_000*0.14
+			if kind == store.FundReinvesting {
+				net += 120_000 * (math.Pow(1+0.18*0.86, 7.0/12) - 1)
+			}
+			if math.Abs(ev[0].AmountUAH.Major()-net) > 0.01 {
+				t.Errorf("%q: на закритті %.2f, чекали %.2f", kind, ev[0].AmountUAH.Major(), net)
+			}
 		}
 		// Закритий торік, а досі в позиціях, — віддає одразу; цього місяця — теж.
 		for _, closes := range []string{"2025-12-01", "2026-12-28"} {

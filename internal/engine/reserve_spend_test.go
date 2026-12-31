@@ -740,7 +740,7 @@ func TestReserveBoughtYieldStartsNoPace(t *testing.T) {
 		coupon bool
 		sold   bool    // той самий папір продано, а не дочекався купона
 		back   []int64 // відкладено назад, одним чи кількома рухами
-		own    bool    // у вкладі є й свої гроші
+		own    bool    // у вкладі чи папері є й свої гроші
 	}
 	read := func(c *yields) (months int, invest float64) {
 		t.Helper()
@@ -771,6 +771,10 @@ func TestReserveBoughtYieldStartsNoPace(t *testing.T) {
 			lot := domain.Lot{ISIN: isin, Qty: 10, PricePerBond: money.New(1000_00, money.UAH), BuyDate: today.AddDays(-150), Channel: "nord"}
 			id, err := st.AddLotFrom(ctx, lot, fromSpot(lot.BuyDate, 10_000_00, "nord", ""))
 			must(id, err)
+			if c.own {
+				lot.BuyDate = today.AddDays(-250)
+				must(st.AddLot(ctx, lot))
+			}
 			if c.sold {
 				must(0, sellLot(st, id, 10, today.AddDays(-110)))
 			}
@@ -827,6 +831,7 @@ func TestReserveBoughtYieldStartsNoPace(t *testing.T) {
 	for name, c := range map[string]yields{
 		"додано своїх до повернутих": {payout: domain.PayoutEnd, back: []int64{12_000_00}},
 		"вклад поповнено своїми":     {payout: domain.PayoutEnd, own: true},
+		"купон і своїх паперів":      {coupon: true, own: true},
 	} {
 		if m, _ := read(&c); m <= months {
 			t.Errorf("%s: %d міс, а відлік мав початись раніше", name, m)
