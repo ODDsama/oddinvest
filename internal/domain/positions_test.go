@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 
 	money "github.com/Rhymond/go-money"
@@ -128,5 +130,27 @@ func TestPositionsKeepBondWithoutMaturity(t *testing.T) {
 	}
 	if pos[0].Nominal.Amount() != 200000 {
 		t.Errorf("номінал = %d, чекали 200000", pos[0].Nominal.Amount())
+	}
+}
+
+// Папери з однаковим строком стоять за ISIN, а не як вийде з мапи.
+func TestPositionsOrderIsStable(t *testing.T) {
+	bonds, lots, want := map[string]Bond{}, []Lot{}, []string{}
+	for i := range 8 {
+		isin := fmt.Sprintf("UA400000000%d", i)
+		bonds[isin] = Bond{ISIN: isin, Nominal: money.New(1000_00, "UAH"), Maturity: "2027-03-17"}
+		lots = append(lots, Lot{ID: int64(i + 1), ISIN: isin, Qty: 1, PricePerBond: money.New(1000_00, "UAH"), Fee: money.New(0, "UAH"), BuyDate: "2026-01-01"})
+		want = append(want, isin)
+	}
+	pos, err := Positions(bonds, nil, lots, nil, "2026-07-01", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, p := range pos {
+		got = append(got, p.ISIN)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("порядок %v, треба %v", got, want)
 	}
 }

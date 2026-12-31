@@ -1,7 +1,8 @@
 package domain
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	money "github.com/Rhymond/go-money"
 )
@@ -113,6 +114,10 @@ func Positions(bonds map[string]Bond, payments []Payment, lots []Lot, sales []Sa
 		}
 		out = append(out, pos)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Maturity < out[j].Maturity })
+	// ISIN — другим: з однаковим строком порядок ішов би з мапи, і рядки
+	// мінялися б місцями від запиту до запиту.
+	slices.SortFunc(out, func(a, b Position) int {
+		return cmp.Or(cmp.Compare(a.Maturity, b.Maturity), cmp.Compare(a.ISIN, b.ISIN))
+	})
 	return out, nil
 }
