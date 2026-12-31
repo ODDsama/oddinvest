@@ -171,7 +171,9 @@ function pick(i) {
 }
 
 function paint() {
-  const cut = rangeCut(all, RANGE_KEY);
+  // Рік, а не все (рішення власника, 2026-12-31): крива знає портфель від першого
+  // запису, і на всій історії останні місяці стискались у вузьку смужку.
+  const cut = rangeCut(all, RANGE_KEY, 12);
   snaps = cut.points;
   from = 0;
   root.innerHTML = `<div class="card">

@@ -52,7 +52,7 @@ export function snapNonZero(s) {
 const RANGE_KEY = "oddinvest.planRange";
 const planRange = () => pref(RANGE_KEY, ["month", "all"], "month");
 
-// Вікна кривої «Як росло» позиції (rangeCut). За замовчуванням — уся історія.
+// Вікна кривих «Як росте» й «Як росло» позиції (rangeCut).
 const CAP_RANGES = [
   { v: 1, t: "місяць" },
   { v: 3, t: "квартал" },
@@ -75,14 +75,15 @@ function monthsBack(ds, n) {
  *
  *  Ріже на клієнті: увесь ряд і так приїхав. Вікно, довше за наявну
  *  історію, показало б рівно «усе» — його кнопка неактивна, а збережений
- *  вибір такого вікна читається як «усе». key — де лежить вибір: «Капітал»
+ *  вибір такого вікна читається як «усе». key — де лежить вибір: «Як росте»
  *  і «Як росло» позиції — різні питання, і перемикання одного не має
- *  тягнути за собою друге. */
-export function rangeCut(all, key) {
+ *  тягнути за собою друге. def — вікно, доки не вибирали: позиція показує все
+ *  своє життя, а портфель — рік. */
+export function rangeCut(all, key, def = 0) {
   const last = all[all.length - 1].date;
   const cutoff = (n) => (n ? monthsBack(last, n) : "");
   const dead = (n) => n > 0 && all[0].date >= cutoff(n);
-  const chosen = pref(key, CAP_RANGES.map((r) => r.v), 0);
+  const chosen = pref(key, CAP_RANGES.map((r) => r.v), def);
   const range = dead(chosen) ? 0 : chosen;
   const seg = `<span class="seg">${CAP_RANGES.map((r) =>
     `<button data-pref="${key}" value="${r.v}" aria-pressed="${range === r.v}"

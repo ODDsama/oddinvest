@@ -16,7 +16,7 @@
 //
 // ТОЙ САМИЙ МІСЯЦЬ. Стовпчик на «Як росте» і «Внесено цього місяця» під ним мусять
 // казати те саме, що «Місяць»: цілий місяць, від вечора напередодні, — і коли знімків
-// за місяць бракує.
+// за місяць бракує. Там же — з якого вікна вона відкривається.
 //
 // Файл лежить у корені репозиторію, а не поруч із модулями, з тієї ж
 // причини, що й css-tokens-check.mjs: internal/api/web цілком вшивається в
@@ -29,7 +29,7 @@ import { reserveBody } from "./internal/api/web/js/views/money-cards.js";
 import { markBody } from "./internal/api/web/js/views/debts.js";
 import { year } from "./internal/api/web/js/views/year.js";
 import { drawGrowth } from "./internal/api/web/js/views/growth.js";
-import { chartBlockHTML } from "./internal/api/web/js/views/history.js";
+import { chartBlockHTML, rangeCut } from "./internal/api/web/js/views/history.js";
 
 setCurrency("USD");
 const text = ladderTableHTML({ summary: { ladder: [
@@ -100,7 +100,7 @@ const grow = (range, list = days) => {
   globalThis.localStorage = { getItem: (k) => ({ "oi.capital.view": "flow", "oi.capital.range": range })[k] ?? null };
   const box = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
   drawGrowth({}, box, list);
-  return [plain(box.innerHTML), [...box.innerHTML.matchAll(/<li>.*?<\/li>/gs)].map((m) => plain(m[0]))];
+  return [plain(box.innerHTML), [...box.innerHTML.matchAll(/<li>.*?<\/li>/gs)].map((m) => plain(m[0])), box.innerHTML];
 };
 for (const [range, want, sum] of [
   // Перший місяць росте з нуля: купівля першого дня — теж внесок.
@@ -116,6 +116,26 @@ for (const [range, want, sum] of [
 // Першого лютого вікно «місяць» — від першого січня: січень у ньому цілий.
 const [, first] = grow("1", days.filter((s) => s.date <= "2026-02-01"));
 if (first.join("; ") !== "лют +501 $ +1,00 $; січ 26 +31 $ +31 $") bad.push(`«Звідки взялось» першого числа: ${first.join("; ")}`);
+// Доки вікна не вибирали, «Як росте» відкривається на році, а з історією, коротшою за
+// рік, — на всьому. Вибране лишається вибраним, і «усе» теж. «Як росло» позиції має свій
+// вибір і без нього показує все.
+const two = [];
+for (let t = Date.UTC(2024, 3, 1); t <= Date.UTC(2026, 1, 10); t += 864e5) {
+  two.push({ ...days[0], date: new Date(t).toISOString().slice(0, 10) });
+}
+const pressed = (html) => [...html.matchAll(/value="(\d+)" aria-pressed="true"/g)].map((m) => m[1]).join();
+for (const [name, saved, list, want, months] of [
+  ["два роки, не вибирали", null, two, "12", "березень 2025 — лютий 2026"],
+  ["два роки, вибрано усе", "0", two, "0", "квітень 2024 — лютий 2026"],
+  ["три місяці, не вибирали", null, days, "0", "листопад 2025 — лютий 2026"],
+]) {
+  const [text, , html] = grow(saved, list);
+  if (pressed(html) !== want || !text.includes(months)) {
+    bad.push(`«Як росте», ${name}: вікно ${pressed(html)}, чекали ${want} (${months}) | ${text.slice(0, 160)}`);
+  }
+  const own = rangeCut(list, "oi.position.range");
+  if (pressed(own.seg) !== "0" || own.points.length !== list.length) bad.push(`«Як росло» позиції, ${name}: не вся історія`);
+}
 const below = plain(chartBlockHTML({ summary: { xirr: { UAH: 12.19, USD: 3.95 } } }, days));
 if (!below.includes("Внесено цього місяця: 510,00 $")) bad.push(`внесене місяця: ${below.slice(0, 400)}`);
 // «Дохідність за фактом» на «Позиціях» — усі валюти разом, і назви мусять різнитись.
