@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ODDsama/oddinvest/internal/domain"
 	"github.com/ODDsama/oddinvest/internal/state"
+	"github.com/ODDsama/oddinvest/internal/store"
 )
 
 // Зведення, «Місяць» і «Рік» називають те саме число: купон 1 000, вклад резерву на
@@ -51,6 +53,38 @@ func TestIdleSameInSummaryPeriodAndYear(t *testing.T) {
 		}
 		if got[key] != 200.0 {
 			t.Errorf("%s: чекає %v, чекали 200", path, got[key])
+		}
+	}
+}
+
+// «Місяць» і «Рік» — про свої виплати до свого кінця: що чекало від давнішого, те не
+// їхнє, а що відклали потім, того на їхній кінець ще не було.
+func TestIdleOfPeriodEndsWithIt(t *testing.T) {
+	srv, st := testServer(t)
+	year := domain.NewDate(time.Now()).AddMonths(-12).Year()
+	on := func(y int, day string) domain.Date { return domain.Date(strconv.Itoa(y) + "-" + day) }
+	fundOp(t, st, on(year-1, "12-15"), domain.FundDividend, 500_00)
+	fundOp(t, st, on(year, "03-10"), domain.FundDividend, 1_000_00)
+	for _, op := range []store.ReserveOp{{Date: on(year, "04-05"), Amount: 300_00}, {Date: on(year+1, "01-01"), Amount: 200_00}} {
+		op.Currency, op.Place = "UAH", "сейф"
+		if _, err := st.AddReserveOp(context.Background(), op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]float64{
+		"period?month=" + string(on(year, "03")): 1_000,
+		"period?month=" + string(on(year, "04")): 0,
+		"year?year=" + strconv.Itoa(year):        700,
+	} {
+		var got struct {
+			Idle float64 `json:"idle_uah"`
+		}
+		_, body := do(t, "GET", srv.URL+"/api/"+path, "")
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			t.Fatalf("%s: %v: %s", path, err, body)
+		}
+		if got.Idle != want {
+			t.Errorf("%s: чекає %v, чекали %v", path, got.Idle, want)
 		}
 	}
 }

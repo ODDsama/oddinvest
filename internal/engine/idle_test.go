@@ -52,6 +52,9 @@ func TestIdleIncomeRules(t *testing.T) {
 			bought("02-15", 2_500_00)}, 3_500_00},
 		{"проданий папір доходом не є", []moneyMove{coupon, {Date: on("01-20"), Amount: -50_000_00, Currency: uah},
 			bought("01-25", 400_00)}, 600_00},
+		// Переставлене між фондами вже було вкладене: новою є лише доплата.
+		{"конвертація фонду з доплатою 200", []moneyMove{coupon, {Date: on("01-20"), Amount: -9_000_00, Currency: uah},
+			{Date: on("01-20"), Amount: 9_200_00, New: 200_00, Currency: uah}}, 800_00},
 
 		{"поповнення резерву", []moneyMove{coupon, put("01-06", 700_00, uah)}, 300_00},
 		{"поповнення того самого дня", []moneyMove{put("01-05", 700_00, uah), coupon}, 300_00},
@@ -95,6 +98,9 @@ func TestIdleIncomeRules(t *testing.T) {
 		{"продане повернулось у резерв", []moneyMove{coupon, sold("01-10", 5_000_00), put("01-12", 5_000_00, uah)}, 1_000_00},
 		{"продане повернулось, а папір куплено на купон", []moneyMove{coupon, sold("01-10", 5_000_00),
 			bought("01-11", 400_00), put("01-12", 5_000_00, uah)}, 600_00},
+		// Повертаються ті самі гроші: гривня за продані долари — своє поповнення.
+		{"продали за долари, а відклали гривню", []moneyMove{coupon,
+			{Date: on("01-10"), Amount: -500_00, Back: 500_00, Currency: usd}, put("01-12", 700_00, uah)}, 300_00},
 		{"продане перевклали, а купон відклали", []moneyMove{sold("01-02", 5_000_00), bought("01-03", 5_000_00),
 			coupon, put("01-06", 1_000_00, uah)}, 0},
 	} {
@@ -105,6 +111,12 @@ func TestIdleIncomeRules(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: чекає %d, а мало б %d", c.name, got, c.want)
 		}
+	}
+
+	// «Місяць» рахує виплату курсом її дня, як і свій дохід, а не курсом кінця місяця.
+	dollars := CashLog{day: day, moves: []moneyMove{paid("01-05", 100_00, usd), put("01-25", 25_00, usd)}}
+	if got := dollars.Idle(on("01-01"), on("01-31")).Minor(); got != 3_000_00 {
+		t.Errorf("з 100 $ відкладено 25: чекає %d, а мало б 3 000 ₴ — 75 $ по 40", got)
 	}
 
 	// Найстаріше — першим: з'їдено травневу виплату, червнева ціла й зі своєю датою.
@@ -192,4 +204,39 @@ func TestTopUpsLeaveTheRestWaiting(t *testing.T) {
 	check("переклали з nord в готівку й у ціль", 2_000_00)
 	reserve(today, -30_000_00, "nord", "")
 	check("зняли більше, ніж того дня поклали", 10_000_00)
+}
+
+// Доларова виплата чекає доларами: те саме зведення, що рахує її сьогоднішнім курсом,
+// знімає відкладене курсом дня поповнення.
+func TestWaitingDollars(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	e := New(st, testLogger())
+	today := domain.NewDate(time.Now())
+	for on, rate := range map[domain.Date]int64{today.AddDays(-60): 40_0000, today.AddDays(-2): 44_0000} {
+		if err := st.SaveRate(ctx, money.USD, rate, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dep := reserveDeposit("ПРУТ", 200_00, today.AddDays(-50), today.AddDays(-10))
+	dep.IsReserve, dep.Currency = false, money.USD
+	if _, err := st.AddTermDeposit(ctx, dep); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, want int64) {
+		t.Helper()
+		if got := mustState(t, e).UninvestedUAH.Minor(); got != want {
+			t.Errorf("%s: чекає %d, чекали %d", when, got, want)
+		}
+	}
+	check("вклад на 200 $ погасився", 8_800_00)
+	for _, op := range []store.ReserveOp{
+		{Date: today.AddDays(-5), Amount: 50_00, Currency: money.USD, Place: "сейф"},
+		{Date: today.AddDays(-4), Amount: 2_000_00, Currency: money.UAH, Place: "сейф"},
+	} {
+		if _, err := st.AddReserveOp(ctx, op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("50 $ і 2 000 ₴ (ще 50 $ по 40) відкладено", 4_400_00)
 }
