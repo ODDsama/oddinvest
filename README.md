@@ -40,7 +40,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ODDsama/oddinvest/main/deplo
 # з Proxmox-хоста — остання версія з GitHub
 bash <(curl -fsSL https://raw.githubusercontent.com/ODDsama/oddinvest/main/deploy/proxmox-update.sh)
 # або зі свого комп'ютера — версія з твоєї копії репозиторію
-git remote add prod root@192.168.1.5:/srv/git/oddinvest.git   # один раз
+git remote add prod root@192.168.1.5:/srv/git/oddinvest.git   # один раз; 192.168.1.5 — адреса контейнера
 git push prod main
 ```
 
