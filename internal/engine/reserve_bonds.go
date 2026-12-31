@@ -220,6 +220,7 @@ func (e *Engine) ReserveOffers(ctx context.Context) ([]ReserveOfferRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	pays = domain.AsScheduled(pays)
 	quotes, err := e.st.LatestQuotes(ctx, isins)
 	if err != nil {
 		return nil, err

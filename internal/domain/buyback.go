@@ -44,12 +44,17 @@ func BuybackPrice(l Lot, pays []Payment, arrived func(string, Date) bool) func(o
 		own = nil
 	}
 	marks := append([]PriceMark{{Date: l.BuyDate, Minor: l.PricePerBond.Amount()}}, l.Quotes...)
+	quoted := AsScheduled(own)
 	rates := map[int]float64{}
 	rate := func(i int) float64 {
 		r, ok := rates[i]
 		if !ok {
+			with := quoted
+			if i == 0 {
+				with = own // куплене після приходу купона його вже не принесе
+			}
 			var err error
-			if r, err = YTM(money.New(marks[i].Minor, cur), marks[i].Date, own, l.ISIN); err != nil {
+			if r, err = YTM(money.New(marks[i].Minor, cur), marks[i].Date, with, l.ISIN); err != nil {
 				r = math.NaN()
 			}
 			rates[i] = r

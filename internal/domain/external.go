@@ -65,6 +65,7 @@ type PriceMark struct {
 // самі (accruedOf, PortfolioFlows, bondHistory): брудна порахувала б його
 // двічі. На одну дату виграє пізніша в переліку.
 func CleanMarks(isin string, dirty []PriceMark, pays []Payment) []PriceMark {
+	pays = AsScheduled(pays)
 	out := make([]PriceMark, 0, len(dirty))
 	for _, m := range dirty {
 		if acc, err := EstimateAccrued(pays, isin, m.Date); err == nil && acc != nil {

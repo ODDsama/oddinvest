@@ -144,6 +144,28 @@ func TestEarlyPaymentIsPaidOnItsDay(t *testing.T) {
 	}
 }
 
+// Купон уже в мене, а брокер продає папір разом із ним до самої дати графіка. Тож у
+// ціні викупу його немає, хоч би якого дня цих кількох назвали ціну; і чиста ціна
+// виходить та сама, що без позначки.
+func TestBrokerPriceCarriesCouponTillItsDay(t *testing.T) {
+	const came = Date("2026-12-31")
+	early, plain := earlyPays(came), earlyPays("")
+	for _, on := range []Date{came, "2027-01-04"} {
+		l := earlyLot(1, 10, "2026-11-21")
+		l.Quotes = []PriceMark{{Date: on, Minor: 1110_00}}
+		if got := BuybackPrice(l, plain, Arrived(nil, on))(on); got != 1110_00 {
+			t.Fatalf("%s: ціна викупу %d, а брокер назвав 1110,00", on, got)
+		}
+		if got := BuybackPrice(l, early, Arrived(nil, on))(on); got < 1017_00 || got > 1019_00 {
+			t.Errorf("%s: ціна викупу %d, чекали 1110,00 без купона 92,50", on, got)
+		}
+		was, now := CleanMarks("UA1", l.Quotes, plain), CleanMarks("UA1", l.Quotes, early)
+		if was[0].Minor >= 1110_00 || now[0] != was[0] {
+			t.Errorf("%s: чиста ціна %d, без позначки %d", on, now[0].Minor, was[0].Minor)
+		}
+	}
+}
+
 // Погашене раніше за графік — уже гроші: у вартості паперу його більше немає, ні
 // цілого, ні частини.
 func TestEarlyRedemptionLeavesTheValue(t *testing.T) {

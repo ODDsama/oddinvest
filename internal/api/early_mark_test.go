@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -180,5 +181,60 @@ func TestRedeemedEarlyPaperIsNotTraded(t *testing.T) {
 	}
 	if code, b := sale(today.AddDays(-1)); code != http.StatusCreated {
 		t.Errorf("забутий продаж до погашення: %d %s", code, b)
+	}
+}
+
+// Брокер продає папір разом із купоном до самої дати виплати, хоч мені той купон уже
+// прийшов. Тож порада купити й дохідність «без спреду» від позначки не міняються, а
+// резерв не рахує купон двічі — готівкою і в сьогоднішній ціні.
+func TestBrokerPriceAfterEarlyCoupon(t *testing.T) {
+	srv, st := testServer(t)
+	seed(t, st)
+	today := domain.NewDate(time.Now())
+	post := func(path, body string) {
+		t.Helper()
+		if resp, b := do(t, "POST", srv.URL+"/api/"+path, body); resp.StatusCode >= 300 {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+	post("lots", fmt.Sprintf(`{"isin":"UA4000227748","qty":10,"price_per_bond":"1000","buy_date":%q,"channel":"nord","is_reserve":true}`, today.AddDays(-30)))
+	post("reserve/offers", `{"broker":"nord","isin":"UA4000227748"}`)
+	post("quotes/manual", `{"isin":"UA4000227748","source":"nord","price":"1080"}`)
+	type row struct {
+		ISIN string  `json:"isin"`
+		YTM  float64 `json:"ytm_pct"`
+	}
+	view := func() (yields [2]float64, reserve float64) {
+		t.Helper()
+		for i, path := range []string{"reinvest", "reserve/offers"} {
+			var rows []row
+			_, b := do(t, "GET", srv.URL+"/api/"+path, "")
+			mustJSON(t, b, &rows)
+			for _, r := range rows {
+				if r.ISIN == "UA4000227748" {
+					yields[i] = r.YTM
+				}
+			}
+		}
+		var doc struct {
+			Reserve float64 `json:"reserve_uah"`
+		}
+		_, b := do(t, "GET", srv.URL+"/api/summary", "")
+		mustJSON(t, b, &doc)
+		return yields, doc.Reserve
+	}
+	was, before := view()
+	if was[0] == 0 || was[1] == 0 || before != 10_800 {
+		t.Fatalf("до купона: дохідності %v, резерв %.2f", was, before)
+	}
+	if code, b := markPayment(t, srv.URL, "UA4000227748", seedCoupon()); code != http.StatusNoContent {
+		t.Fatalf("купон: %d %s", code, b)
+	}
+	now, after := view()
+	if now != was {
+		t.Errorf("дохідність за ціною брокера після позначки %v, була %v", now, was)
+	}
+	if math.Abs(after-before) > 100 {
+		t.Errorf("резерв після купона %.2f, був %.2f: купон на 827,50 або двічі, або ніде", after, before)
 	}
 }

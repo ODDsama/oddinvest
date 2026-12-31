@@ -607,7 +607,7 @@ func (e *Engine) ReinvestSuggestions(ctx context.Context, now time.Time,
 		return nil, err
 	}
 	paysByISIN := map[string][]domain.Payment{}
-	for _, p := range allPays {
+	for _, p := range domain.AsScheduled(allPays) {
 		paysByISIN[p.ISIN] = append(paysByISIN[p.ISIN], p)
 	}
 	// Останнє розміщення кожного паперу — одним запитом, не по одному на
